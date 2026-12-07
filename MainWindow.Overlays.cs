@@ -2490,16 +2490,40 @@ namespace DecklinkSwitcher
                 new System.Windows.Media.FontFamily("Segoe UI"),
                 FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
 
+            var txtBrush = new System.Windows.Media.SolidColorBrush(txtColor);
             var formatted = new System.Windows.Media.FormattedText(
                 text,
                 System.Globalization.CultureInfo.CurrentUICulture,
                 FlowDirection.LeftToRight,
                 typeface,
                 fontSize,
-                new System.Windows.Media.SolidColorBrush(txtColor),
+                txtBrush,
                 1.0);
 
-            int pillW = Math.Clamp((int)Math.Ceiling(formatted.Width) + 40, 120, 900);
+            // Compute fixed pill width from the widest enabled format (using a wide reference date: Wednesday 30 Sep 2026 12:58:58 PM)
+            double maxTextWidth = formatted.Width;
+            var wideRef = new DateTime(2026, 9, 30, 12, 58, 58);
+            var enabledFormats = new System.Collections.Generic.List<string>(3);
+            if (ClockShowTime) enabledFormats.Add(string.IsNullOrWhiteSpace(ClockTimeFormat) ? "hh:mm:ss tt" : ClockTimeFormat);
+            if (ClockShowDate) enabledFormats.Add(string.IsNullOrWhiteSpace(ClockDateFormat) ? "dd MMM yyyy" : ClockDateFormat);
+            if (ClockShowDay) enabledFormats.Add(string.IsNullOrWhiteSpace(ClockDayFormat) ? "dddd" : ClockDayFormat);
+            foreach (string fmt in enabledFormats)
+            {
+                string sample;
+                try { sample = wideRef.ToString(fmt); }
+                catch { sample = text; }
+                var sf = new System.Windows.Media.FormattedText(
+                    sample,
+                    System.Globalization.CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight,
+                    typeface,
+                    fontSize,
+                    txtBrush,
+                    1.0);
+                if (sf.Width > maxTextWidth) maxTextWidth = sf.Width;
+            }
+
+            int pillW = Math.Clamp((int)Math.Ceiling(maxTextWidth) + 44, 180, 900);
             pillW += pillW & 1;
 
             var pill = new PreparedClockPill
@@ -2521,8 +2545,9 @@ namespace DecklinkSwitcher
                 var accentBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(bgAlpha, (byte)220), 56, 189, 248));
                 dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, pillW, pillH), 6, 6);
                 dc.DrawRectangle(accentBrush, null, new Rect(0, 4, 4, pillH - 8));
+                double textX = Math.Max(14.0, (pillW - formatted.Width) * 0.5 + 2.0);
                 double textY = (pillH - formatted.Height) * 0.5;
-                dc.DrawText(formatted, new System.Windows.Point(20, textY));
+                dc.DrawText(formatted, new System.Windows.Point(textX, textY));
             }
 
             var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(pillW, pillH, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
