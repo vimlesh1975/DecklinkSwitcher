@@ -701,6 +701,21 @@ namespace DecklinkSwitcher
                         .Select(i => new TickerItemConfig { IsSelected = i.IsSelected, Text = i.Text ?? "" })
                         .ToList();
 
+                    settings.ClockEnabled = IsClockOverlayEnabled;
+                    settings.ClockShowTime = ClockShowTime;
+                    settings.ClockShowDate = ClockShowDate;
+                    settings.ClockShowDay = ClockShowDay;
+                    settings.ClockTimeFormat = ClockTimeFormat;
+                    settings.ClockDateFormat = ClockDateFormat;
+                    settings.ClockDayFormat = ClockDayFormat;
+                    settings.ClockHoldSeconds = ClockHoldSeconds;
+                    settings.ClockFontSize = ClockFontSize;
+                    settings.ClockXPercent = ClockXPercent;
+                    settings.ClockYPercent = ClockYPercent;
+                    settings.ClockOpacityPercent = ClockOpacityPercent;
+                    settings.ClockBgColorHex = ClockBgColorHex;
+                    settings.ClockTextColorHex = ClockTextColorHex;
+
                     settings.SourceOrder = SwitcherPanel.Children
                         .OfType<FrameworkElement>()
                         .Select(GetTileIdentifier)
@@ -1420,6 +1435,22 @@ namespace DecklinkSwitcher
                     }
                     SyncBreakingNewsFromGrid(saveSettings: false);
                     SetBreakingNewsActiveState(settings.BreakingNewsEnabled);
+
+                    ClockShowTime = settings.ClockShowTime;
+                    ClockShowDate = settings.ClockShowDate;
+                    ClockShowDay = settings.ClockShowDay;
+                    ClockTimeFormat = string.IsNullOrWhiteSpace(settings.ClockTimeFormat) ? "hh:mm:ss tt" : settings.ClockTimeFormat;
+                    ClockDateFormat = string.IsNullOrWhiteSpace(settings.ClockDateFormat) ? "dd MMM yyyy" : settings.ClockDateFormat;
+                    ClockDayFormat = string.IsNullOrWhiteSpace(settings.ClockDayFormat) ? "dddd" : settings.ClockDayFormat;
+                    ClockHoldSeconds = Math.Clamp(settings.ClockHoldSeconds > 0 ? settings.ClockHoldSeconds : 3.0, 1.0, 15.0);
+                    ClockFontSize = Math.Clamp(settings.ClockFontSize > 0 ? settings.ClockFontSize : 26.0, 18.0, 56.0);
+                    ClockXPercent = Math.Clamp(settings.ClockXPercent, 0.0, 100.0);
+                    ClockYPercent = Math.Clamp(settings.ClockYPercent, 0.0, 100.0);
+                    ClockOpacityPercent = Math.Clamp(settings.ClockOpacityPercent > 0 ? settings.ClockOpacityPercent : 90.0, 20.0, 100.0);
+                    ClockBgColorHex = string.IsNullOrWhiteSpace(settings.ClockBgColorHex) ? "#0F172A" : settings.ClockBgColorHex;
+                    ClockTextColorHex = string.IsNullOrWhiteSpace(settings.ClockTextColorHex) ? "#FFFFFF" : settings.ClockTextColorHex;
+                    RefreshClockOverlayContent(save: false);
+                    SetClockOverlayActiveState(settings.ClockEnabled);
                 }
                 finally
                 {

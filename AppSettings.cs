@@ -131,6 +131,21 @@ namespace DecklinkSwitcher
         public bool BreakingNewsEnabled { get; set; } = false;
         public System.Collections.Generic.List<TickerItemConfig> BreakingNewsItems { get; set; } = new();
 
+        public bool ClockEnabled { get; set; } = false;
+        public bool ClockShowTime { get; set; } = true;
+        public bool ClockShowDate { get; set; } = true;
+        public bool ClockShowDay { get; set; } = true;
+        public string ClockTimeFormat { get; set; } = "hh:mm:ss tt";
+        public string ClockDateFormat { get; set; } = "dd MMM yyyy";
+        public string ClockDayFormat { get; set; } = "dddd";
+        public double ClockHoldSeconds { get; set; } = 3.0;
+        public double ClockFontSize { get; set; } = 26.0;
+        public double ClockXPercent { get; set; } = 96.0;
+        public double ClockYPercent { get; set; } = 5.0;
+        public double ClockOpacityPercent { get; set; } = 90.0;
+        public string ClockBgColorHex { get; set; } = "#0F172A";
+        public string ClockTextColorHex { get; set; } = "#FFFFFF";
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();

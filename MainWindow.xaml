@@ -376,6 +376,21 @@
                                     <Button Name="BtnToggleBreaking" Grid.Column="3" Content="BREAKING: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleBreaking_Click" Cursor="Hand"/>
                                 </Grid>
                             </Border>
+                            <!-- PGM CLOCK / DATE / DAY OVERLAY (Compact bar; full DataGrid opens via Edit Clock...) -->
+                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,6,0,0" Width="514">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="CLOCK" FontSize="12" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Name="TxtClockSummary" Grid.Column="1" Text="Time • Date • Day" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button Name="BtnOpenClockEditor" Grid.Column="2" Content="Edit Clock..." Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenClockEditor_Click" Cursor="Hand" ToolTip="Configure Time, Date &amp; Day Rotation"/>
+                                    <Button Name="BtnToggleClock" Grid.Column="3" Content="CLOCK: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleClock_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                         <!-- PGM PREVIEW CARD -->
                         <Border Background="{DynamicResource OverlayCardPgmBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" VerticalAlignment="Top">
@@ -388,8 +403,9 @@
                                             <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                             <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                             <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
-                                                <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
-                                                <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                <Image Name="PreviewClockOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                             </Canvas>
                                             <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                 <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
