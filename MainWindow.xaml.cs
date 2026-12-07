@@ -676,6 +676,18 @@ namespace DecklinkSwitcher
                     settings.NdiOverlayEnabled = IsNdiOverlayEnabled;
                     if (SldNdiOverlayOpacity != null) settings.NdiOverlayOpacityPercent = SldNdiOverlayOpacity.Value;
 
+                    settings.TickerText = TickerText;
+                    settings.TickerSpeedPx = TickerSpeedPx;
+                    settings.TickerFontSize = TickerFontSize;
+                    settings.TickerYPercent = TickerYPercent;
+                    settings.TickerOpacityPercent = TickerOpacityPercent;
+                    settings.TickerBgColorHex = TickerBgColorHex;
+                    settings.TickerTextColorHex = TickerTextColorHex;
+                    settings.TickerEnabled = IsTickerOverlayEnabled;
+                    settings.TickerItems = _tickerItems
+                        .Select(i => new TickerItemConfig { IsSelected = i.IsSelected, Text = i.Text ?? "" })
+                        .ToList();
+
                     settings.SourceOrder = SwitcherPanel.Children
                         .OfType<FrameworkElement>()
                         .Select(GetTileIdentifier)
@@ -1350,6 +1362,29 @@ namespace DecklinkSwitcher
                     if (SldNdiOverlayOpacity != null) SldNdiOverlayOpacity.Value = NdiOverlayOpacityPercent;
                     if (TxtNdiOverlayOpacityVal != null) TxtNdiOverlayOpacityVal.Text = $"{(int)Math.Round(NdiOverlayOpacityPercent)}%";
                     SetNdiOverlayActiveState(false);
+
+                    TickerText = string.IsNullOrEmpty(settings.TickerText) ? "BREAKING NEWS  •  Welcome to the live broadcast  •  " : settings.TickerText;
+                    TickerSpeedPx = Math.Clamp(settings.TickerSpeedPx > 0 ? settings.TickerSpeedPx : 140.0, 40.0, 360.0);
+                    TickerFontSize = Math.Clamp(settings.TickerFontSize > 0 ? settings.TickerFontSize : 32.0, 20.0, 60.0);
+                    TickerYPercent = Math.Clamp(settings.TickerYPercent, 0.0, 100.0);
+                    TickerOpacityPercent = Math.Clamp(settings.TickerOpacityPercent > 0 ? settings.TickerOpacityPercent : 90.0, 20.0, 100.0);
+                    TickerBgColorHex = string.IsNullOrWhiteSpace(settings.TickerBgColorHex) ? "#0F172A" : settings.TickerBgColorHex;
+                    TickerTextColorHex = string.IsNullOrWhiteSpace(settings.TickerTextColorHex) ? "#FFFFFF" : settings.TickerTextColorHex;
+
+                    _tickerItems.Clear();
+                    if (settings.TickerItems != null && settings.TickerItems.Count > 0)
+                    {
+                        foreach (var item in settings.TickerItems)
+                            _tickerItems.Add(new TickerItemRow { IsSelected = item.IsSelected, Text = item.Text ?? "" });
+                    }
+                    else
+                    {
+                        _tickerItems.Add(new TickerItemRow { IsSelected = true, Text = "BREAKING NEWS" });
+                        _tickerItems.Add(new TickerItemRow { IsSelected = true, Text = "Welcome to the live broadcast" });
+                    }
+
+                    SyncTickerTextFromGrid(saveSettings: false);
+                    SetTickerOverlayActiveState(settings.TickerEnabled);
                 }
                 finally
                 {

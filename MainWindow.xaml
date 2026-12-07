@@ -249,6 +249,8 @@
             <Border Grid.Row="0" Style="{StaticResource MixerPanel}" Background="{DynamicResource PgmSectionBg}" BorderBrush="{DynamicResource PgmSectionBorder}" BorderThickness="1.5" Margin="0,0,0,25">
                 <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <StackPanel Orientation="Vertical" Margin="0,0,12,0" VerticalAlignment="Top">
+                            <StackPanel Orientation="Horizontal">
                         <!-- PGM NDI CG OVERLAY (Left side) -->
                         <Border Background="{DynamicResource OverlayCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,10,0" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="235" MaxHeight="290" VerticalAlignment="Top" Focusable="False">
@@ -294,7 +296,7 @@
                         </Border>
 
                         <!-- PGM HTML CG OVERLAY -->
-                        <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,12,0" VerticalAlignment="Top">
+                        <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="235" MaxHeight="290" VerticalAlignment="Top" Focusable="False"><StackPanel Margin="0,0,6,0">
                     <TextBlock Text="HTML CG OVERLAY" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" FontWeight="Black"/>
                     <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}" Margin="0,0,0,8" HorizontalAlignment="Center">
@@ -343,6 +345,23 @@
 
 </StackPanel></ScrollViewer>
                         </Border>
+                            </StackPanel>
+                            <!-- PGM HORIZONTAL SCROLL TICKER OVERLAY (Compact bar; full DataGrid opens via Edit Ticker...) -->
+                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,8,0,0" Width="514">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="TICKER" FontSize="12" FontWeight="Black" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Name="TxtTickerSummary" Grid.Column="1" Text="2 items selected" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button Name="BtnOpenTickerEditor" Grid.Column="2" Content="Edit Ticker..." Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTickerEditor_Click" Cursor="Hand" ToolTip="Open Ticker Content &amp; Style Editor"/>
+                                    <Button Name="BtnToggleTicker" Grid.Column="3" Content="TICKER: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTicker_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
                         <!-- PGM PREVIEW CARD -->
                         <Border Background="{DynamicResource OverlayCardPgmBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" VerticalAlignment="Top">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -353,6 +372,9 @@
                                             <Image Name="PreviewOutput" Stretch="Uniform" Height="270" Width="480"/>
                                             <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                             <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                            <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                            </Canvas>
                                             <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                 <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
                                             </Canvas>

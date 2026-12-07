@@ -110,6 +110,16 @@ namespace DecklinkSwitcher
         public bool NdiOverlayEnabled { get; set; } = false;
         public double NdiOverlayOpacityPercent { get; set; } = 100.0;
 
+        public string TickerText { get; set; } = "BREAKING NEWS  •  Welcome to the live broadcast  •  ";
+        public double TickerSpeedPx { get; set; } = 140.0;
+        public double TickerFontSize { get; set; } = 32.0;
+        public double TickerYPercent { get; set; } = 93.0;
+        public double TickerOpacityPercent { get; set; } = 90.0;
+        public string TickerBgColorHex { get; set; } = "#0F172A";
+        public string TickerTextColorHex { get; set; } = "#FFFFFF";
+        public bool TickerEnabled { get; set; } = false;
+        public System.Collections.Generic.List<TickerItemConfig> TickerItems { get; set; } = new();
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();
@@ -171,5 +181,11 @@ namespace DecklinkSwitcher
         public int SrtLatencyMs { get; set; } = 200;
         public string SrtStreamId { get; set; } = "";
         public string SrtPassphrase { get; set; } = "";
+    }
+
+    public class TickerItemConfig
+    {
+        public bool IsSelected { get; set; } = true;
+        public string Text { get; set; } = "";
     }
 }

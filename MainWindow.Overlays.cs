@@ -1441,12 +1441,17 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (IsTickerOverlayEnabled)
+            {
+                BlendTickerUyvy(uyvyBuffer);
+            }
+
             ApplyFtbUyvy(uyvyBuffer);
         }
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1714,6 +1719,333 @@ namespace DecklinkSwitcher
             if (_isUpdatingLogoUi || !IsLoaded) return;
             UpdateNdiOverlayPreviewElement();
             SaveCurrentSettings();
+        }
+
+        // ==================== HORIZONTAL SCROLL TICKER OVERLAY ====================
+        private sealed class PreparedTickerStrip
+        {
+            public int StripWidth;
+            public int BarHeight;
+            public byte[] Y = Array.Empty<byte>();
+            public byte[] U = Array.Empty<byte>();
+            public byte[] V = Array.Empty<byte>();
+            public byte[] A = Array.Empty<byte>();
+            public byte[] PreviewStripBgra = Array.Empty<byte>();
+            public int PreviewWidth;
+            public int PreviewHeight;
+        }
+
+        public static volatile bool IsTickerOverlayEnabled = false;
+        public static string TickerText = "BREAKING NEWS  •  Welcome to the live broadcast  •  ";
+        public static double TickerSpeedPx = 140.0;
+        public static double TickerFontSize = 32.0;
+        public static double TickerYPercent = 93.0;
+        public static double TickerOpacityPercent = 90.0;
+        public static string TickerBgColorHex = "#0F172A";
+        public static string TickerTextColorHex = "#FFFFFF";
+
+        private static volatile PreparedTickerStrip? _currentTickerStrip;
+        private static long _tickerStartTick = Stopwatch.GetTimestamp();
+        private System.Windows.Threading.DispatcherTimer? _tickerPreviewTimer;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpTickerPreview;
+        private byte[]? _tickerPreviewFrameBuf;
+
+        private static System.Drawing.Color ParseHexColor(string hex, System.Drawing.Color fallback)
+        {
+            try
+            {
+                var c = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+                return System.Drawing.Color.FromArgb(255, c.R, c.G, c.B);
+            }
+            catch { return fallback; }
+        }
+
+        internal void RebuildTickerStrip()
+        {
+            string text = string.IsNullOrWhiteSpace(TickerText) ? " " : TickerText;
+            float fontSize = (float)Math.Clamp(TickerFontSize, 16.0, 72.0);
+            int barHeight = Math.Clamp((int)Math.Round(fontSize * 1.7), 40, 130);
+            int bgAlpha = Math.Clamp((int)Math.Round(255.0 * Math.Clamp(TickerOpacityPercent, 10.0, 100.0) / 100.0), 0, 255);
+            var bgColor = ParseHexColor(TickerBgColorHex, System.Drawing.Color.FromArgb(255, 15, 23, 42));
+            var txtColor = ParseHexColor(TickerTextColorHex, System.Drawing.Color.White);
+
+            int stripWidth;
+            using (var measureBmp = new System.Drawing.Bitmap(16, 16))
+            using (var mg = System.Drawing.Graphics.FromImage(measureBmp))
+            using (var font = new System.Drawing.Font("Segoe UI", fontSize, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+            {
+                mg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                var sz = mg.MeasureString(text, font, int.MaxValue, System.Drawing.StringFormat.GenericTypographic);
+                stripWidth = Math.Max(1920, (int)Math.Ceiling(sz.Width) + 140);
+                stripWidth += stripWidth & 1; // Keep even for UYVY macropixels
+            }
+
+            var strip = new PreparedTickerStrip
+            {
+                StripWidth = stripWidth,
+                BarHeight = barHeight,
+                Y = new byte[stripWidth * barHeight],
+                U = new byte[stripWidth * barHeight],
+                V = new byte[stripWidth * barHeight],
+                A = new byte[stripWidth * barHeight]
+            };
+
+            using (var bmp = new System.Drawing.Bitmap(stripWidth, barHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            using (var font = new System.Drawing.Font("Segoe UI", fontSize, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+            using (var bgBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(bgAlpha, bgColor.R, bgColor.G, bgColor.B)))
+            using (var accentBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(Math.Max(bgAlpha, 220), 239, 68, 68)))
+            using (var txtBrush = new System.Drawing.SolidBrush(txtColor))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.Clear(System.Drawing.Color.Transparent);
+
+                // Background bar + 3px top accent line
+                g.FillRectangle(bgBrush, 0, 0, stripWidth, barHeight);
+                g.FillRectangle(accentBrush, 0, 0, stripWidth, 3);
+
+                // Vertically centered text
+                float textY = (barHeight - font.GetHeight(g)) * 0.5f + 1.0f;
+                g.DrawString(text, font, txtBrush, 40f, textY, System.Drawing.StringFormat.GenericTypographic);
+
+                var rect = new System.Drawing.Rectangle(0, 0, stripWidth, barHeight);
+                var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    int stride = data.Stride;
+                    byte[] rowBytes = new byte[stripWidth * 4];
+                    for (int y = 0; y < barHeight; y++)
+                    {
+                        Marshal.Copy(data.Scan0 + y * stride, rowBytes, 0, stripWidth * 4);
+                        int rowDst = y * stripWidth;
+                        for (int x = 0; x < stripWidth; x++)
+                        {
+                            int si = x * 4;
+                            byte b = rowBytes[si];
+                            byte gr = rowBytes[si + 1];
+                            byte r = rowBytes[si + 2];
+                            byte a = rowBytes[si + 3];
+
+                            int yVal = ((66 * r + 129 * gr + 25 * b + 128) >> 8) + 16;
+                            int uVal = ((-38 * r - 74 * gr + 112 * b + 128) >> 8) + 128;
+                            int vVal = ((112 * r - 94 * gr - 18 * b + 128) >> 8) + 128;
+
+                            strip.Y[rowDst + x] = (byte)Math.Clamp(yVal, 16, 235);
+                            strip.U[rowDst + x] = (byte)Math.Clamp(uVal, 16, 240);
+                            strip.V[rowDst + x] = (byte)Math.Clamp(vVal, 16, 240);
+                            strip.A[rowDst + x] = a;
+                        }
+                    }
+                }
+                finally { bmp.UnlockBits(data); }
+
+                // Pre-downscale 1/4 for smooth 480x270 preview canvas (bmp must be unlocked first)
+                int pw = Math.Max(480, stripWidth / 4);
+                int ph = Math.Max(10, barHeight / 4);
+                strip.PreviewWidth = pw;
+                strip.PreviewHeight = ph;
+                strip.PreviewStripBgra = new byte[pw * ph * 4];
+                using (var pBmp = new System.Drawing.Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                using (var pg = System.Drawing.Graphics.FromImage(pBmp))
+                {
+                    pg.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                    pg.DrawImage(bmp, 0, 0, pw, ph);
+                    var pData = pBmp.LockBits(new System.Drawing.Rectangle(0, 0, pw, ph), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        for (int py = 0; py < ph; py++)
+                        {
+                            Marshal.Copy(pData.Scan0 + py * pData.Stride, strip.PreviewStripBgra, py * pw * 4, pw * 4);
+                        }
+                    }
+                    finally { pBmp.UnlockBits(pData); }
+                }
+            }
+
+            _currentTickerStrip = strip;
+        }
+
+        private static unsafe void BlendTickerUyvy(byte* uyvyBuffer)
+        {
+            var strip = _currentTickerStrip;
+            if (strip == null || strip.StripWidth <= 0 || strip.BarHeight <= 0) return;
+
+            int barH = Math.Min(1080, strip.BarHeight);
+            int stripW = strip.StripWidth;
+            int startY = (int)Math.Round((1080 - barH) * (Math.Clamp(TickerYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - barH);
+
+            double elapsed = (Stopwatch.GetTimestamp() - _tickerStartTick) / (double)Stopwatch.Frequency;
+            int scrollX = (int)(elapsed * Math.Max(10.0, TickerSpeedPx)) % stripW;
+            if (scrollX < 0) scrollX += stripW;
+
+            fixed (byte* pY = strip.Y, pU = strip.U, pV = strip.V, pA = strip.A)
+            {
+                for (int y = 0; y < barH; y++)
+                {
+                    byte* dstRow = uyvyBuffer + ((startY + y) * 1920 * 2);
+                    int srcRowOffset = y * stripW;
+                    for (int x = 0; x < 1920; x += 2)
+                    {
+                        int sx0 = scrollX + x;
+                        if (sx0 >= stripW) sx0 -= stripW;
+                        int sx1 = sx0 + 1;
+                        if (sx1 >= stripW) sx1 -= stripW;
+
+                        int sIdx0 = srcRowOffset + sx0;
+                        int sIdx1 = srcRowOffset + sx1;
+                        int a0 = pA[sIdx0];
+                        int a1 = pA[sIdx1];
+                        if ((a0 | a1) == 0) continue;
+
+                        byte* d = dstRow + (x * 2);
+                        int inv0 = 255 - a0;
+                        int inv1 = 255 - a1;
+
+                        d[1] = (byte)((d[1] * inv0 + pY[sIdx0] * a0) / 255);
+                        d[3] = (byte)((d[3] * inv1 + pY[sIdx1] * a1) / 255);
+
+                        int avgA = (a0 + a1) >> 1;
+                        int avgInv = 255 - avgA;
+                        int uAvg = (pU[sIdx0] + pU[sIdx1]) >> 1;
+                        int vAvg = (pV[sIdx0] + pV[sIdx1]) >> 1;
+                        d[0] = (byte)((d[0] * avgInv + uAvg * avgA) / 255);
+                        d[2] = (byte)((d[2] * avgInv + vAvg * avgA) / 255);
+                    }
+                }
+            }
+        }
+
+        private void EnsureTickerPreviewTimer()
+        {
+            if (_tickerPreviewTimer != null) return;
+            _tickerPreviewTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(33)
+            };
+            _tickerPreviewTimer.Tick += (_, __) => UpdateTickerPreviewElement();
+            _tickerPreviewTimer.Start();
+        }
+
+        internal void UpdateTickerPreviewElement()
+        {
+            if (PreviewTickerOverlay == null) return;
+            if (!IsTickerOverlayEnabled)
+            {
+                PreviewTickerOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var strip = _currentTickerStrip;
+            if (strip == null || strip.PreviewWidth <= 0 || strip.PreviewHeight <= 0)
+            {
+                PreviewTickerOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            int ph = strip.PreviewHeight;
+            int pw = strip.PreviewWidth;
+            if (_bmpTickerPreview == null || _bmpTickerPreview.PixelHeight != ph)
+            {
+                _bmpTickerPreview = new System.Windows.Media.Imaging.WriteableBitmap(480, ph, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewTickerOverlay.Source = _bmpTickerPreview;
+                _tickerPreviewFrameBuf = new byte[480 * ph * 4];
+            }
+
+            double elapsed = (Stopwatch.GetTimestamp() - _tickerStartTick) / (double)Stopwatch.Frequency;
+            int scrollPx = (int)(elapsed * Math.Max(10.0, TickerSpeedPx) / 4.0) % pw;
+            if (scrollPx < 0) scrollPx += pw;
+
+            byte[] dst = _tickerPreviewFrameBuf!;
+            byte[] src = strip.PreviewStripBgra;
+            int firstPart = Math.Min(480, pw - scrollPx);
+            int secondPart = 480 - firstPart;
+            for (int y = 0; y < ph; y++)
+            {
+                int dstRow = y * 480 * 4;
+                int srcRow = y * pw * 4;
+                Buffer.BlockCopy(src, srcRow + scrollPx * 4, dst, dstRow, firstPart * 4);
+                if (secondPart > 0)
+                {
+                    Buffer.BlockCopy(src, srcRow, dst, dstRow + firstPart * 4, secondPart * 4);
+                }
+            }
+
+            _bmpTickerPreview.WritePixels(new Int32Rect(0, 0, 480, ph), dst, 480 * 4, 0);
+            double topPx = (270.0 - ph) * (Math.Clamp(TickerYPercent, 0.0, 100.0) / 100.0);
+            PreviewTickerOverlay.Width = 480;
+            PreviewTickerOverlay.Height = ph;
+            System.Windows.Controls.Canvas.SetLeft(PreviewTickerOverlay, 0);
+            System.Windows.Controls.Canvas.SetTop(PreviewTickerOverlay, topPx);
+            PreviewTickerOverlay.Visibility = Visibility.Visible;
+        }
+
+        internal void SetTickerOverlayActiveState(bool enabled)
+        {
+            IsTickerOverlayEnabled = enabled;
+            if (enabled)
+            {
+                _tickerStartTick = Stopwatch.GetTimestamp();
+                if (_currentTickerStrip == null) RebuildTickerStrip();
+                EnsureTickerPreviewTimer();
+            }
+            if (BtnToggleTicker != null)
+            {
+                BtnToggleTicker.Content = enabled ? "TICKER: ON" : "TICKER: OFF";
+                BtnToggleTicker.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _tickerEditorWindow?.RefreshToggleButton();
+            UpdateTickerPreviewElement();
+        }
+
+        private void BtnToggleTicker_Click(object sender, RoutedEventArgs e)
+        {
+            SetTickerOverlayActiveState(!IsTickerOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private TickerEditorWindow? _tickerEditorWindow;
+
+        private void BtnOpenTickerEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tickerEditorWindow != null && _tickerEditorWindow.IsVisible)
+            {
+                _tickerEditorWindow.Activate();
+                return;
+            }
+            _tickerEditorWindow = new TickerEditorWindow(this, _tickerItems);
+            _tickerEditorWindow.Closed += (_, __) => _tickerEditorWindow = null;
+            _tickerEditorWindow.Show();
+        }
+
+        public sealed class TickerItemRow
+        {
+            public bool IsSelected { get; set; } = true;
+            public string Text { get; set; } = "";
+        }
+
+        private readonly System.Collections.ObjectModel.ObservableCollection<TickerItemRow> _tickerItems = new();
+
+        internal void SyncTickerTextFromGrid(bool saveSettings = true)
+        {
+            var selected = new System.Collections.Generic.List<string>();
+            foreach (var item in _tickerItems)
+            {
+                if (item.IsSelected && !string.IsNullOrWhiteSpace(item.Text))
+                    selected.Add(item.Text.Trim());
+            }
+            TickerText = selected.Count > 0 ? string.Join("   •   ", selected) + "   •   " : " ";
+            if (TxtTickerSummary != null)
+            {
+                TxtTickerSummary.Text = selected.Count == 1
+                    ? "1 item selected"
+                    : $"{selected.Count} items selected";
+            }
+            RebuildTickerStrip();
+            UpdateTickerPreviewElement();
+            if (saveSettings) SaveCurrentSettings();
         }
     }
 }
