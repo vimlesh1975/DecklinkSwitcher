@@ -346,51 +346,67 @@
 </StackPanel></ScrollViewer>
                         </Border>
                             </StackPanel>
-                            <!-- PGM HORIZONTAL SCROLL TICKER OVERLAY (Compact bar; full DataGrid opens via Edit Ticker...) -->
-                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,8,0,0" Width="514">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="TICKER" FontSize="12" FontWeight="Black" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Name="TxtTickerSummary" Grid.Column="1" Text="2 items selected" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    <Button Name="BtnOpenTickerEditor" Grid.Column="2" Content="Edit Ticker..." Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTickerEditor_Click" Cursor="Hand" ToolTip="Open Ticker Content &amp; Style Editor"/>
-                                    <Button Name="BtnToggleTicker" Grid.Column="3" Content="TICKER: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTicker_Click" Cursor="Hand"/>
-                                </Grid>
-                            </Border>
-                            <!-- PGM BREAKING NEWS OVERLAY (Compact bar; full DataGrid opens via Edit Breaking...) -->
-                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,6,0,0" Width="514">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="BREAKING" FontSize="12" FontWeight="Black" Foreground="#ef4444" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Name="TxtBreakingSummary" Grid.Column="1" Text="1 item selected" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    <Button Name="BtnOpenBreakingEditor" Grid.Column="2" Content="Edit Breaking..." Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenBreakingEditor_Click" Cursor="Hand" ToolTip="Open Breaking News Content &amp; Style Editor"/>
-                                    <Button Name="BtnToggleBreaking" Grid.Column="3" Content="BREAKING: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleBreaking_Click" Cursor="Hand"/>
-                                </Grid>
-                            </Border>
-                            <!-- PGM CLOCK / DATE / DAY OVERLAY (Compact bar; full DataGrid opens via Edit Clock...) -->
-                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8,6" Margin="0,6,0,0" Width="514">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="CLOCK" FontSize="12" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Name="TxtClockSummary" Grid.Column="1" Text="Time • Date • Day" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    <Button Name="BtnOpenClockEditor" Grid.Column="2" Content="Edit Clock..." Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenClockEditor_Click" Cursor="Hand" ToolTip="Configure Time, Date &amp; Day Rotation"/>
-                                    <Button Name="BtnToggleClock" Grid.Column="3" Content="CLOCK: OFF" Height="26" Padding="10,0" Margin="6,0,0,0" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleClock_Click" Cursor="Hand"/>
-                                </Grid>
-                            </Border>
+                            <!-- PGM TICKER, BREAKING NEWS & CLOCK OVERLAYS (Single Row) -->
+                            <Grid Margin="0,8,0,0" Width="514">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="6,5">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="TICKER" FontSize="11" FontWeight="Black" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                                            <TextBlock Name="TxtTickerSummary" Text="2 items" FontSize="9.5" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="92"/>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnOpenTickerEditor" Grid.Column="0" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTickerEditor_Click" Cursor="Hand" ToolTip="Open Ticker Content &amp; Style Editor"/>
+                                            <Button Name="BtnToggleTicker" Grid.Column="2" Content="TICKER: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTicker_Click" Cursor="Hand"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="6,5">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="BREAKING" FontSize="11" FontWeight="Black" Foreground="#ef4444" VerticalAlignment="Center"/>
+                                            <TextBlock Name="TxtBreakingSummary" Text="1 item" FontSize="9.5" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="78"/>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnOpenBreakingEditor" Grid.Column="0" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenBreakingEditor_Click" Cursor="Hand" ToolTip="Open Breaking News Content &amp; Style Editor"/>
+                                            <Button Name="BtnToggleBreaking" Grid.Column="2" Content="BREAKING: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleBreaking_Click" Cursor="Hand"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="4" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="6,5">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="CLOCK" FontSize="11" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center"/>
+                                            <TextBlock Name="TxtClockSummary" Text="Time • Date • Day" FontSize="9.5" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="98"/>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnOpenClockEditor" Grid.Column="0" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenClockEditor_Click" Cursor="Hand" ToolTip="Configure Time, Date &amp; Day Rotation"/>
+                                            <Button Name="BtnToggleClock" Grid.Column="2" Content="CLOCK: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleClock_Click" Cursor="Hand"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
                         </StackPanel>
                         <!-- PGM PREVIEW CARD -->
                         <Border Background="{DynamicResource OverlayCardPgmBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" VerticalAlignment="Top">
