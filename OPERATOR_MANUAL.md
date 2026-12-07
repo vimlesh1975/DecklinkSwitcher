@@ -92,6 +92,8 @@ All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream
 - **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.) and looping video files, with X/Y position, scale, and opacity controls.
 - **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts (e.g., StreamElements/OBS browser URLs) with opacity control.
 - **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
+- **Ticker Overlay (`TICKER: ON/OFF` & `Edit Ticker...`)**: Built-in horizontal scrolling ticker bar rendered cleanly onto all outputs. Click **`Edit Ticker...`** to open the **Ticker Editor** window with a DataGrid (per-row **Select** checkbox, inline text editing, **`+ Add Row`**, **`▲ Up` / `▼ Down`**, **`✕`** remove), **Bar / Text** colors, **Speed** (`40–360 px/s`), **Font Size** (`20–60 px`), **Pos Y** (`0–100%`), and **Opacity** (`20–100%`).
+- **Breaking News Overlay (`BREAKING: ON/OFF` & `Edit Breaking...`)**: Built-in broadcast Breaking News lower-third banner with a customizable left **Badge** pill and smooth left-to-right wipe reveal cycling through checked headlines. Click **`Edit Breaking...`** to open the **Breaking News Editor** window with a DataGrid, **Badge** label & color, **Bar / Text** colors, **Hold** duration (`2–20 s`), **Font Size**, **Pos Y**, and **Opacity**.
 
 ---
 
