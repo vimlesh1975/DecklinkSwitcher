@@ -48,7 +48,13 @@ namespace DecklinkSwitcher
         private volatile byte[]? _latestVideoFrame;
         private volatile bool _videoPipeConnected = false;
         private ManualResetEventSlim? _videoPipeConnectedEvent;
-        private long _lastAudioPushTimestamp = 0;
+
+        // Ring buffer to couple incoming PCM audio 1:1 with CFR video frames
+        private readonly byte[] _audioRing = new byte[48000 * 4 * 2]; // 2s @ 48kHz stereo 16-bit
+        private readonly object _audioRingLock = new object();
+        private int _audioRingReadPos = 0;
+        private int _audioRingWritePos = 0;
+        private int _audioRingCount = 0;
         
         private static string GetSegmentFormat(string containerExtension)
         {
@@ -74,7 +80,7 @@ namespace DecklinkSwitcher
             _videoPipeConnected = false;
             _videoPipeConnectedEvent?.Dispose();
             _videoPipeConnectedEvent = new ManualResetEventSlim(false);
-            Interlocked.Exchange(ref _lastAudioPushTimestamp, 0);
+            ClearAudioRing();
             _manualStop = false;
             ConnectionState = "STARTING";
             CurrentFps = 0;
@@ -286,6 +292,80 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void ClearAudioRing()
+        {
+            lock (_audioRingLock)
+            {
+                _audioRingReadPos = 0;
+                _audioRingWritePos = 0;
+                _audioRingCount = 0;
+            }
+        }
+
+        private void WriteAudioRing(byte[] data)
+        {
+            const int maxBufferedBytes = 48000 * 4 / 2; // 500ms cap to prevent unbounded latency
+            lock (_audioRingLock)
+            {
+                int offset = 0;
+                int len = data.Length;
+                if (len > _audioRing.Length)
+                {
+                    offset = (len - _audioRing.Length + 3) & ~3;
+                    len = data.Length - offset;
+                }
+
+                int overflow = _audioRingCount + len - _audioRing.Length;
+                if (overflow > 0)
+                {
+                    int drop = (overflow + 3) & ~3;
+                    drop = Math.Min(drop, _audioRingCount);
+                    _audioRingReadPos = (_audioRingReadPos + drop) % _audioRing.Length;
+                    _audioRingCount -= drop;
+                }
+
+                int firstPart = Math.Min(len, _audioRing.Length - _audioRingWritePos);
+                Buffer.BlockCopy(data, offset, _audioRing, _audioRingWritePos, firstPart);
+                if (len > firstPart)
+                {
+                    Buffer.BlockCopy(data, offset + firstPart, _audioRing, 0, len - firstPart);
+                }
+                _audioRingWritePos = (_audioRingWritePos + len) % _audioRing.Length;
+                _audioRingCount += len;
+
+                if (_audioRingCount > maxBufferedBytes)
+                {
+                    int trim = (_audioRingCount - maxBufferedBytes) & ~3;
+                    if (trim > 0)
+                    {
+                        _audioRingReadPos = (_audioRingReadPos + trim) % _audioRing.Length;
+                        _audioRingCount -= trim;
+                    }
+                }
+            }
+        }
+
+        private byte[] ReadAudioRingExact(int byteCount)
+        {
+            byte[] chunk = new byte[byteCount];
+            lock (_audioRingLock)
+            {
+                int toCopy = Math.Min(byteCount, _audioRingCount);
+                if (toCopy > 0)
+                {
+                    int firstPart = Math.Min(toCopy, _audioRing.Length - _audioRingReadPos);
+                    Buffer.BlockCopy(_audioRing, _audioRingReadPos, chunk, 0, firstPart);
+                    if (toCopy > firstPart)
+                    {
+                        Buffer.BlockCopy(_audioRing, 0, chunk, firstPart, toCopy - firstPart);
+                    }
+                    _audioRingReadPos = (_audioRingReadPos + toCopy) % _audioRing.Length;
+                    _audioRingCount -= toCopy;
+                }
+            }
+            return chunk;
+        }
+
         public void PushFrame(byte[] audio, byte[] video)
         {
             if (!IsRecording) return;
@@ -295,21 +375,21 @@ namespace DecklinkSwitcher
                 _latestVideoFrame = video;
             }
 
-            if (audio != null && _videoPipeConnected && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
+            if (audio != null && audio.Length > 0 && _videoPipeConnected)
             {
-                Interlocked.Exchange(ref _lastAudioPushTimestamp, Stopwatch.GetTimestamp());
-                try { _audioQueue.TryAdd(audio, 0); } catch { }
+                WriteAudioRing(audio);
             }
         }
 
-        // Generates steady CFR video (repeating the latest valid frame or black) and fills
-        // audio gaps with silence only on true underrun (>120ms without real audio).
+        // Generates steady CFR video and 1:1 sample-locked audio so rawvideo/s16le
+        // pipes never drift apart over long recordings.
         private void PacerWorker(CancellationToken token)
         {
             try { _videoPipeConnectedEvent?.Wait(token); } catch { return; }
             if (token.IsCancellationRequested || !IsRecording) return;
 
             int audioSamplesPerFrame = 48000 / Math.Max(1, Framerate);
+            int audioBytesPerFrame = audioSamplesPerFrame * 4; // 2ch, 16-bit
             int frameSize = Width * Height * 2; // UYVY is 2 bytes per pixel
             
             // Black UYVY frame: U=128, Y=16, V=128, Y=16
@@ -322,12 +402,8 @@ namespace DecklinkSwitcher
                 blackFrame[i + 3] = 16;  // Y2
             }
             
-            // Silent audio
-            byte[] silentAudio = new byte[audioSamplesPerFrame * 4]; // 2ch, 16-bit
-            
             OnLog?.Invoke($"Recording CFR pacer started ({Framerate} fps).");
 
-            long audioTimeoutTicks = (long)(Stopwatch.Frequency * 0.12);
             double ticksPerFrame = (double)Stopwatch.Frequency / Math.Max(1, Framerate);
             double nextTick = Stopwatch.GetTimestamp();
 
@@ -340,15 +416,15 @@ namespace DecklinkSwitcher
                 }
 
                 byte[] vFrame = _latestVideoFrame ?? blackFrame;
-                if (_videoQueue.Count < 15)
+                if (_videoQueue.Count < 15 && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
                 {
-                    try { _videoQueue.TryAdd(vFrame, 0); } catch { }
-                }
-
-                long lastAudio = Interlocked.Read(ref _lastAudioPushTimestamp);
-                if (_audioQueue.Count == 0 && (lastAudio == 0 || (now - lastAudio) > audioTimeoutTicks))
-                {
-                    try { _audioQueue.TryAdd(silentAudio, 0); } catch { }
+                    byte[] aFrame = ReadAudioRingExact(audioBytesPerFrame);
+                    try
+                    {
+                        _videoQueue.TryAdd(vFrame, 0);
+                        _audioQueue.TryAdd(aFrame, 0);
+                    }
+                    catch { }
                 }
 
                 nextTick += ticksPerFrame;
@@ -376,6 +452,7 @@ namespace DecklinkSwitcher
                 OnLog?.Invoke("Video pipe: connected.");
                 while (_videoQueue.TryTake(out _)) { }
                 while (_audioQueue.TryTake(out _)) { }
+                ClearAudioRing();
                 _videoPipeConnected = true;
                 _videoPipeConnectedEvent?.Set();
                 while (!token.IsCancellationRequested)
