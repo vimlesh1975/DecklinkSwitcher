@@ -46,6 +46,9 @@ namespace DecklinkSwitcher
         
         // Latest valid video frame (atomically swapped on PushFrame) for steady CFR pacing
         private volatile byte[]? _latestVideoFrame;
+        private volatile bool _videoPipeConnected = false;
+        private ManualResetEventSlim? _videoPipeConnectedEvent;
+        private long _lastAudioPushTimestamp = 0;
         
         private static string GetSegmentFormat(string containerExtension)
         {
@@ -68,6 +71,10 @@ namespace DecklinkSwitcher
             Framerate = (int)Math.Round(fps);
             if (Framerate <= 0) Framerate = 30;
             _latestVideoFrame = null;
+            _videoPipeConnected = false;
+            _videoPipeConnectedEvent?.Dispose();
+            _videoPipeConnectedEvent = new ManualResetEventSlim(false);
+            Interlocked.Exchange(ref _lastAudioPushTimestamp, 0);
             _manualStop = false;
             ConnectionState = "STARTING";
             CurrentFps = 0;
@@ -212,8 +219,10 @@ namespace DecklinkSwitcher
             // allowing FFmpeg to finalize the MP4 moov atom and exit cleanly without hanging.
             try { _videoPipe?.Dispose(); } catch { }
             try { _audioPipe?.Dispose(); } catch { }
+            try { _videoPipeConnectedEvent?.Set(); _videoPipeConnectedEvent?.Dispose(); } catch { }
             _videoPipe = null;
             _audioPipe = null;
+            _videoPipeConnectedEvent = null;
 
             try 
             { 
@@ -286,16 +295,20 @@ namespace DecklinkSwitcher
                 _latestVideoFrame = video;
             }
 
-            if (audio != null && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
+            if (audio != null && _videoPipeConnected && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
             {
+                Interlocked.Exchange(ref _lastAudioPushTimestamp, Stopwatch.GetTimestamp());
                 try { _audioQueue.TryAdd(audio, 0); } catch { }
             }
         }
 
         // Generates steady CFR video (repeating the latest valid frame or black) and fills
-        // audio gaps with silence so FFmpeg always receives exact real-time framerate.
+        // audio gaps with silence only on true underrun (>120ms without real audio).
         private void PacerWorker(CancellationToken token)
         {
+            try { _videoPipeConnectedEvent?.Wait(token); } catch { return; }
+            if (token.IsCancellationRequested || !IsRecording) return;
+
             int audioSamplesPerFrame = 48000 / Math.Max(1, Framerate);
             int frameSize = Width * Height * 2; // UYVY is 2 bytes per pixel
             
@@ -314,6 +327,7 @@ namespace DecklinkSwitcher
             
             OnLog?.Invoke($"Recording CFR pacer started ({Framerate} fps).");
 
+            long audioTimeoutTicks = (long)(Stopwatch.Frequency * 0.12);
             double ticksPerFrame = (double)Stopwatch.Frequency / Math.Max(1, Framerate);
             double nextTick = Stopwatch.GetTimestamp();
 
@@ -331,7 +345,8 @@ namespace DecklinkSwitcher
                     try { _videoQueue.TryAdd(vFrame, 0); } catch { }
                 }
 
-                if (_audioQueue.Count == 0)
+                long lastAudio = Interlocked.Read(ref _lastAudioPushTimestamp);
+                if (_audioQueue.Count == 0 && (lastAudio == 0 || (now - lastAudio) > audioTimeoutTicks))
                 {
                     try { _audioQueue.TryAdd(silentAudio, 0); } catch { }
                 }
@@ -352,7 +367,41 @@ namespace DecklinkSwitcher
             }
         }
 
-        private async Task VideoPipeWorker(CancellationToken token) { try { OnLog?.Invoke("Video pipe: waiting for FFmpeg..."); await _videoPipe!.WaitForConnectionAsync(token); OnLog?.Invoke("Video pipe: connected."); while (_videoQueue.TryTake(out _)) { } while (!token.IsCancellationRequested) { byte[] frame = _videoQueue.Take(token); await _videoPipe.WriteAsync(frame, 0, frame.Length, token); } } catch { } } private async Task AudioPipeWorker(CancellationToken token) { try { OnLog?.Invoke("Audio pipe: waiting for FFmpeg..."); await _audioPipe!.WaitForConnectionAsync(token); OnLog?.Invoke("Audio pipe: connected."); while (_audioQueue.TryTake(out _)) { } while (!token.IsCancellationRequested) { byte[] frame = _audioQueue.Take(token); await _audioPipe.WriteAsync(frame, 0, frame.Length, token); } } catch { } }
+        private async Task VideoPipeWorker(CancellationToken token)
+        {
+            try
+            {
+                OnLog?.Invoke("Video pipe: waiting for FFmpeg...");
+                await _videoPipe!.WaitForConnectionAsync(token);
+                OnLog?.Invoke("Video pipe: connected.");
+                while (_videoQueue.TryTake(out _)) { }
+                while (_audioQueue.TryTake(out _)) { }
+                _videoPipeConnected = true;
+                _videoPipeConnectedEvent?.Set();
+                while (!token.IsCancellationRequested)
+                {
+                    byte[] frame = _videoQueue.Take(token);
+                    await _videoPipe.WriteAsync(frame, 0, frame.Length, token);
+                }
+            }
+            catch { }
+        }
+
+        private async Task AudioPipeWorker(CancellationToken token)
+        {
+            try
+            {
+                OnLog?.Invoke("Audio pipe: waiting for FFmpeg...");
+                await _audioPipe!.WaitForConnectionAsync(token);
+                OnLog?.Invoke("Audio pipe: connected.");
+                while (!token.IsCancellationRequested)
+                {
+                    byte[] frame = _audioQueue.Take(token);
+                    await _audioPipe.WriteAsync(frame, 0, frame.Length, token);
+                }
+            }
+            catch { }
+        }
     }
 }
 
