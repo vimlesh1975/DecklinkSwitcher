@@ -3622,17 +3622,45 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static void WaitUntilNextFrameTick(long nextTick, CancellationToken token = default)
+        {
+            while (!token.IsCancellationRequested)
+            {
+                long remaining = nextTick - Stopwatch.GetTimestamp();
+                if (remaining <= 0) break;
+                double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
+                if (remainingMs > 16.5)
+                    Thread.Sleep(1);
+                else if (remainingMs > 0.5)
+                    Thread.Yield();
+                else
+                    Thread.SpinWait(50);
+            }
+        }
+
         private void StartDesktopCaptureLoop()
         {
-            Task.Run(async () =>
+            Task.Factory.StartNew(() =>
             {
+                double ticksPerFrame = (double)Stopwatch.Frequency / 25.0;
+                double nextTick = Stopwatch.GetTimestamp();
+                int tickCount = 0;
+
                 while (true)
                 {
+                    tickCount++;
+                    bool updateIdleThumbs = (tickCount % 5) == 0;
+
                     try
                     {
                         for (int i = 0; i < DynamicScreens.Count; i++)
                         {
                             var vm = DynamicScreens[i];
+                            bool isPgmScreen = _activeSourceType == 4 && _activeScreen == vm;
+                            bool isCompositeScreen = IsSourceUsedInComposite(vm.DisplayName);
+                            if (!isPgmScreen && !isCompositeScreen && !updateIdleThumbs)
+                                continue;
+
                             var screen = vm.Screen;
                             var ctx = vm.Context;
                             int screenWidth = screen.Bounds.Width;
@@ -3650,7 +3678,7 @@ namespace DecklinkSwitcher
 
                                 ctx.Pgm1080Bmp = new System.Drawing.Bitmap(1920, 1080);
                                 ctx.Pgm1080G = System.Drawing.Graphics.FromImage(ctx.Pgm1080Bmp);
-                                ctx.Pgm1080G.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                                ctx.Pgm1080G.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                             }
 
                             // Capture screen
@@ -3674,8 +3702,6 @@ namespace DecklinkSwitcher
                             });
 
                             // Populate 1080p buffer when this screen is active on Program Output or used in Multi-Box
-                            bool isPgmScreen = _activeSourceType == 4 && _activeScreen == vm;
-                            bool isCompositeScreen = IsSourceUsedInComposite(vm.DisplayName);
                             if (isPgmScreen || isCompositeScreen)
                             {
                                 if (screenWidth == 1920 && screenHeight == 1080)
@@ -3717,9 +3743,13 @@ namespace DecklinkSwitcher
                         }
                     }
                     catch { }
-                    await Task.Delay(40);
+
+                    nextTick += ticksPerFrame;
+                    if (Stopwatch.GetTimestamp() - nextTick > Stopwatch.Frequency * 0.5)
+                        nextTick = Stopwatch.GetTimestamp();
+                    WaitUntilNextFrameTick((long)nextTick);
                 }
-            });
+            }, TaskCreationOptions.LongRunning);
         }
 
         // Pre-computed lookup tables for fast BGRA->UYVY scaling 480x270 -> 1920x1080
@@ -3913,11 +3943,10 @@ namespace DecklinkSwitcher
             _syntheticCts = new CancellationTokenSource();
             var token = _syntheticCts.Token;
 
-            Task.Run(async () =>
+            Task.Factory.StartNew(() =>
             {
-                double syntheticAudioPhase = 0;
-                long frameIntervalTicks = Stopwatch.Frequency / 25;
-                long nextFrameTick = Stopwatch.GetTimestamp();
+                double frameIntervalTicks = (double)Stopwatch.Frequency / 25.0;
+                double nextFrameTick = Stopwatch.GetTimestamp();
                 int compositeThumbTick = 0;
                 while (!token.IsCancellationRequested)
                 {
@@ -4012,20 +4041,16 @@ namespace DecklinkSwitcher
                             RefreshCompositeFrame(false);
                         }
                         nextFrameTick += frameIntervalTicks;
-                        long remainingTicks = nextFrameTick - Stopwatch.GetTimestamp();
-                        if (remainingTicks > 0)
-                        {
-                            await Task.Delay(TimeSpan.FromSeconds((double)remainingTicks / Stopwatch.Frequency), token);
-                        }
-                        else
+                        if (Stopwatch.GetTimestamp() - nextFrameTick > Stopwatch.Frequency * 0.5)
                         {
                             nextFrameTick = Stopwatch.GetTimestamp();
                         }
+                        WaitUntilNextFrameTick((long)nextFrameTick, token);
                     }
                     catch (OperationCanceledException) { break; }
                     catch { }
                 }
-            }, token);
+            }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             Application.Current.Dispatcher.BeginInvoke(new Action(() =>
             {
