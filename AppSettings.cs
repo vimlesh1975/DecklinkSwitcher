@@ -120,6 +120,17 @@ namespace DecklinkSwitcher
         public bool TickerEnabled { get; set; } = false;
         public System.Collections.Generic.List<TickerItemConfig> TickerItems { get; set; } = new();
 
+        public string BreakingNewsBadgeText { get; set; } = "BREAKING NEWS";
+        public string BreakingNewsBadgeColorHex { get; set; } = "#DC2626";
+        public string BreakingNewsBgColorHex { get; set; } = "#0F172A";
+        public string BreakingNewsTextColorHex { get; set; } = "#FFFFFF";
+        public double BreakingNewsHoldSeconds { get; set; } = 5.0;
+        public double BreakingNewsFontSize { get; set; } = 30.0;
+        public double BreakingNewsYPercent { get; set; } = 82.0;
+        public double BreakingNewsOpacityPercent { get; set; } = 95.0;
+        public bool BreakingNewsEnabled { get; set; } = false;
+        public System.Collections.Generic.List<TickerItemConfig> BreakingNewsItems { get; set; } = new();
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();

@@ -688,6 +688,19 @@ namespace DecklinkSwitcher
                         .Select(i => new TickerItemConfig { IsSelected = i.IsSelected, Text = i.Text ?? "" })
                         .ToList();
 
+                    settings.BreakingNewsBadgeText = BreakingNewsBadgeText;
+                    settings.BreakingNewsBadgeColorHex = BreakingNewsBadgeColorHex;
+                    settings.BreakingNewsBgColorHex = BreakingNewsBgColorHex;
+                    settings.BreakingNewsTextColorHex = BreakingNewsTextColorHex;
+                    settings.BreakingNewsHoldSeconds = BreakingNewsHoldSeconds;
+                    settings.BreakingNewsFontSize = BreakingNewsFontSize;
+                    settings.BreakingNewsYPercent = BreakingNewsYPercent;
+                    settings.BreakingNewsOpacityPercent = BreakingNewsOpacityPercent;
+                    settings.BreakingNewsEnabled = IsBreakingNewsEnabled;
+                    settings.BreakingNewsItems = _breakingNewsItems
+                        .Select(i => new TickerItemConfig { IsSelected = i.IsSelected, Text = i.Text ?? "" })
+                        .ToList();
+
                     settings.SourceOrder = SwitcherPanel.Children
                         .OfType<FrameworkElement>()
                         .Select(GetTileIdentifier)
@@ -1385,6 +1398,28 @@ namespace DecklinkSwitcher
 
                     SyncTickerTextFromGrid(saveSettings: false);
                     SetTickerOverlayActiveState(settings.TickerEnabled);
+
+                    BreakingNewsBadgeText = string.IsNullOrWhiteSpace(settings.BreakingNewsBadgeText) ? "BREAKING NEWS" : settings.BreakingNewsBadgeText;
+                    BreakingNewsBadgeColorHex = string.IsNullOrWhiteSpace(settings.BreakingNewsBadgeColorHex) ? "#DC2626" : settings.BreakingNewsBadgeColorHex;
+                    BreakingNewsBgColorHex = string.IsNullOrWhiteSpace(settings.BreakingNewsBgColorHex) ? "#0F172A" : settings.BreakingNewsBgColorHex;
+                    BreakingNewsTextColorHex = string.IsNullOrWhiteSpace(settings.BreakingNewsTextColorHex) ? "#FFFFFF" : settings.BreakingNewsTextColorHex;
+                    BreakingNewsHoldSeconds = Math.Clamp(settings.BreakingNewsHoldSeconds > 0 ? settings.BreakingNewsHoldSeconds : 5.0, 2.0, 20.0);
+                    BreakingNewsFontSize = Math.Clamp(settings.BreakingNewsFontSize > 0 ? settings.BreakingNewsFontSize : 30.0, 20.0, 60.0);
+                    BreakingNewsYPercent = Math.Clamp(settings.BreakingNewsYPercent, 0.0, 100.0);
+                    BreakingNewsOpacityPercent = Math.Clamp(settings.BreakingNewsOpacityPercent > 0 ? settings.BreakingNewsOpacityPercent : 95.0, 20.0, 100.0);
+
+                    _breakingNewsItems.Clear();
+                    if (settings.BreakingNewsItems != null && settings.BreakingNewsItems.Count > 0)
+                    {
+                        foreach (var item in settings.BreakingNewsItems)
+                            _breakingNewsItems.Add(new TickerItemRow { IsSelected = item.IsSelected, Text = item.Text ?? "" });
+                    }
+                    else
+                    {
+                        _breakingNewsItems.Add(new TickerItemRow { IsSelected = true, Text = "Major live broadcast update in progress" });
+                    }
+                    SyncBreakingNewsFromGrid(saveSettings: false);
+                    SetBreakingNewsActiveState(settings.BreakingNewsEnabled);
                 }
                 finally
                 {

@@ -1441,6 +1441,11 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (IsBreakingNewsEnabled)
+            {
+                BlendBreakingNewsUyvy(uyvyBuffer);
+            }
+
             if (IsTickerOverlayEnabled)
             {
                 BlendTickerUyvy(uyvyBuffer);
@@ -1451,7 +1456,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1924,7 +1929,11 @@ namespace DecklinkSwitcher
             {
                 Interval = TimeSpan.FromMilliseconds(33)
             };
-            _tickerPreviewTimer.Tick += (_, __) => UpdateTickerPreviewElement();
+            _tickerPreviewTimer.Tick += (_, __) =>
+            {
+                UpdateTickerPreviewElement();
+                UpdateBreakingNewsPreviewElement();
+            };
             _tickerPreviewTimer.Start();
         }
 
@@ -2045,6 +2054,327 @@ namespace DecklinkSwitcher
             }
             RebuildTickerStrip();
             UpdateTickerPreviewElement();
+            if (saveSettings) SaveCurrentSettings();
+        }
+
+        // ==================== BREAKING NEWS OVERLAY ====================
+        private sealed class PreparedBreakingSlide
+        {
+            public int Width;
+            public int Height;
+            public int StartX;
+            public byte[] Y = Array.Empty<byte>();
+            public byte[] U = Array.Empty<byte>();
+            public byte[] V = Array.Empty<byte>();
+            public byte[] A = Array.Empty<byte>();
+            public byte[] PreviewBgra = Array.Empty<byte>();
+            public int PreviewWidth;
+            public int PreviewHeight;
+            public int PreviewStartX;
+        }
+
+        public static volatile bool IsBreakingNewsEnabled = false;
+        public static string BreakingNewsBadgeText = "BREAKING NEWS";
+        public static string BreakingNewsBadgeColorHex = "#DC2626";
+        public static string BreakingNewsBgColorHex = "#0F172A";
+        public static string BreakingNewsTextColorHex = "#FFFFFF";
+        public static double BreakingNewsHoldSeconds = 5.0;
+        public static double BreakingNewsFontSize = 30.0;
+        public static double BreakingNewsYPercent = 82.0;
+        public static double BreakingNewsOpacityPercent = 95.0;
+
+        private static volatile System.Collections.Generic.List<PreparedBreakingSlide> _breakingSlides = new();
+        private static long _breakingStartTick = Stopwatch.GetTimestamp();
+        private readonly System.Collections.ObjectModel.ObservableCollection<TickerItemRow> _breakingNewsItems = new();
+        private TickerEditorWindow? _breakingEditorWindow;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpBreakingPreview;
+        private byte[]? _breakingPreviewFrameBuf;
+
+        internal void RebuildBreakingNewsSlides()
+        {
+            var activeHeadlines = new System.Collections.Generic.List<string>();
+            foreach (var item in _breakingNewsItems)
+            {
+                if (item.IsSelected && !string.IsNullOrWhiteSpace(item.Text))
+                    activeHeadlines.Add(item.Text.Trim());
+            }
+
+            float fontSize = (float)Math.Clamp(BreakingNewsFontSize, 16.0, 72.0);
+            int barHeight = Math.Clamp((int)Math.Round(fontSize * 1.75), 44, 136);
+            int bannerWidth = 1760; // 80px broadcast safe margin left & right
+            int startX = 80;
+            int bgAlpha = Math.Clamp((int)Math.Round(255.0 * Math.Clamp(BreakingNewsOpacityPercent, 10.0, 100.0) / 100.0), 0, 255);
+            var badgeColor = ParseHexColor(BreakingNewsBadgeColorHex, System.Drawing.Color.FromArgb(255, 220, 38, 38));
+            var bgColor = ParseHexColor(BreakingNewsBgColorHex, System.Drawing.Color.FromArgb(255, 15, 23, 42));
+            var txtColor = ParseHexColor(BreakingNewsTextColorHex, System.Drawing.Color.White);
+            string badgeLabel = string.IsNullOrWhiteSpace(BreakingNewsBadgeText) ? "BREAKING NEWS" : BreakingNewsBadgeText.Trim();
+
+            var newSlides = new System.Collections.Generic.List<PreparedBreakingSlide>();
+            foreach (string headline in activeHeadlines)
+            {
+                var slide = new PreparedBreakingSlide
+                {
+                    Width = bannerWidth,
+                    Height = barHeight,
+                    StartX = startX,
+                    Y = new byte[bannerWidth * barHeight],
+                    U = new byte[bannerWidth * barHeight],
+                    V = new byte[bannerWidth * barHeight],
+                    A = new byte[bannerWidth * barHeight]
+                };
+
+                using (var bmp = new System.Drawing.Bitmap(bannerWidth, barHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    using (var g = System.Drawing.Graphics.FromImage(bmp))
+                    using (var badgeFont = new System.Drawing.Font("Segoe UI", fontSize * 0.85f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+                    using (var headFont = new System.Drawing.Font("Segoe UI", fontSize, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+                    using (var badgeBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(Math.Max(bgAlpha, 230), badgeColor.R, badgeColor.G, badgeColor.B)))
+                    using (var bgBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(bgAlpha, bgColor.R, bgColor.G, bgColor.B)))
+                    using (var txtBrush = new System.Drawing.SolidBrush(txtColor))
+                    {
+                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                        g.Clear(System.Drawing.Color.Transparent);
+
+                        int badgeW = Math.Clamp((int)Math.Ceiling(g.MeasureString(badgeLabel, badgeFont, int.MaxValue, System.Drawing.StringFormat.GenericTypographic).Width) + 36, 160, 460);
+
+                        // Main headline bar + left badge pill + 3px bottom accent
+                        g.FillRectangle(bgBrush, 0, 0, bannerWidth, barHeight);
+                        g.FillRectangle(badgeBrush, 0, 0, badgeW, barHeight);
+                        g.FillRectangle(badgeBrush, 0, barHeight - 3, bannerWidth, 3);
+
+                        float badgeY = (barHeight - badgeFont.GetHeight(g)) * 0.5f;
+                        g.DrawString(badgeLabel, badgeFont, System.Drawing.Brushes.White, 18f, badgeY, System.Drawing.StringFormat.GenericTypographic);
+
+                        float headY = (barHeight - headFont.GetHeight(g)) * 0.5f;
+                        var headRect = new System.Drawing.RectangleF(badgeW + 20f, headY, bannerWidth - badgeW - 36f, barHeight);
+                        var sf = new System.Drawing.StringFormat(System.Drawing.StringFormat.GenericTypographic)
+                        {
+                            Trimming = System.Drawing.StringTrimming.EllipsisCharacter,
+                            FormatFlags = System.Drawing.StringFormatFlags.NoWrap
+                        };
+                        g.DrawString(headline, headFont, txtBrush, headRect, sf);
+                    }
+
+                    var rect = new System.Drawing.Rectangle(0, 0, bannerWidth, barHeight);
+                    var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        int stride = data.Stride;
+                        byte[] rowBytes = new byte[bannerWidth * 4];
+                        for (int y = 0; y < barHeight; y++)
+                        {
+                            Marshal.Copy(data.Scan0 + y * stride, rowBytes, 0, bannerWidth * 4);
+                            int rowDst = y * bannerWidth;
+                            for (int x = 0; x < bannerWidth; x++)
+                            {
+                                int si = x * 4;
+                                byte b = rowBytes[si];
+                                byte gr = rowBytes[si + 1];
+                                byte r = rowBytes[si + 2];
+                                byte a = rowBytes[si + 3];
+
+                                int yVal = ((66 * r + 129 * gr + 25 * b + 128) >> 8) + 16;
+                                int uVal = ((-38 * r - 74 * gr + 112 * b + 128) >> 8) + 128;
+                                int vVal = ((112 * r - 94 * gr - 18 * b + 128) >> 8) + 128;
+
+                                slide.Y[rowDst + x] = (byte)Math.Clamp(yVal, 16, 235);
+                                slide.U[rowDst + x] = (byte)Math.Clamp(uVal, 16, 240);
+                                slide.V[rowDst + x] = (byte)Math.Clamp(vVal, 16, 240);
+                                slide.A[rowDst + x] = a;
+                            }
+                        }
+                    }
+                    finally { bmp.UnlockBits(data); }
+
+                    int pw = bannerWidth / 4;
+                    int ph = Math.Max(10, barHeight / 4);
+                    slide.PreviewWidth = pw;
+                    slide.PreviewHeight = ph;
+                    slide.PreviewStartX = startX / 4;
+                    slide.PreviewBgra = new byte[pw * ph * 4];
+                    using (var pBmp = new System.Drawing.Bitmap(pw, ph, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                    using (var pg = System.Drawing.Graphics.FromImage(pBmp))
+                    {
+                        pg.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                        pg.DrawImage(bmp, 0, 0, pw, ph);
+                        var pData = pBmp.LockBits(new System.Drawing.Rectangle(0, 0, pw, ph), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        try
+                        {
+                            for (int py = 0; py < ph; py++)
+                            {
+                                Marshal.Copy(pData.Scan0 + py * pData.Stride, slide.PreviewBgra, py * pw * 4, pw * 4);
+                            }
+                        }
+                        finally { pBmp.UnlockBits(pData); }
+                    }
+                }
+
+                newSlides.Add(slide);
+            }
+
+            _breakingSlides = newSlides;
+        }
+
+        private static void GetActiveBreakingSlide(out PreparedBreakingSlide? slide, out double wipeFraction)
+        {
+            var slides = _breakingSlides;
+            if (slides == null || slides.Count == 0)
+            {
+                slide = null;
+                wipeFraction = 1.0;
+                return;
+            }
+            double hold = Math.Clamp(BreakingNewsHoldSeconds, 1.0, 60.0);
+            double elapsed = (Stopwatch.GetTimestamp() - _breakingStartTick) / (double)Stopwatch.Frequency;
+            if (elapsed < 0) elapsed = 0;
+            int idx = (int)(elapsed / hold) % slides.Count;
+            double phase = elapsed % hold;
+            wipeFraction = Math.Clamp(phase / 0.30, 0.0, 1.0);
+            slide = slides[idx];
+        }
+
+        private static unsafe void BlendBreakingNewsUyvy(byte* uyvyBuffer)
+        {
+            GetActiveBreakingSlide(out var slide, out double wipe);
+            if (slide == null) return;
+
+            int revealW = (int)(slide.Width * wipe) & ~1;
+            if (revealW <= 0) return;
+
+            int startY = (int)Math.Round((1080 - slide.Height) * (Math.Clamp(BreakingNewsYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - slide.Height);
+
+            fixed (byte* pY = slide.Y, pU = slide.U, pV = slide.V, pA = slide.A)
+            {
+                for (int y = 0; y < slide.Height; y++)
+                {
+                    byte* dstRow = uyvyBuffer + ((startY + y) * 1920 * 2) + (slide.StartX * 2);
+                    int srcRow = y * slide.Width;
+                    for (int x = 0; x < revealW; x += 2)
+                    {
+                        int sIdx0 = srcRow + x;
+                        int sIdx1 = sIdx0 + 1;
+                        int a0 = pA[sIdx0];
+                        int a1 = pA[sIdx1];
+                        if ((a0 | a1) == 0) continue;
+
+                        byte* d = dstRow + (x * 2);
+                        int inv0 = 255 - a0;
+                        int inv1 = 255 - a1;
+
+                        d[1] = (byte)((d[1] * inv0 + pY[sIdx0] * a0) / 255);
+                        d[3] = (byte)((d[3] * inv1 + pY[sIdx1] * a1) / 255);
+
+                        int avgA = (a0 + a1) >> 1;
+                        int avgInv = 255 - avgA;
+                        int uAvg = (pU[sIdx0] + pU[sIdx1]) >> 1;
+                        int vAvg = (pV[sIdx0] + pV[sIdx1]) >> 1;
+                        d[0] = (byte)((d[0] * avgInv + uAvg * avgA) / 255);
+                        d[2] = (byte)((d[2] * avgInv + vAvg * avgA) / 255);
+                    }
+                }
+            }
+        }
+
+        internal void UpdateBreakingNewsPreviewElement()
+        {
+            if (PreviewBreakingNewsOverlay == null) return;
+            if (!IsBreakingNewsEnabled)
+            {
+                PreviewBreakingNewsOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            GetActiveBreakingSlide(out var slide, out double wipe);
+            if (slide == null || slide.PreviewWidth <= 0 || slide.PreviewHeight <= 0)
+            {
+                PreviewBreakingNewsOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            int pw = slide.PreviewWidth;
+            int ph = slide.PreviewHeight;
+            if (_bmpBreakingPreview == null || _bmpBreakingPreview.PixelWidth != pw || _bmpBreakingPreview.PixelHeight != ph)
+            {
+                _bmpBreakingPreview = new System.Windows.Media.Imaging.WriteableBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewBreakingNewsOverlay.Source = _bmpBreakingPreview;
+                _breakingPreviewFrameBuf = new byte[pw * ph * 4];
+            }
+
+            int revealPx = Math.Clamp((int)(pw * wipe), 0, pw);
+            byte[] dst = _breakingPreviewFrameBuf!;
+            Array.Clear(dst, 0, dst.Length);
+            if (revealPx > 0)
+            {
+                for (int y = 0; y < ph; y++)
+                {
+                    Buffer.BlockCopy(slide.PreviewBgra, y * pw * 4, dst, y * pw * 4, revealPx * 4);
+                }
+            }
+
+            _bmpBreakingPreview.WritePixels(new Int32Rect(0, 0, pw, ph), dst, pw * 4, 0);
+            double topPx = (270.0 - ph) * (Math.Clamp(BreakingNewsYPercent, 0.0, 100.0) / 100.0);
+            PreviewBreakingNewsOverlay.Width = pw;
+            PreviewBreakingNewsOverlay.Height = ph;
+            System.Windows.Controls.Canvas.SetLeft(PreviewBreakingNewsOverlay, slide.PreviewStartX);
+            System.Windows.Controls.Canvas.SetTop(PreviewBreakingNewsOverlay, topPx);
+            PreviewBreakingNewsOverlay.Visibility = Visibility.Visible;
+        }
+
+        internal void SetBreakingNewsActiveState(bool enabled)
+        {
+            IsBreakingNewsEnabled = enabled;
+            if (enabled)
+            {
+                _breakingStartTick = Stopwatch.GetTimestamp();
+                if (_breakingSlides.Count == 0) RebuildBreakingNewsSlides();
+                EnsureTickerPreviewTimer();
+            }
+            if (BtnToggleBreaking != null)
+            {
+                BtnToggleBreaking.Content = enabled ? "BREAKING: ON" : "BREAKING: OFF";
+                BtnToggleBreaking.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(220, 38, 38) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _breakingEditorWindow?.RefreshToggleButton();
+            UpdateBreakingNewsPreviewElement();
+        }
+
+        private void BtnToggleBreaking_Click(object sender, RoutedEventArgs e)
+        {
+            SetBreakingNewsActiveState(!IsBreakingNewsEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenBreakingEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_breakingEditorWindow != null && _breakingEditorWindow.IsVisible)
+            {
+                _breakingEditorWindow.Activate();
+                return;
+            }
+            _breakingEditorWindow = new TickerEditorWindow(this, _breakingNewsItems, isBreakingNews: true);
+            _breakingEditorWindow.Closed += (_, __) => _breakingEditorWindow = null;
+            _breakingEditorWindow.Show();
+        }
+
+        internal void SyncBreakingNewsFromGrid(bool saveSettings = true)
+        {
+            int selectedCount = 0;
+            foreach (var item in _breakingNewsItems)
+            {
+                if (item.IsSelected && !string.IsNullOrWhiteSpace(item.Text))
+                    selectedCount++;
+            }
+            if (TxtBreakingSummary != null)
+            {
+                TxtBreakingSummary.Text = selectedCount == 1
+                    ? "1 item selected"
+                    : $"{selectedCount} items selected";
+            }
+            RebuildBreakingNewsSlides();
+            UpdateBreakingNewsPreviewElement();
             if (saveSettings) SaveCurrentSettings();
         }
     }

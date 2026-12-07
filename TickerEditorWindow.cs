@@ -18,25 +18,28 @@ namespace DecklinkSwitcher
     {
         private readonly MainWindow _main;
         private readonly ObservableCollection<MainWindow.TickerItemRow> _items;
+        private readonly bool _isBreakingNews;
         private readonly DataGrid _grid;
         private readonly Button _btnToggle;
         private readonly Button _btnBgColor;
         private readonly Button _btnTextColor;
+        private readonly Button? _btnBadgeColor;
         private readonly TextBlock _txtSpeedVal;
         private readonly TextBlock _txtSizeVal;
         private readonly TextBlock _txtYVal;
         private readonly TextBlock _txtOpacityVal;
         private bool _isInitializing = true;
 
-        public TickerEditorWindow(MainWindow main, ObservableCollection<MainWindow.TickerItemRow> items)
+        public TickerEditorWindow(MainWindow main, ObservableCollection<MainWindow.TickerItemRow> items, bool isBreakingNews = false)
         {
             _main = main;
             _items = items;
+            _isBreakingNews = isBreakingNews;
 
-            Title = "Ticker / Horizontal Scroll Editor";
-            Width = 650;
+            Title = isBreakingNews ? "Breaking News Overlay Editor" : "Ticker / Horizontal Scroll Editor";
+            Width = isBreakingNews ? 720 : 650;
             Height = 470;
-            MinWidth = 540;
+            MinWidth = 560;
             MinHeight = 360;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Owner = main;
@@ -58,6 +61,7 @@ namespace DecklinkSwitcher
             toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var btnAdd = CreateToolbarButton("+ Add Row", Color.FromRgb(37, 99, 235));
             btnAdd.Click += (_, __) => AddRow();
@@ -76,34 +80,66 @@ namespace DecklinkSwitcher
             Grid.SetColumn(btnDown, 2);
             toolbar.Children.Add(btnDown);
 
+            if (isBreakingNews)
+            {
+                var badgeHost = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) };
+                badgeHost.Children.Add(new TextBlock { Text = "Badge:", Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 210)), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+                var txtBadge = new TextBox
+                {
+                    Text = MainWindow.BreakingNewsBadgeText,
+                    Width = 115,
+                    Height = 26,
+                    FontSize = 11,
+                    Padding = new Thickness(5, 3, 5, 3),
+                    Background = new SolidColorBrush(Color.FromRgb(14, 17, 25)),
+                    Foreground = Brushes.White,
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(59, 77, 112))
+                };
+                txtBadge.TextChanged += (_, __) =>
+                {
+                    MainWindow.BreakingNewsBadgeText = txtBadge.Text;
+                    if (!_isInitializing) RefreshOverlayContent(save: true);
+                };
+                badgeHost.Children.Add(txtBadge);
+                _btnBadgeColor = new Button { Width = 26, Height = 26, Margin = new Thickness(4, 0, 0, 0), BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Badge Color" };
+                ApplySwatchColor(_btnBadgeColor, MainWindow.BreakingNewsBadgeColorHex, Color.FromRgb(220, 38, 38));
+                _btnBadgeColor.Click += (_, __) => PickBadgeColor();
+                badgeHost.Children.Add(_btnBadgeColor);
+                Grid.SetColumn(badgeHost, 4);
+                toolbar.Children.Add(badgeHost);
+            }
+
             var bgPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             bgPanel.Children.Add(new TextBlock { Text = "Bar:", Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 210)), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
             _btnBgColor = new Button { Width = 26, Height = 26, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Bar Background Color" };
-            ApplySwatchColor(_btnBgColor, MainWindow.TickerBgColorHex, Color.FromRgb(15, 23, 42));
+            ApplySwatchColor(_btnBgColor, isBreakingNews ? MainWindow.BreakingNewsBgColorHex : MainWindow.TickerBgColorHex, Color.FromRgb(15, 23, 42));
             _btnBgColor.Click += (_, __) => PickBgColor();
             bgPanel.Children.Add(_btnBgColor);
-            Grid.SetColumn(bgPanel, 4);
+            Grid.SetColumn(bgPanel, 5);
             toolbar.Children.Add(bgPanel);
 
             var txtPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             txtPanel.Children.Add(new TextBlock { Text = "Text:", Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 210)), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
-            _btnTextColor = new Button { Width = 26, Height = 26, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Ticker Text Color" };
-            ApplySwatchColor(_btnTextColor, MainWindow.TickerTextColorHex, Colors.White);
+            _btnTextColor = new Button { Width = 26, Height = 26, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Text Color" };
+            ApplySwatchColor(_btnTextColor, isBreakingNews ? MainWindow.BreakingNewsTextColorHex : MainWindow.TickerTextColorHex, Colors.White);
             _btnTextColor.Click += (_, __) => PickTextColor();
             txtPanel.Children.Add(_btnTextColor);
-            Grid.SetColumn(txtPanel, 5);
+            Grid.SetColumn(txtPanel, 6);
             toolbar.Children.Add(txtPanel);
 
-            _btnToggle = CreateToolbarButton(MainWindow.IsTickerOverlayEnabled ? "TICKER: ON" : "TICKER: OFF",
-                MainWindow.IsTickerOverlayEnabled ? Color.FromRgb(46, 125, 50) : Color.FromRgb(66, 66, 66));
-            _btnToggle.MinWidth = 96;
+            _btnToggle = CreateToolbarButton("", Color.FromRgb(66, 66, 66));
+            _btnToggle.MinWidth = 104;
+            RefreshToggleButton();
             _btnToggle.Click += (_, __) =>
             {
-                _main.SetTickerOverlayActiveState(!MainWindow.IsTickerOverlayEnabled);
+                if (_isBreakingNews)
+                    _main.SetBreakingNewsActiveState(!MainWindow.IsBreakingNewsEnabled);
+                else
+                    _main.SetTickerOverlayActiveState(!MainWindow.IsTickerOverlayEnabled);
                 _main.SaveCurrentSettings();
                 RefreshToggleButton();
             };
-            Grid.SetColumn(_btnToggle, 6);
+            Grid.SetColumn(_btnToggle, 7);
             toolbar.Children.Add(_btnToggle);
 
             Grid.SetRow(toolbar, 0);
@@ -152,7 +188,7 @@ namespace DecklinkSwitcher
             checkFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
             checkFactory.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, __) =>
             {
-                _main.SyncTickerTextFromGrid();
+                SyncGrid();
             }));
             checkCol.CellTemplate = new DataTemplate { VisualTree = checkFactory };
             _grid.Columns.Add(checkCol);
@@ -164,7 +200,9 @@ namespace DecklinkSwitcher
             textElemStyle.Setters.Add(new Setter(TextBlock.ForegroundProperty, Brushes.White));
             var textCol = new DataGridTextColumn
             {
-                Header = "Ticker Content (double-click cell to type / edit)",
+                Header = isBreakingNews
+                    ? "Breaking News Headline (double-click cell to type / edit)"
+                    : "Ticker Content (double-click cell to type / edit)",
                 Binding = new Binding("Text") { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.LostFocus },
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                 ElementStyle = textElemStyle
@@ -189,7 +227,7 @@ namespace DecklinkSwitcher
                 if (s is FrameworkElement fe && fe.DataContext is MainWindow.TickerItemRow row)
                 {
                     _items.Remove(row);
-                    _main.SyncTickerTextFromGrid();
+                    SyncGrid();
                 }
             }));
             delCol.CellTemplate = new DataTemplate { VisualTree = delFactory };
@@ -199,7 +237,7 @@ namespace DecklinkSwitcher
             {
                 if (e.EditAction == DataGridEditAction.Commit)
                 {
-                    Dispatcher.BeginInvoke(() => _main.SyncTickerTextFromGrid());
+                    Dispatcher.BeginInvoke(() => SyncGrid());
                 }
             };
 
@@ -224,52 +262,56 @@ namespace DecklinkSwitcher
             slidersGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(8) });
             slidersGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var sldSpeed = BuildSliderRow("Speed:", 40, 360, MainWindow.TickerSpeedPx, $"{(int)Math.Round(MainWindow.TickerSpeedPx)} px/s", out _txtSpeedVal, v =>
-            {
-                MainWindow.TickerSpeedPx = v;
-                _txtSpeedVal.Text = $"{(int)Math.Round(v)} px/s";
-                if (!_isInitializing) _main.SaveCurrentSettings();
-            });
+            var sldSpeed = isBreakingNews
+                ? BuildSliderRow("Hold:", 2, 20, MainWindow.BreakingNewsHoldSeconds, $"{MainWindow.BreakingNewsHoldSeconds:0.0} s", out _txtSpeedVal, v =>
+                {
+                    MainWindow.BreakingNewsHoldSeconds = v;
+                    _txtSpeedVal.Text = $"{v:0.0} s";
+                    if (!_isInitializing) _main.SaveCurrentSettings();
+                })
+                : BuildSliderRow("Speed:", 40, 360, MainWindow.TickerSpeedPx, $"{(int)Math.Round(MainWindow.TickerSpeedPx)} px/s", out _txtSpeedVal, v =>
+                {
+                    MainWindow.TickerSpeedPx = v;
+                    _txtSpeedVal.Text = $"{(int)Math.Round(v)} px/s";
+                    if (!_isInitializing) _main.SaveCurrentSettings();
+                });
             Grid.SetRow(sldSpeed, 0); Grid.SetColumn(sldSpeed, 0);
             slidersGrid.Children.Add(sldSpeed);
 
-            var sldSize = BuildSliderRow("Font Size:", 20, 60, MainWindow.TickerFontSize, $"{(int)Math.Round(MainWindow.TickerFontSize)} px", out _txtSizeVal, v =>
+            double initSize = isBreakingNews ? MainWindow.BreakingNewsFontSize : MainWindow.TickerFontSize;
+            var sldSize = BuildSliderRow("Font Size:", 20, 60, initSize, $"{(int)Math.Round(initSize)} px", out _txtSizeVal, v =>
             {
-                MainWindow.TickerFontSize = v;
+                if (_isBreakingNews) MainWindow.BreakingNewsFontSize = v;
+                else MainWindow.TickerFontSize = v;
                 _txtSizeVal.Text = $"{(int)Math.Round(v)} px";
-                if (!_isInitializing)
-                {
-                    _main.RebuildTickerStrip();
-                    _main.UpdateTickerPreviewElement();
-                    _main.SaveCurrentSettings();
-                }
+                if (!_isInitializing) RefreshOverlayContent(save: true);
             });
             Grid.SetRow(sldSize, 0); Grid.SetColumn(sldSize, 2);
             slidersGrid.Children.Add(sldSize);
 
-            var sldY = BuildSliderRow("Pos Y:", 0, 100, MainWindow.TickerYPercent, $"{(int)Math.Round(MainWindow.TickerYPercent)}%", out _txtYVal, v =>
+            double initY = isBreakingNews ? MainWindow.BreakingNewsYPercent : MainWindow.TickerYPercent;
+            var sldY = BuildSliderRow("Pos Y:", 0, 100, initY, $"{(int)Math.Round(initY)}%", out _txtYVal, v =>
             {
-                MainWindow.TickerYPercent = v;
+                if (_isBreakingNews) MainWindow.BreakingNewsYPercent = v;
+                else MainWindow.TickerYPercent = v;
                 _txtYVal.Text = $"{(int)Math.Round(v)}%";
                 if (!_isInitializing)
                 {
-                    _main.UpdateTickerPreviewElement();
+                    if (_isBreakingNews) _main.UpdateBreakingNewsPreviewElement();
+                    else _main.UpdateTickerPreviewElement();
                     _main.SaveCurrentSettings();
                 }
             });
             Grid.SetRow(sldY, 2); Grid.SetColumn(sldY, 0);
             slidersGrid.Children.Add(sldY);
 
-            var sldOp = BuildSliderRow("Opacity:", 20, 100, MainWindow.TickerOpacityPercent, $"{(int)Math.Round(MainWindow.TickerOpacityPercent)}%", out _txtOpacityVal, v =>
+            double initOp = isBreakingNews ? MainWindow.BreakingNewsOpacityPercent : MainWindow.TickerOpacityPercent;
+            var sldOp = BuildSliderRow("Opacity:", 20, 100, initOp, $"{(int)Math.Round(initOp)}%", out _txtOpacityVal, v =>
             {
-                MainWindow.TickerOpacityPercent = v;
+                if (_isBreakingNews) MainWindow.BreakingNewsOpacityPercent = v;
+                else MainWindow.TickerOpacityPercent = v;
                 _txtOpacityVal.Text = $"{(int)Math.Round(v)}%";
-                if (!_isInitializing)
-                {
-                    _main.RebuildTickerStrip();
-                    _main.UpdateTickerPreviewElement();
-                    _main.SaveCurrentSettings();
-                }
+                if (!_isInitializing) RefreshOverlayContent(save: true);
             });
             Grid.SetRow(sldOp, 2); Grid.SetColumn(sldOp, 2);
             slidersGrid.Children.Add(sldOp);
@@ -293,18 +335,52 @@ namespace DecklinkSwitcher
 
         public void RefreshToggleButton()
         {
-            bool on = MainWindow.IsTickerOverlayEnabled;
-            _btnToggle.Content = on ? "TICKER: ON" : "TICKER: OFF";
-            _btnToggle.Background = new SolidColorBrush(on ? Color.FromRgb(46, 125, 50) : Color.FromRgb(66, 66, 66));
+            if (_isBreakingNews)
+            {
+                bool on = MainWindow.IsBreakingNewsEnabled;
+                _btnToggle.Content = on ? "BREAKING: ON" : "BREAKING: OFF";
+                _btnToggle.Background = new SolidColorBrush(on ? Color.FromRgb(220, 38, 38) : Color.FromRgb(66, 66, 66));
+            }
+            else
+            {
+                bool on = MainWindow.IsTickerOverlayEnabled;
+                _btnToggle.Content = on ? "TICKER: ON" : "TICKER: OFF";
+                _btnToggle.Background = new SolidColorBrush(on ? Color.FromRgb(46, 125, 50) : Color.FromRgb(66, 66, 66));
+            }
+        }
+
+        private void SyncGrid()
+        {
+            if (_isBreakingNews) _main.SyncBreakingNewsFromGrid();
+            else _main.SyncTickerTextFromGrid();
+        }
+
+        private void RefreshOverlayContent(bool save)
+        {
+            if (_isBreakingNews)
+            {
+                _main.RebuildBreakingNewsSlides();
+                _main.UpdateBreakingNewsPreviewElement();
+            }
+            else
+            {
+                _main.RebuildTickerStrip();
+                _main.UpdateTickerPreviewElement();
+            }
+            if (save) _main.SaveCurrentSettings();
         }
 
         private void AddRow()
         {
-            var row = new MainWindow.TickerItemRow { IsSelected = true, Text = "New ticker message" };
+            var row = new MainWindow.TickerItemRow
+            {
+                IsSelected = true,
+                Text = _isBreakingNews ? "Breaking news headline" : "New ticker message"
+            };
             _items.Add(row);
             _grid.SelectedItem = row;
             _grid.ScrollIntoView(row);
-            _main.SyncTickerTextFromGrid();
+            SyncGrid();
         }
 
         private void MoveSelectedRow(int delta)
@@ -315,34 +391,49 @@ namespace DecklinkSwitcher
             if (idx < 0 || target < 0 || target >= _items.Count) return;
             _items.Move(idx, target);
             _grid.SelectedItem = row;
-            _main.SyncTickerTextFromGrid();
+            SyncGrid();
+        }
+
+        private void PickBadgeColor()
+        {
+            var cur = ParseDrawingColor(MainWindow.BreakingNewsBadgeColorHex, System.Drawing.Color.FromArgb(255, 220, 38, 38));
+            using var dlg = new System.Windows.Forms.ColorDialog { Color = cur, FullOpen = true };
+            if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+            {
+                MainWindow.BreakingNewsBadgeColorHex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                if (_btnBadgeColor != null)
+                    _btnBadgeColor.Background = new SolidColorBrush(Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B));
+                RefreshOverlayContent(save: true);
+            }
         }
 
         private void PickBgColor()
         {
-            var cur = ParseDrawingColor(MainWindow.TickerBgColorHex, System.Drawing.Color.FromArgb(255, 15, 23, 42));
+            string hex = _isBreakingNews ? MainWindow.BreakingNewsBgColorHex : MainWindow.TickerBgColorHex;
+            var cur = ParseDrawingColor(hex, System.Drawing.Color.FromArgb(255, 15, 23, 42));
             using var dlg = new System.Windows.Forms.ColorDialog { Color = cur, FullOpen = true };
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
-                MainWindow.TickerBgColorHex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                string nextHex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                if (_isBreakingNews) MainWindow.BreakingNewsBgColorHex = nextHex;
+                else MainWindow.TickerBgColorHex = nextHex;
                 _btnBgColor.Background = new SolidColorBrush(Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B));
-                _main.RebuildTickerStrip();
-                _main.UpdateTickerPreviewElement();
-                _main.SaveCurrentSettings();
+                RefreshOverlayContent(save: true);
             }
         }
 
         private void PickTextColor()
         {
-            var cur = ParseDrawingColor(MainWindow.TickerTextColorHex, System.Drawing.Color.White);
+            string hex = _isBreakingNews ? MainWindow.BreakingNewsTextColorHex : MainWindow.TickerTextColorHex;
+            var cur = ParseDrawingColor(hex, System.Drawing.Color.White);
             using var dlg = new System.Windows.Forms.ColorDialog { Color = cur, FullOpen = true };
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
             {
-                MainWindow.TickerTextColorHex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                string nextHex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                if (_isBreakingNews) MainWindow.BreakingNewsTextColorHex = nextHex;
+                else MainWindow.TickerTextColorHex = nextHex;
                 _btnTextColor.Background = new SolidColorBrush(Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B));
-                _main.RebuildTickerStrip();
-                _main.UpdateTickerPreviewElement();
-                _main.SaveCurrentSettings();
+                RefreshOverlayContent(save: true);
             }
         }
 
