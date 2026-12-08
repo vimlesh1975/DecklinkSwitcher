@@ -55,6 +55,8 @@ namespace DecklinkSwitcher
 
         private readonly bool _isTransparentOverlay;
         private readonly string _instanceName;
+        public string? AudioChannelName { get; set; }
+        public Action<double, double>? OnAudioLevelArrived;
         private ChromiumWebBrowser? _browser;
         private volatile bool _isRunning = false;
         private volatile bool _isDisposed = false;
@@ -293,6 +295,10 @@ namespace DecklinkSwitcher
 
             browser.Paint += OnBrowserPaint;
             browser.RenderHandler = new AcceleratedRenderHandler(browser, this);
+            if (!string.IsNullOrWhiteSpace(AudioChannelName))
+            {
+                browser.AudioHandler = new CefAudioCaptureHandler(this);
+            }
             _browser = browser;
 
             var windowInfo = new WindowInfo();
@@ -920,6 +926,77 @@ namespace DecklinkSwitcher
             try { _browser?.Dispose(); } catch { }
             _browser = null;
             _d3d11Reader.Dispose();
+        }
+
+        private sealed class CefAudioCaptureHandler : IAudioHandler
+        {
+            private readonly HtmlBrowserSource _owner;
+            private int _channels = 2;
+
+            public CefAudioCaptureHandler(HtmlBrowserSource owner)
+            {
+                _owner = owner;
+            }
+
+            public bool GetAudioParameters(IWebBrowser chromiumWebBrowser, IBrowser browser, ref CefSharp.Structs.AudioParameters parameters)
+            {
+                parameters.ChannelLayout = CefSharp.Enums.ChannelLayout.LayoutStereo;
+                parameters.SampleRate = 48000;
+                return true;
+            }
+
+            public void OnAudioStreamStarted(IWebBrowser chromiumWebBrowser, IBrowser browser, CefSharp.Structs.AudioParameters parameters, int channels)
+            {
+                _channels = Math.Max(1, channels);
+            }
+
+            public void OnAudioStreamPacket(IWebBrowser chromiumWebBrowser, IBrowser browser, IntPtr data, int noOfFrames, long pts)
+            {
+                if (_owner._isDisposed || !_owner._isRunning || _owner._isMuted || data == IntPtr.Zero || noOfFrames <= 0)
+                    return;
+                string? channel = _owner.AudioChannelName;
+                if (string.IsNullOrWhiteSpace(channel)) return;
+
+                try
+                {
+                    unsafe
+                    {
+                        float** channelPtrs = (float**)data.ToPointer();
+                        float* ch0 = channelPtrs[0];
+                        float* ch1 = _channels > 1 ? channelPtrs[1] : ch0;
+
+                        short[] pcm = new short[noOfFrames * 2];
+                        float maxL = 0f, maxR = 0f;
+                        for (int i = 0; i < noOfFrames; i++)
+                        {
+                            float fl = Math.Clamp(ch0[i], -1.0f, 1.0f);
+                            float fr = Math.Clamp(ch1[i], -1.0f, 1.0f);
+                            float al = Math.Abs(fl);
+                            float ar = Math.Abs(fr);
+                            if (al > maxL) maxL = al;
+                            if (ar > maxR) maxR = ar;
+                            pcm[i * 2] = (short)(fl * 32767.0f);
+                            pcm[i * 2 + 1] = (short)(fr * 32767.0f);
+                        }
+
+                        MainWindow.PushAudioPacket(channel, pcm);
+                        _owner.OnAudioLevelArrived?.Invoke(maxL * 100.0, maxR * 100.0);
+                    }
+                }
+                catch { }
+            }
+
+            public void OnAudioStreamStopped(IWebBrowser chromiumWebBrowser, IBrowser browser)
+            {
+                _owner.OnAudioLevelArrived?.Invoke(0, 0);
+            }
+
+            public void OnAudioStreamError(IWebBrowser chromiumWebBrowser, IBrowser browser, string errorMessage)
+            {
+                _owner.OnAudioLevelArrived?.Invoke(0, 0);
+            }
+
+            public void Dispose() { }
         }
     }
 }

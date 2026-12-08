@@ -847,6 +847,42 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddCall_Click(object sender, RoutedEventArgs e)
+        {
+            string token = Guid.NewGuid().ToString("N").Substring(0, 8);
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_call_" + token,
+                Kind = "Call",
+                Name = NextExtraSourceName("Call"),
+                Url = $"https://vdo.ninja/?push=guest_{token}&room=dls_{token}&autostart",
+                AudioLevel = 1.0,
+                AudioState = "AFV"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
+        private static string DeriveCallReceiveUrl(string guestOrViewUrl)
+        {
+            string u = (guestOrViewUrl ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(u)) return "";
+            if (u.Contains("push=", StringComparison.OrdinalIgnoreCase))
+            {
+                string viewUrl = System.Text.RegularExpressions.Regex.Replace(
+                    u, @"([?&])push=([^&]+)", "$1view=$2",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!viewUrl.Contains("solo", StringComparison.OrdinalIgnoreCase))
+                    viewUrl += "&solo";
+                if (!viewUrl.Contains("cleanoutput", StringComparison.OrdinalIgnoreCase))
+                    viewUrl += "&cleanoutput";
+                if (!viewUrl.Contains("autostart", StringComparison.OrdinalIgnoreCase))
+                    viewUrl += "&autostart";
+                return viewUrl;
+            }
+            return u;
+        }
+
         private void MenuAddNdi_Click(object sender, RoutedEventArgs e)
         {
             var cfg = new ExtraSourceConfig
@@ -1773,6 +1809,284 @@ namespace DecklinkSwitcher
                 {
                     Dispatcher.BeginInvoke(async () => await ConnectStreamAsync());
                 }
+            }
+            else if (cfg.Kind == "Call")
+            {
+                var callSrc = new HtmlBrowserSource(false, cfg.Name)
+                {
+                    TargetFps = 60,
+                    AudioChannelName = cfg.Id
+                };
+                extra.HtmlSource = callSrc;
+
+                var barL = new System.Windows.Controls.ProgressBar
+                {
+                    Orientation = System.Windows.Controls.Orientation.Vertical,
+                    Minimum = 0, Maximum = 100, Width = 5, Height = 86,
+                    Margin = new Thickness(0, 0, 4, 0),
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 230, 118)),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 22, 32))
+                };
+                var barR = new System.Windows.Controls.ProgressBar
+                {
+                    Orientation = System.Windows.Controls.Orientation.Vertical,
+                    Minimum = 0, Maximum = 100, Width = 5, Height = 86,
+                    Margin = new Thickness(4, 0, 4, 0),
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 230, 118)),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 22, 32))
+                };
+                var sldVol = new System.Windows.Controls.Slider
+                {
+                    Orientation = System.Windows.Controls.Orientation.Vertical,
+                    Height = 72, HorizontalAlignment = HorizontalAlignment.Center,
+                    Minimum = 0, Maximum = 1.5,
+                    Value = extra.AudioLevel > 0 ? extra.AudioLevel : 1.0,
+                    SmallChange = 0.05, LargeChange = 0.1,
+                    ToolTip = "Audio Gain"
+                };
+                var txtVol = new System.Windows.Controls.TextBlock
+                {
+                    Text = $"{Math.Round(sldVol.Value * 100)}%",
+                    FontSize = 9, FontWeight = FontWeights.SemiBold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(160, 170, 190)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 2, 0, 0)
+                };
+                var volStack = new System.Windows.Controls.StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Vertical,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Width = 30
+                };
+                volStack.Children.Add(sldVol);
+                volStack.Children.Add(txtVol);
+                extra.AudioLevel = sldVol.Value;
+                sldVol.ValueChanged += (_, __) =>
+                {
+                    extra.AudioLevel = sldVol.Value;
+                    cfg.AudioLevel = sldVol.Value;
+                    txtVol.Text = $"{Math.Round(sldVol.Value * 100)}%";
+                    SaveCurrentSettings();
+                };
+
+                var overlayIcon = new System.Windows.Controls.TextBlock
+                {
+                    Text = "📞", FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                    Margin = new Thickness(0, 0, 0, 2)
+                };
+                var overlayStatus = new System.Windows.Controls.TextBlock
+                {
+                    Text = "OFFLINE", FontSize = 10, FontWeight = FontWeights.Bold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(160, 170, 190)),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var statusOverlay = new System.Windows.Controls.StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                statusOverlay.Children.Add(overlayIcon);
+                statusOverlay.Children.Add(overlayStatus);
+
+                stack.Children.Remove(previewBorder);
+                previewBorder.Child = null;
+                previewBorder.Height = 86;
+                previewBorder.Width = 152;
+                previewBorder.Margin = new Thickness(0);
+                var previewGrid = new System.Windows.Controls.Grid();
+                previewGrid.Children.Add(img);
+                previewGrid.Children.Add(statusOverlay);
+                previewBorder.Child = previewGrid;
+
+                var meterRow = new System.Windows.Controls.StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                meterRow.Children.Add(barL);
+                meterRow.Children.Add(previewBorder);
+                meterRow.Children.Add(barR);
+                meterRow.Children.Add(volStack);
+                stack.Children.Add(meterRow);
+
+                callSrc.OnAudioLevelArrived += (vl, vr) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        barL.Value = Math.Min(100, vl * extra.AudioLevel);
+                        barR.Value = Math.Min(100, vr * extra.AudioLevel);
+                    });
+                };
+                callSrc.OnPreviewBufferUpdated += bgra480 =>
+                {
+                    Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        statusOverlay.Visibility = Visibility.Collapsed;
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                            WritePgmPreviewFrame(bgra480);
+                    });
+                };
+                callSrc.OnUyvy1080Updated += uyvy1080 =>
+                {
+                    Buffer.BlockCopy(uyvy1080, 0, extra.Uyvy1080, 0, Math.Min(uyvy1080.Length, extra.Uyvy1080.Length));
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                                LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy1080, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy1080.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+
+                var urlBox = new System.Windows.Controls.TextBox
+                {
+                    Text = cfg.Url ?? "",
+                    Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 22, 32)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    FontSize = 10,
+                    Padding = new Thickness(4, 2, 4, 2),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    ToolTip = "Guest Invite Link (send to guest's browser; Connect automatically opens the corresponding studio view)"
+                };
+                urlBox.LostFocus += (_, __) => { cfg.Url = urlBox.Text.Trim(); SaveCurrentSettings(); };
+                stack.Children.Add(urlBox);
+
+                var btnCopy = new System.Windows.Controls.Button
+                {
+                    Content = "📋 Copy Guest Invite Link",
+                    Height = 22,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                btnCopy.Click += async (_, __) =>
+                {
+                    try
+                    {
+                        System.Windows.Clipboard.SetText(urlBox.Text.Trim());
+                        btnCopy.Content = "✓ Copied Guest Link!";
+                        await Task.Delay(1500);
+                        btnCopy.Content = "📋 Copy Guest Invite Link";
+                    }
+                    catch { }
+                };
+                stack.Children.Add(btnCopy);
+
+                var ctrlRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(60) });
+
+                var btnConnect = new System.Windows.Controls.Button
+                {
+                    Content = "Connect", Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11, FontWeight = FontWeights.Bold,
+                    Cursor = System.Windows.Input.Cursors.Hand, Focusable = false
+                };
+                var btnStop = new System.Windows.Controls.Button
+                {
+                    Content = "Stop", Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(198, 40, 40)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11, FontWeight = FontWeights.Bold,
+                    Cursor = System.Windows.Input.Cursors.Hand, Focusable = false,
+                    IsEnabled = false
+                };
+                extra.StartStopButton = btnConnect;
+                System.Windows.Controls.Grid.SetColumn(btnConnect, 0);
+                System.Windows.Controls.Grid.SetColumn(btnStop, 2);
+                ctrlRow.Children.Add(btnConnect);
+                ctrlRow.Children.Add(btnStop);
+                stack.Children.Add(ctrlRow);
+
+                var cmbAudio = new System.Windows.Controls.ComboBox { Height = 24, FontSize = 11, Margin = new Thickness(0, 0, 0, 4) };
+                cmbAudio.Items.Add("AFV");
+                cmbAudio.Items.Add("ON");
+                cmbAudio.Items.Add("OFF");
+                cmbAudio.SelectedIndex = (int)extra.AudioState;
+                cmbAudio.SelectionChanged += (_, __) =>
+                {
+                    if (cmbAudio.SelectedIndex >= 0)
+                    {
+                        extra.AudioState = (AudioState)cmbAudio.SelectedIndex;
+                        cfg.AudioState = extra.AudioState.ToString();
+                        SaveCurrentSettings();
+                    }
+                };
+                stack.Children.Add(cmbAudio);
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "OFFLINE",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(145, 160, 185)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                callSrc.OnStatusChanged += (st, isLive, isErr) => Dispatcher.BeginInvoke(() =>
+                {
+                    statusTxt.Text = st;
+                    overlayStatus.Text = st;
+                    if (isLive)
+                    {
+                        statusOverlay.Visibility = Visibility.Collapsed;
+                        btnConnect.IsEnabled = false;
+                        btnStop.IsEnabled = true;
+                    }
+                    else if (!extra.IsRunning || isErr)
+                    {
+                        extra.IsRunning = false;
+                        statusOverlay.Visibility = Visibility.Visible;
+                        btnConnect.IsEnabled = true;
+                        btnStop.IsEnabled = false;
+                    }
+                });
+                stack.Children.Add(statusTxt);
+
+                btnConnect.Click += async (_, __) =>
+                {
+                    cfg.Url = urlBox.Text.Trim();
+                    string recvUrl = DeriveCallReceiveUrl(cfg.Url);
+                    if (string.IsNullOrWhiteSpace(recvUrl)) return;
+                    extra.IsRunning = true;
+                    btnConnect.IsEnabled = false;
+                    btnStop.IsEnabled = true;
+                    overlayStatus.Text = "Connecting...";
+                    statusTxt.Text = "Connecting...";
+                    SaveCurrentSettings();
+                    await callSrc.StartAsync(recvUrl);
+                };
+                btnStop.Click += (_, __) =>
+                {
+                    extra.IsRunning = false;
+                    btnConnect.IsEnabled = true;
+                    btnStop.IsEnabled = false;
+                    barL.Value = 0;
+                    barR.Value = 0;
+                    statusOverlay.Visibility = Visibility.Visible;
+                    overlayStatus.Text = "OFFLINE";
+                    callSrc.Stop();
+                };
             }
             else if (cfg.Kind == "Ndi")
             {

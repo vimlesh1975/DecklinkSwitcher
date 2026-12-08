@@ -355,7 +355,7 @@ namespace DecklinkSwitcher
             }
             foreach (var extra in GetExtraSourcesSnapshot())
             {
-                if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media")
+                if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
                 {
                     mixSource(extra.Config.Id, (float)extra.AudioLevel, extra.AudioState,
                         activeSourceType == 10 && activeInputName == extra.Config.Id,
