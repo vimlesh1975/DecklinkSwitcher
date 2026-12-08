@@ -169,11 +169,15 @@ namespace DecklinkSwitcher
                             LogSeverity = LogSeverity.Warning,
                             LogFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cef_debug.log")
                         };
+                        settings.EnableAudio();
 
                         settings.CefCommandLineArgs.Add("disable-background-timer-throttling", "1");
                         settings.CefCommandLineArgs.Add("disable-backgrounding-occluded-windows", "1");
                         settings.CefCommandLineArgs.Add("disable-renderer-backgrounding", "1");
                         settings.CefCommandLineArgs.Add("autoplay-policy", "no-user-gesture-required");
+                        settings.CefCommandLineArgs.Add("disable-features", "AudioServiceOutOfProcess");
+                        settings.CefCommandLineArgs.Add("enable-media-stream", "1");
+                        settings.CefCommandLineArgs.Add("use-fake-ui-for-media-stream", "1");
                         settings.CefCommandLineArgs.Add("force-device-scale-factor", "1");
                         settings.CefCommandLineArgs.Add("disable-gpu-vsync", "1");
 
@@ -290,6 +294,10 @@ namespace DecklinkSwitcher
                     }
                     catch { }
                 }
+                if (!string.IsNullOrWhiteSpace(AudioChannelName))
+                {
+                    _ = EnsureCallMediaUnmutedLoopAsync(browser);
+                }
                 OnStatusChanged?.Invoke("LIVE", true, false);
             };
 
@@ -363,6 +371,66 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static void LogCallDiag(string msg)
+        {
+            try
+            {
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "call_audio_debug.log");
+                File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        private async Task EnsureCallMediaUnmutedLoopAsync(ChromiumWebBrowser browser)
+        {
+            const string js = @"
+                (function() {
+                    try {
+                        var els = document.querySelectorAll('video, audio');
+                        var info = 'els=' + els.length;
+                        for (var i = 0; i < els.length; i++) {
+                            var v = els[i];
+                            if (!v.srcObject) {
+                                v.muted = true;
+                                continue;
+                            }
+                            v.muted = false;
+                            v.volume = 1.0;
+                            if (v.paused) v.play().catch(function(){});
+                            var at = (v.srcObject && v.srcObject.getAudioTracks) ? v.srcObject.getAudioTracks().length : -1;
+                            info += ' [' + v.tagName + ' muted=' + v.muted + ' paused=' + v.paused + ' vol=' + v.volume + ' audTracks=' + at + ']';
+                        }
+                        if (window.audioContext && window.audioContext.state === 'suspended') {
+                            window.audioContext.resume().catch(function(){});
+                        }
+                        return info;
+                    } catch(e) { return 'err:' + e; }
+                })();";
+            int iter = 0;
+            while (_isRunning && !_isDisposed && !browser.IsDisposed)
+            {
+                try
+                {
+                    var res = await browser.EvaluateScriptAsync(js);
+                    if (iter % 3 == 0)
+                        LogCallDiag($"[{_instanceName}] DOM: {res?.Result}");
+                    var frameIds = browser.GetBrowser()?.GetFrameIdentifiers();
+                    if (frameIds != null)
+                    {
+                        foreach (var fid in frameIds)
+                        {
+                            var f = browser.GetBrowser()?.GetFrameByIdentifier(fid);
+                            if (f != null && f.IsValid && !f.IsMain)
+                                f.ExecuteJavaScriptAsync(js);
+                        }
+                    }
+                }
+                catch { }
+                iter++;
+                await Task.Delay(2000);
+            }
+        }
+
         public void Reload()
         {
             if (_browser == null || _browser.IsDisposed || !_browser.IsBrowserInitialized) return;
@@ -371,6 +439,11 @@ namespace DecklinkSwitcher
 
         public void SetMuted(bool muted)
         {
+            if (!string.IsNullOrWhiteSpace(AudioChannelName))
+            {
+                _isMuted = false;
+                return;
+            }
             _isMuted = muted;
             if (_browser == null || _browser.IsDisposed || !_browser.IsBrowserInitialized) return;
             try { _browser.GetBrowserHost()?.SetAudioMuted(muted); } catch { }
@@ -932,27 +1005,38 @@ namespace DecklinkSwitcher
         {
             private readonly HtmlBrowserSource _owner;
             private int _channels = 2;
+            private long _pktCount = 0;
 
             public CefAudioCaptureHandler(HtmlBrowserSource owner)
             {
                 _owner = owner;
+                LogCallDiag($"[{owner._instanceName}] CefAudioCaptureHandler created (channel={owner.AudioChannelName})");
             }
 
             public bool GetAudioParameters(IWebBrowser chromiumWebBrowser, IBrowser browser, ref CefSharp.Structs.AudioParameters parameters)
             {
                 parameters.ChannelLayout = CefSharp.Enums.ChannelLayout.LayoutStereo;
                 parameters.SampleRate = 48000;
+                if (parameters.FramesPerBuffer <= 0)
+                {
+                    parameters.FramesPerBuffer = 480; // 10ms @ 48kHz
+                }
+                LogCallDiag($"[{_owner._instanceName}] GetAudioParameters -> {parameters.SampleRate}Hz, {parameters.ChannelLayout}, {parameters.FramesPerBuffer} fpb");
                 return true;
             }
 
             public void OnAudioStreamStarted(IWebBrowser chromiumWebBrowser, IBrowser browser, CefSharp.Structs.AudioParameters parameters, int channels)
             {
                 _channels = Math.Max(1, channels);
+                _pktCount = 0;
+                LogCallDiag($"[{_owner._instanceName}] OnAudioStreamStarted: {parameters.SampleRate}Hz, {_channels}ch, {parameters.FramesPerBuffer} fpb");
+                MainWindow.Log($"[HtmlBrowserSource:{_owner._instanceName}] Audio stream started ({parameters.SampleRate}Hz, {_channels}ch, {parameters.FramesPerBuffer} fpb)");
+                _owner.OnStatusChanged?.Invoke("LIVE (AUDIO)", true, false);
             }
 
             public void OnAudioStreamPacket(IWebBrowser chromiumWebBrowser, IBrowser browser, IntPtr data, int noOfFrames, long pts)
             {
-                if (_owner._isDisposed || !_owner._isRunning || _owner._isMuted || data == IntPtr.Zero || noOfFrames <= 0)
+                if (_owner._isDisposed || !_owner._isRunning || data == IntPtr.Zero || noOfFrames <= 0)
                     return;
                 string? channel = _owner.AudioChannelName;
                 if (string.IsNullOrWhiteSpace(channel)) return;
@@ -979,11 +1063,18 @@ namespace DecklinkSwitcher
                             pcm[i * 2 + 1] = (short)(fr * 32767.0f);
                         }
 
+                        _pktCount++;
+                        if (_pktCount == 1 || _pktCount % 250 == 0)
+                            LogCallDiag($"[{_owner._instanceName}] Pkt #{_pktCount}: frames={noOfFrames}, peakL={maxL:0.000}, peakR={maxR:0.000}");
+
                         MainWindow.PushAudioPacket(channel, pcm);
                         _owner.OnAudioLevelArrived?.Invoke(maxL * 100.0, maxR * 100.0);
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    LogCallDiag($"[{_owner._instanceName}] OnAudioStreamPacket err: {ex.Message}");
+                }
             }
 
             public void OnAudioStreamStopped(IWebBrowser chromiumWebBrowser, IBrowser browser)
@@ -993,6 +1084,7 @@ namespace DecklinkSwitcher
 
             public void OnAudioStreamError(IWebBrowser chromiumWebBrowser, IBrowser browser, string errorMessage)
             {
+                MainWindow.Log($"[HtmlBrowserSource:{_owner._instanceName}] Audio stream error: {errorMessage}");
                 _owner.OnAudioLevelArrived?.Invoke(0, 0);
             }
 

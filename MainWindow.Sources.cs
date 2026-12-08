@@ -273,7 +273,7 @@ namespace DecklinkSwitcher
             }
             foreach (var extra in GetExtraSourcesSnapshot())
             {
-                if (extra.HtmlSource != null)
+                if (extra.HtmlSource != null && string.IsNullOrWhiteSpace(extra.HtmlSource.AudioChannelName))
                 {
                     bool play = (extra.AudioState == AudioState.ON) || (extra.AudioState == AudioState.AFV && _activeSourceType == 10 && _activeExtraSource == extra);
                     extra.HtmlSource.SetMuted(!play);
@@ -878,6 +878,8 @@ namespace DecklinkSwitcher
                     viewUrl += "&cleanoutput";
                 if (!viewUrl.Contains("autostart", StringComparison.OrdinalIgnoreCase))
                     viewUrl += "&autostart";
+                if (!viewUrl.Contains("volume=", StringComparison.OrdinalIgnoreCase))
+                    viewUrl += "&volume=100";
                 return viewUrl;
             }
             return u;
@@ -1916,8 +1918,15 @@ namespace DecklinkSwitcher
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
-                        barL.Value = Math.Min(100, vl * extra.AudioLevel);
-                        barR.Value = Math.Min(100, vr * extra.AudioLevel);
+                        double cl = Math.Min(100, vl * extra.AudioLevel);
+                        double cr = Math.Min(100, vr * extra.AudioLevel);
+                        barL.Value = cl;
+                        barR.Value = cr;
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                        {
+                            AudioOutputL.Value = cl * PgmAudioLevel;
+                            AudioOutputR.Value = cr * PgmAudioLevel;
+                        }
                     });
                 };
                 callSrc.OnPreviewBufferUpdated += bgra480 =>
