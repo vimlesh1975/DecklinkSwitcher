@@ -353,19 +353,60 @@ namespace DecklinkSwitcher
                 if (DynamicMicStates.ContainsKey(key)) st = DynamicMicStates[key];
                 mixSource(key, level, st, false, false);
             }
+            System.Collections.Generic.List<(string CallId, int[]? Contrib)>? activeCallReturns = null;
             foreach (var extra in GetExtraSourcesSnapshot())
             {
                 if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
                 {
-                    mixSource(extra.Config.Id, (float)extra.AudioLevel, extra.AudioState,
-                        activeSourceType == 10 && activeInputName == extra.Config.Id,
-                        audioMixRunning && prevType == 10 && prevName == extra.Config.Id);
+                    if (extra.Config.Kind == "Call" && CallReturnBridge.HasActiveReturnClient(extra.Config.Id))
+                    {
+                        activeCallReturns ??= new System.Collections.Generic.List<(string, int[]?)>();
+                        int[]? contrib = null;
+                        bool shouldMixCall = extra.AudioState == AudioState.ON ||
+                            (extra.AudioState == AudioState.AFV && ((activeSourceType == 10 && activeInputName == extra.Config.Id) || (audioMixRunning && prevType == 10 && prevName == extra.Config.Id)));
+                        if (shouldMixCall && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
+                        {
+                            float afvGain = extra.AudioState == AudioState.ON
+                                ? 1.0f
+                                : Math.Min(1.0f, (activeSourceType == 10 && activeInputName == extra.Config.Id ? audioMixAlpha : 0.0f) + (audioMixRunning && prevType == 10 && prevName == extra.Config.Id ? (1.0f - audioMixAlpha) : 0.0f));
+                            contrib = new int[totalSamples];
+                            callFifo.MixInto(contrib, totalSamples, (float)extra.AudioLevel * afvGain);
+                            for (int i = 0; i < totalSamples; i++)
+                                mixed[i] += contrib[i];
+                        }
+                        else if (AudioFifos.TryGetValue(extra.Config.Id, out var drainFifo))
+                        {
+                            drainFifo.Drain(totalSamples);
+                        }
+                        activeCallReturns.Add((extra.Config.Id, contrib));
+                    }
+                    else
+                    {
+                        mixSource(extra.Config.Id, (float)extra.AudioLevel, extra.AudioState,
+                            activeSourceType == 10 && activeInputName == extra.Config.Id,
+                            audioMixRunning && prevType == 10 && prevName == extra.Config.Id);
+                    }
                 }
             }
 
             LogAudioDiagnostics();
 
             float effectivePgmLevel = PgmAudioLevel * (1.0f - (float)GetFtbLevel());
+            if (activeCallReturns != null && activeCallReturns.Count > 0)
+            {
+                short[] retPcm = new short[totalSamples];
+                foreach (var (callId, contrib) in activeCallReturns)
+                {
+                    for (int i = 0; i < totalSamples; i++)
+                    {
+                        float s = (mixed[i] - (contrib != null ? contrib[i] : 0)) * effectivePgmLevel;
+                        if (s > 32767f) s = 32767f;
+                        else if (s < -32768f) s = -32768f;
+                        retPcm[i] = (short)s;
+                    }
+                    CallReturnBridge.PushReturnAudio(callId, retPcm, totalSamples);
+                }
+            }
             int maxL = 0, maxR = 0;
             IntPtr outBuffer = System.Runtime.InteropServices.Marshal.AllocCoTaskMem(totalSamples * 2);
             unsafe

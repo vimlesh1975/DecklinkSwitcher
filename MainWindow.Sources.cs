@@ -46,6 +46,7 @@ namespace DecklinkSwitcher
             public double AudioLevel { get; set; }
             public AudioState AudioState { get; set; } = AudioState.AFV;
             public HtmlBrowserSource? HtmlSource { get; set; }
+            public CallReturnPublisher? CallReturnPub { get; set; }
             public YouTubeSource? YtSource { get; set; }
             public SrtSource? SrtSrc { get; set; }
             public NdiSource? NdiSrc { get; set; }
@@ -885,6 +886,32 @@ namespace DecklinkSwitcher
             return u;
         }
 
+        private static string DeriveCallReturnPublishUrl(string guestOrViewUrl)
+        {
+            string u = (guestOrViewUrl ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(u) || !u.Contains("room=", StringComparison.OrdinalIgnoreCase))
+                return "";
+            string retUrl = System.Text.RegularExpressions.Regex.IsMatch(u, @"([?&])push=([^&]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                ? System.Text.RegularExpressions.Regex.Replace(
+                    u, @"([?&])push=([^&]+)", "$1push=host_$2",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                : u + (u.Contains('?') ? "&" : "?") + "push=host_" + Guid.NewGuid().ToString("N").Substring(0, 6);
+
+            if (!retUrl.Contains("webcam", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&webcam";
+            if (!retUrl.Contains("autostart", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&autostart";
+            if (!retUrl.Contains("cleanoutput", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&cleanoutput";
+            if (!retUrl.Contains("stereo", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&stereo";
+            if (!retUrl.Contains("bitrate=", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&bitrate=1500";
+            if (!retUrl.Contains("audiobitrate=", StringComparison.OrdinalIgnoreCase))
+                retUrl += "&audiobitrate=128";
+            return retUrl;
+        }
+
         private void MenuAddNdi_Click(object sender, RoutedEventArgs e)
         {
             var cfg = new ExtraSourceConfig
@@ -1375,6 +1402,59 @@ namespace DecklinkSwitcher
                 ctrlRow.Children.Add(cmbMute);
                 stack.Children.Add(ctrlRow);
 
+                var retPub = new CallReturnPublisher(cfg.Id);
+                extra.CallReturnPub = retPub;
+                bool returnFeedEnabled = true;
+
+                var btnReturn = new System.Windows.Controls.Button
+                {
+                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
+                    Height = 22,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
+                {
+                    if (!returnFeedEnabled)
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                    else if (retSt == "RET LIVE")
+                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
+                    else if (retSt == "RET ERR")
+                        btnReturn.Content = "📡 Return: ERROR";
+                    else if (retSt == "RET ON")
+                        btnReturn.Content = "📡 Return: CONNECTING...";
+                    else
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                });
+                btnReturn.Click += async (_, __) =>
+                {
+                    returnFeedEnabled = !returnFeedEnabled;
+                    if (returnFeedEnabled)
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                        if (extra.IsRunning)
+                        {
+                            string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
+                            if (!string.IsNullOrWhiteSpace(retUrl))
+                                await retPub.StartAsync(retUrl);
+                        }
+                    }
+                    else
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 71, 78));
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                        retPub.Stop();
+                    }
+                };
+                stack.Children.Add(btnReturn);
+
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
                     Text = "Idle",
@@ -1741,6 +1821,59 @@ namespace DecklinkSwitcher
                 };
                 stack.Children.Add(cmbAudio);
 
+                var retPub = new CallReturnPublisher(cfg.Id);
+                extra.CallReturnPub = retPub;
+                bool returnFeedEnabled = true;
+
+                var btnReturn = new System.Windows.Controls.Button
+                {
+                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
+                    Height = 22,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
+                {
+                    if (!returnFeedEnabled)
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                    else if (retSt == "RET LIVE")
+                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
+                    else if (retSt == "RET ERR")
+                        btnReturn.Content = "📡 Return: ERROR";
+                    else if (retSt == "RET ON")
+                        btnReturn.Content = "📡 Return: CONNECTING...";
+                    else
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                });
+                btnReturn.Click += async (_, __) =>
+                {
+                    returnFeedEnabled = !returnFeedEnabled;
+                    if (returnFeedEnabled)
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                        if (extra.IsRunning)
+                        {
+                            string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
+                            if (!string.IsNullOrWhiteSpace(retUrl))
+                                await retPub.StartAsync(retUrl);
+                        }
+                    }
+                    else
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 71, 78));
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                        retPub.Stop();
+                    }
+                };
+                stack.Children.Add(btnReturn);
+
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
                     Text = "OFFLINE",
@@ -2043,6 +2176,59 @@ namespace DecklinkSwitcher
                 };
                 stack.Children.Add(cmbAudio);
 
+                var retPub = new CallReturnPublisher(cfg.Id);
+                extra.CallReturnPub = retPub;
+                bool returnFeedEnabled = true;
+
+                var btnReturn = new System.Windows.Controls.Button
+                {
+                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
+                    Height = 22,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
+                {
+                    if (!returnFeedEnabled)
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                    else if (retSt == "RET LIVE")
+                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
+                    else if (retSt == "RET ERR")
+                        btnReturn.Content = "📡 Return: ERROR";
+                    else if (retSt == "RET ON")
+                        btnReturn.Content = "📡 Return: CONNECTING...";
+                    else
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                });
+                btnReturn.Click += async (_, __) =>
+                {
+                    returnFeedEnabled = !returnFeedEnabled;
+                    if (returnFeedEnabled)
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
+                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                        if (extra.IsRunning)
+                        {
+                            string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
+                            if (!string.IsNullOrWhiteSpace(retUrl))
+                                await retPub.StartAsync(retUrl);
+                        }
+                    }
+                    else
+                    {
+                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 71, 78));
+                        btnReturn.Content = "📡 Return Feed: OFF";
+                        retPub.Stop();
+                    }
+                };
+                stack.Children.Add(btnReturn);
+
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
                     Text = "OFFLINE",
@@ -2084,6 +2270,12 @@ namespace DecklinkSwitcher
                     statusTxt.Text = "Connecting...";
                     SaveCurrentSettings();
                     await callSrc.StartAsync(recvUrl);
+                    if (returnFeedEnabled)
+                    {
+                        string retUrl = DeriveCallReturnPublishUrl(cfg.Url);
+                        if (!string.IsNullOrWhiteSpace(retUrl))
+                            _ = retPub.StartAsync(retUrl);
+                    }
                 };
                 btnStop.Click += (_, __) =>
                 {
@@ -2095,6 +2287,7 @@ namespace DecklinkSwitcher
                     statusOverlay.Visibility = Visibility.Visible;
                     overlayStatus.Text = "OFFLINE";
                     callSrc.Stop();
+                    retPub.Stop();
                 };
             }
             else if (cfg.Kind == "Ndi")
@@ -2666,6 +2859,7 @@ namespace DecklinkSwitcher
             SwitcherPanel.Children.Remove(extra.TileBorder);
             try { extra.MediaSeekTimer?.Stop(); } catch { }
             try { extra.HtmlSource?.Dispose(); } catch { }
+            try { extra.CallReturnPub?.Dispose(); } catch { }
             try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
             try { extra.NdiSrc?.Dispose(); } catch { }
@@ -2682,11 +2876,13 @@ namespace DecklinkSwitcher
             {
                 try { extra.MediaSeekTimer?.Stop(); } catch { }
                 try { extra.HtmlSource?.Dispose(); } catch { }
+                try { extra.CallReturnPub?.Dispose(); } catch { }
                 try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
                 try { extra.NdiSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
+            CallReturnBridge.Shutdown();
         }
 
         private void BtnMedia_Click(object sender, RoutedEventArgs e)

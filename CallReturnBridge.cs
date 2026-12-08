@@ -1,0 +1,430 @@
+using System;
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using CefSharp;
+using CefSharp.OffScreen;
+
+namespace DecklinkSwitcher
+{
+    /// <summary>
+    /// Streams scaled Program (PGM) video (JPEG) and per-call Mix-Minus 48kHz stereo PCM audio
+    /// directly into hidden CefSharp VDO.Ninja return-feed publishers via ExecuteJavaScriptAsync,
+    /// avoiding Chromium localhost WebSocket / Local Network Access restrictions.
+    /// </summary>
+    internal static class CallReturnBridge
+    {
+        private static readonly object _pumpLock = new();
+        private static volatile bool _running;
+        private static CancellationTokenSource? _cts;
+
+        private static readonly ConcurrentDictionary<string, CallReturnPublisher> _publishers = new(StringComparer.OrdinalIgnoreCase);
+
+        public static void RegisterPublisher(string callId, CallReturnPublisher pub)
+        {
+            _publishers[callId] = pub;
+            EnsurePumpStarted();
+        }
+
+        public static void UnregisterPublisher(string callId, CallReturnPublisher pub)
+        {
+            if (_publishers.TryGetValue(callId, out var current) && ReferenceEquals(current, pub))
+            {
+                _publishers.TryRemove(callId, out _);
+            }
+        }
+
+        private static void EnsurePumpStarted()
+        {
+            lock (_pumpLock)
+            {
+                if (_running) return;
+                _cts = new CancellationTokenSource();
+                _running = true;
+                var ct = _cts.Token;
+                _ = Task.Run(() => VideoPumpLoopAsync(ct), ct);
+                MainWindow.Log("[CallReturnBridge] Started direct PGM return video pump");
+            }
+        }
+
+        public static void Shutdown()
+        {
+            lock (_pumpLock)
+            {
+                _running = false;
+                try { _cts?.Cancel(); } catch { }
+                _publishers.Clear();
+            }
+        }
+
+        public static bool HasActiveReturnClient(string callId)
+        {
+            return _publishers.TryGetValue(callId, out var p) && p.IsReady;
+        }
+
+        public static void PushReturnAudio(string callId, short[] stereoPcm, int sampleCount)
+        {
+            if (!_running || sampleCount <= 0) return;
+            if (!_publishers.TryGetValue(callId, out var pub) || !pub.IsReady) return;
+
+            byte[] bytes = new byte[sampleCount * 2];
+            Buffer.BlockCopy(stereoPcm, 0, bytes, 0, bytes.Length);
+            string b64 = Convert.ToBase64String(bytes);
+            pub.PushAudioBase64(b64);
+        }
+
+        private static async Task VideoPumpLoopAsync(CancellationToken ct)
+        {
+            const int targetW = 640;
+            const int targetH = 360;
+            const int srcW = 1920;
+            const int srcH = 1080;
+
+            using var srcBmp = new Bitmap(srcW, srcH, PixelFormat.Format32bppRgb);
+            using var dstBmp = new Bitmap(targetW, targetH, PixelFormat.Format32bppRgb);
+            using var g = Graphics.FromImage(dstBmp);
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.CompositingQuality = CompositingQuality.HighSpeed;
+
+            ImageCodecInfo? jpegCodec = null;
+            foreach (var c in ImageCodecInfo.GetImageEncoders())
+            {
+                if (c.MimeType == "image/jpeg") { jpegCodec = c; break; }
+            }
+            using var encParams = new EncoderParameters(1);
+            encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 68L);
+
+            using var ms = new MemoryStream(65536);
+
+            while (!ct.IsCancellationRequested && _running)
+            {
+                try
+                {
+                    if (_publishers.IsEmpty)
+                    {
+                        await Task.Delay(200, ct);
+                        continue;
+                    }
+
+                    byte[]? pgm = MainWindow._latestPgmFrame;
+                    if (pgm != null && pgm.Length == srcW * srcH * 4)
+                    {
+                        var rect = new Rectangle(0, 0, srcW, srcH);
+                        var bd = srcBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                        try
+                        {
+                            Marshal.Copy(pgm, 0, bd.Scan0, pgm.Length);
+                        }
+                        finally
+                        {
+                            srcBmp.UnlockBits(bd);
+                        }
+                        g.DrawImage(srcBmp, 0, 0, targetW, targetH);
+                    }
+                    else
+                    {
+                        g.Clear(Color.FromArgb(18, 22, 30));
+                    }
+
+                    ms.Position = 0;
+                    ms.SetLength(0);
+                    if (jpegCodec != null)
+                        dstBmp.Save(ms, jpegCodec, encParams);
+                    else
+                        dstBmp.Save(ms, ImageFormat.Jpeg);
+
+                    string b64 = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
+
+                    foreach (var kvp in _publishers)
+                    {
+                        var pub = kvp.Value;
+                        if (pub.IsReady)
+                        {
+                            pub.PushVideoBase64(b64);
+                        }
+                    }
+
+                    await Task.Delay(33, ct); // ~30 fps
+                }
+                catch (OperationCanceledException) { break; }
+                catch { await Task.Delay(100, ct); }
+            }
+        }
+
+        public static string BuildVirtualMediaScript()
+        {
+            return @"
+(function() {
+    if (window.__dlsReturnInstalled) return;
+    window.__dlsReturnInstalled = true;
+    console.log('[dlsReturn] installed (direct bridge)');
+
+    const W = 1280, H = 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#12161e';
+    ctx.fillRect(0, 0, W, H);
+
+    // Keep canvas ticking before first frame so captureStream emits frames immediately
+    let hasVideoFrame = false;
+    setInterval(function() {
+        if (!hasVideoFrame) {
+            ctx.fillStyle = '#12161e';
+            ctx.fillRect(0, 0, 2, 2);
+        }
+    }, 100);
+
+    let decoding = false;
+    window.__dlsPushVideo = function(b64) {
+        if (decoding) return;
+        decoding = true;
+        const bin = atob(b64);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const blob = new Blob([u8], { type: 'image/jpeg' });
+        createImageBitmap(blob).then(function(bmp) {
+            hasVideoFrame = true;
+            ctx.drawImage(bmp, 0, 0, W, H);
+            bmp.close();
+            decoding = false;
+        }).catch(function() { decoding = false; });
+    };
+
+    let audioCtx = null;
+    let audioDest = null;
+    let ringL = new Float32Array(48000);
+    let ringR = new Float32Array(48000);
+    let rWrite = 0, rRead = 0, rCount = 0;
+
+    function ensureAudioGraph() {
+        if (audioCtx) {
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(function(){});
+            return audioDest.stream;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC({ sampleRate: 48000 });
+        audioDest = audioCtx.createMediaStreamDestination();
+
+        const proc = audioCtx.createScriptProcessor(1024, 0, 2);
+        proc.onaudioprocess = function(ev) {
+            const outL = ev.outputBuffer.getChannelData(0);
+            const outR = ev.outputBuffer.getChannelData(1);
+            const n = outL.length;
+            const avail = Math.min(n, rCount);
+            for (let i = 0; i < avail; i++) {
+                outL[i] = ringL[rRead];
+                outR[i] = ringR[rRead];
+                rRead = (rRead + 1) % 48000;
+            }
+            rCount -= avail;
+            for (let i = avail; i < n; i++) {
+                outL[i] = 0;
+                outR[i] = 0;
+            }
+        };
+        proc.connect(audioDest);
+        window.__dlsKeepAliveProc = proc;
+        return audioDest.stream;
+    }
+
+    window.__dlsPushAudio = function(b64) {
+        const bin = atob(b64);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const i16 = new Int16Array(u8.buffer);
+        const frames = i16.length >> 1;
+        if (rCount > 9600) {
+            const drop = rCount - 4800;
+            rRead = (rRead + drop) % 48000;
+            rCount -= drop;
+        }
+        for (let i = 0; i < frames; i++) {
+            if (rCount < 48000) {
+                ringL[rWrite] = i16[i * 2] / 32768.0;
+                ringR[rWrite] = i16[i * 2 + 1] / 32768.0;
+                rWrite = (rWrite + 1) % 48000;
+                rCount++;
+            }
+        }
+    };
+
+    const vStream = canvas.captureStream(30);
+    const md = navigator.mediaDevices || {};
+    md.enumerateDevices = async function() {
+        return [
+            { deviceId: 'dls-pgm-video', kind: 'videoinput', label: 'DecklinkSwitcher Program', groupId: 'dls' },
+            { deviceId: 'dls-mix-minus', kind: 'audioinput', label: 'DecklinkSwitcher Mix-Minus', groupId: 'dls' }
+        ];
+    };
+    md.getUserMedia = async function(constraints) {
+        console.log('[dlsReturn] getUserMedia called', JSON.stringify(constraints || {}));
+        const tracks = [];
+        if (!constraints || constraints.video) {
+            const vt = vStream.getVideoTracks()[0];
+            if (vt) tracks.push(vt);
+        }
+        if (!constraints || constraints.audio) {
+            const aStream = ensureAudioGraph();
+            const at = aStream.getAudioTracks()[0];
+            if (at) tracks.push(at);
+        }
+        return new MediaStream(tracks);
+    };
+    if (!navigator.mediaDevices) {
+        Object.defineProperty(navigator, 'mediaDevices', { value: md, configurable: true });
+    }
+})();";
+        }
+    }
+
+    /// <summary>
+    /// Hidden CefSharp OffScreen browser that publishes Program Video + Mix-Minus Audio
+    /// back into the VDO.Ninja call room as the host return feed.
+    /// </summary>
+    internal sealed class CallReturnPublisher : IDisposable
+    {
+        private readonly string _callId;
+        private ChromiumWebBrowser? _browser;
+        private volatile bool _isDisposed;
+        private volatile bool _isRunning;
+        private volatile bool _isLoaded;
+        private int _videoBusy;
+
+        public Action<string>? OnStatusChanged;
+        public bool IsReady => _isRunning && !_isDisposed && _isLoaded && _browser != null && !_browser.IsDisposed;
+
+        public CallReturnPublisher(string callId)
+        {
+            _callId = callId;
+        }
+
+        public void PushVideoBase64(string b64)
+        {
+            if (!IsReady) return;
+            if (Interlocked.CompareExchange(ref _videoBusy, 1, 0) != 0) return;
+            try
+            {
+                _browser?.ExecuteScriptAsync($"if(window.__dlsPushVideo)window.__dlsPushVideo('{b64}');");
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _videoBusy, 0);
+            }
+        }
+
+        public void PushAudioBase64(string b64)
+        {
+            if (!IsReady) return;
+            try
+            {
+                _browser?.ExecuteScriptAsync($"if(window.__dlsPushAudio)window.__dlsPushAudio('{b64}');");
+            }
+            catch { }
+        }
+
+        public async Task StartAsync(string returnPublishUrl)
+        {
+            if (_isDisposed || string.IsNullOrWhiteSpace(returnPublishUrl)) return;
+            Stop();
+            _isRunning = true;
+            _isLoaded = false;
+
+            if (!HtmlBrowserSource.EnsureCefInitializedStatic($"Return_{_callId}"))
+            {
+                OnStatusChanged?.Invoke("RET ERR");
+                return;
+            }
+
+            try
+            {
+                var browserSettings = new BrowserSettings
+                {
+                    WindowlessFrameRate = 30
+                };
+
+                var browser = new ChromiumWebBrowser("about:blank", browserSettings, requestContext: null, automaticallyCreateBrowser: false)
+                {
+                    Size = new Size(1280, 720)
+                };
+
+                var initTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                browser.BrowserInitialized += (_, __) => initTcs.TrySetResult(true);
+
+                var windowInfo = new WindowInfo();
+                windowInfo.SetAsWindowless(IntPtr.Zero);
+                browser.CreateBrowser(windowInfo, browserSettings);
+                if (browser.IsBrowserInitialized) initTcs.TrySetResult(true);
+
+                await initTcs.Task;
+                if (!_isRunning || _isDisposed) { browser.Dispose(); return; }
+
+                browser.GetBrowserHost()?.SetAudioMuted(true);
+
+                string script = CallReturnBridge.BuildVirtualMediaScript();
+
+                browser.ConsoleMessage += (_, e) =>
+                {
+                    if (e.Message.Contains("dlsReturn", StringComparison.OrdinalIgnoreCase) || e.Level == LogSeverity.Error)
+                    {
+                        MainWindow.Log($"[CallReturnPublisher:{_callId}] console: {e.Message}");
+                    }
+                };
+
+                browser.FrameLoadStart += (_, e) =>
+                {
+                    if (!_isRunning || !e.Frame.IsMain) return;
+                    if (e.Url.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return;
+                    e.Frame.ExecuteJavaScriptAsync(script);
+                };
+
+                browser.FrameLoadEnd += (_, e) =>
+                {
+                    if (!_isRunning || !e.Frame.IsMain) return;
+                    if (e.Url.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return;
+                    e.Frame.ExecuteJavaScriptAsync(script);
+                    _isLoaded = true;
+                    CallReturnBridge.RegisterPublisher(_callId, this);
+                    OnStatusChanged?.Invoke("RET LIVE");
+                };
+
+                _browser = browser;
+                browser.Load(returnPublishUrl);
+                OnStatusChanged?.Invoke("RET ON");
+            }
+            catch (Exception ex)
+            {
+                MainWindow.Log($"[CallReturnPublisher:{_callId}] Start error: {ex.Message}");
+                OnStatusChanged?.Invoke("RET ERR");
+            }
+        }
+
+        public void Stop()
+        {
+            _isRunning = false;
+            _isLoaded = false;
+            CallReturnBridge.UnregisterPublisher(_callId, this);
+            var b = _browser;
+            _browser = null;
+            if (b != null)
+            {
+                try { b.Dispose(); } catch { }
+            }
+            OnStatusChanged?.Invoke("RET OFF");
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+            Stop();
+        }
+    }
+}

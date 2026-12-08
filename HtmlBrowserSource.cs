@@ -135,6 +135,8 @@ namespace DecklinkSwitcher
             return url;
         }
 
+        internal static bool EnsureCefInitializedStatic(string instanceName) => EnsureCefInitialized(instanceName);
+
         private static bool EnsureCefInitialized(string instanceName)
         {
             lock (_cefInitLock)
