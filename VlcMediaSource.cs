@@ -68,13 +68,17 @@ namespace DecklinkSwitcher
             _flushAudioCb = new LibVLCSharp.Shared.MediaPlayer.LibVLCAudioFlushCb(FlushAudio);
             _drainAudioCb = new LibVLCSharp.Shared.MediaPlayer.LibVLCAudioDrainCb(DrainAudio);
             _mediaPlayer.SetAudioCallbacks(_playAudioCb, _pauseAudioCb, _resumeAudioCb, _flushAudioCb, _drainAudioCb);
+            _mediaPlayer.EndReached += (_, __) => { IsPaused = true; ClearBufferedAudio(); };
         }
 
         private bool _pauseOnNextFrame = false;
+        public bool IsPaused { get; private set; } = true;
+        public string DebugState => _mediaPlayer?.State.ToString() ?? "null";
 
         public void Play(string filePath, bool loop)
         {
             _pauseOnNextFrame = false;
+            IsPaused = false;
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535"); // Loop indefinitely
@@ -92,6 +96,7 @@ namespace DecklinkSwitcher
         public void Cue(string filePath, bool loop)
         {
             _pauseOnNextFrame = true;
+            IsPaused = true;
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535");
@@ -108,17 +113,33 @@ namespace DecklinkSwitcher
         
         public void Stop()
         {
+            IsPaused = true;
             _mediaPlayer.Stop();
+            ClearBufferedAudio();
         }
 
         public void Pause()
         {
+            IsPaused = true;
             _mediaPlayer.SetPause(true);
+            ClearBufferedAudio();
         }
 
         public void Resume()
         {
+            IsPaused = false;
             _mediaPlayer.SetPause(false);
+        }
+
+        private void ClearBufferedAudio()
+        {
+            lock (_audioLock)
+            {
+                _audioReadIdx = 0;
+                _audioWriteIdx = 0;
+            }
+            OnAudioLevelArrived?.Invoke(0, 0);
+            DecklinkSwitcher.MainWindow.ClearAudioFifo("Media");
         }
 
         public float Position
@@ -157,13 +178,22 @@ namespace DecklinkSwitcher
             if (_pauseOnNextFrame)
             {
                 _pauseOnNextFrame = false;
+                IsPaused = true;
+                ClearBufferedAudio();
                 System.Threading.Tasks.Task.Run(() => {
                     _mediaPlayer.SetPause(true);
                     _mediaPlayer.Position = 0;
                 });
             }
 
-            uint sampleCount = 1920; 
+            int availablePairs;
+            lock (_audioLock)
+            {
+                int avail = _audioWriteIdx - _audioReadIdx;
+                if (avail < 0) avail += _audioBuffer.Length;
+                availablePairs = avail / 2;
+            }
+            uint sampleCount = (uint)Math.Clamp(availablePairs, 1920, 4800);
             IntPtr audioPtr = Marshal.AllocCoTaskMem((int)sampleCount * 4);
             
             unsafe 

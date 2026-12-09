@@ -572,6 +572,16 @@ namespace DecklinkSwitcher
                             }
                         }
                     }
+                    else if (sourceType == 3) // Paused/Stopped Local Media 1080p UYVY
+                    {
+                        lock (MainWindow._pgmLock)
+                        {
+                            if (MainWindow.LatestMediaCompositeUyvy != null)
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestMediaCompositeUyvy, 0, outputBuffer, MainWindow.LatestMediaCompositeUyvy.Length);
+                            }
+                        }
+                    }
                     else if (sourceType == 4 || sourceType == 5) // Desktop Capture or Webcam
                     {
                         byte[] deskUyvy = null;
@@ -600,39 +610,42 @@ namespace DecklinkSwitcher
             }
 
             // Audio is now generated in the background loop!
-            try 
+            System.Threading.Tasks.Task.Run(() =>
             {
-                byte[] uyvyBytes = null;
-                if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
+                try 
                 {
-                    int h = _reusableOutputFrame.GetHeight();
-                    int rowBytes = _reusableOutputFrame.GetRowBytes();
-                    uyvyBytes = new byte[rowBytes * h];
-                    var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
-                    buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
-                    buf.GetBytes(out IntPtr uyvyPtr); 
-                    System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length); 
-                    buf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
-                }
+                    byte[] uyvyBytes = null;
+                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
+                    {
+                        int h = _reusableOutputFrame.GetHeight();
+                        int rowBytes = _reusableOutputFrame.GetRowBytes();
+                        uyvyBytes = new byte[rowBytes * h];
+                        var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
+                        buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
+                        buf.GetBytes(out IntPtr uyvyPtr); 
+                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length); 
+                        buf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                    }
 
-                try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
-                if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
+                    try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                    if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
+                    {
+                        MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);
+                    }
+                } 
+                catch (Exception ex) 
                 {
-                    MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);
+                    MainWindow.Log($"[{_roleName}] DisplaySyntheticVideo/Audio error: {ex.Message}");
                 }
-            } 
-            catch (Exception ex) 
-            {
-                MainWindow.Log($"[{_roleName}] DisplaySyntheticVideo/Audio error: {ex.Message}");
-            }
-            finally
-            {
-                if (modifiedAudioBuffer != IntPtr.Zero)
+                finally
                 {
-                    System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                    if (modifiedAudioBuffer != IntPtr.Zero)
+                    {
+                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                    }
+                    Interlocked.Exchange(ref _isDisplaying, 0);
                 }
-                Interlocked.Exchange(ref _isDisplaying, 0);
-            }
+            });
         }
 
         void IDeckLinkInputCallback.VideoInputFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags)

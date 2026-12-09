@@ -4471,7 +4471,7 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11)
+                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11)
                         {
                             if (_activeSourceType == 9)
                             {
@@ -4534,6 +4534,13 @@ namespace DecklinkSwitcher
                                         lock (MainWindow._pgmLock)
                                         {
                                             uyvyBytes = (byte[])LatestExtraSourceUyvy.Clone();
+                                        }
+                                    }
+                                    else if (_activeSourceType == 3 && LatestMediaCompositeUyvy != null)
+                                    {
+                                        lock (MainWindow._pgmLock)
+                                        {
+                                            uyvyBytes = (byte[])LatestMediaCompositeUyvy.Clone();
                                         }
                                     }
                                     else if (_activeSourceType == 1 || _activeSourceType == 2)

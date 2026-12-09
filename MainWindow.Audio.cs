@@ -135,6 +135,14 @@ namespace DecklinkSwitcher
             q.Enqueue(packet);
         }
 
+        public static void ClearAudioFifo(string name)
+        {
+            if (AudioFifos.TryGetValue(name, out var q))
+            {
+                q.Drain(int.MaxValue);
+            }
+        }
+
         private void SldPgmAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             PgmAudioLevel = (float)e.NewValue;

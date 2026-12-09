@@ -97,6 +97,7 @@ namespace DecklinkSwitcher
         
         // Latest PGM frame (BGRA 1920x1080 or 480x270) — updated by all PGM sources, read by streaming loop
         internal static byte[]? _latestPgmFrame = null;
+        internal static long _lastMediaFrameTick = 0;
         internal static byte[]? LatestYouTubeUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestSrtUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestHtmlSourceUyvy = new byte[1920 * 1080 * 2];
@@ -213,73 +214,26 @@ namespace DecklinkSwitcher
             {
                 _mediaSource = new VlcMediaSource();
                 _mediaSource.OnVideoAndAudioArrived = (vBuf, w, h, rb, aBuf, aCount) => {
-                    if (vBuf != IntPtr.Zero && IsSourceUsedInComposite("Media"))
+                    if (vBuf != IntPtr.Zero && (_activeSourceType == 3 || IsSourceUsedInComposite("Media")))
                     {
                         var compBuf = LatestMediaCompositeUyvy ??= new byte[1920 * 1080 * 2];
-                        unsafe
+                        lock (_pgmLock)
                         {
-                            fixed (byte* dst = compBuf)
+                            unsafe
                             {
-                                if (w == 1920 && h == 1080 && rb == 1920 * 2)
-                                    Buffer.MemoryCopy((void*)vBuf, dst, 1920 * 1080 * 2, 1920 * 1080 * 2);
-                                else
-                                    DeckLinkDevice.ScaleUyvyTo1080Uyvy((byte*)vBuf, w, h, rb, dst, 1920 * 2);
+                                fixed (byte* dst = compBuf)
+                                {
+                                    if (w == 1920 && h == 1080 && rb == 1920 * 2)
+                                        Buffer.MemoryCopy((void*)vBuf, dst, 1920 * 1080 * 2, 1920 * 1080 * 2);
+                                    else
+                                        DeckLinkDevice.ScaleUyvyTo1080Uyvy((byte*)vBuf, w, h, rb, dst, 1920 * 2);
+                                }
                             }
                         }
                     }
-                    if (_activeSourceType == 3) 
+                    if (_activeSourceType == 3)
                     {
-                        // Push PGM frame to streamer on every VLC frame (not throttled like preview)
-                        if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming)
-                        {
-                            try
-                            {
-                                byte[] bgraPreview = new byte[480 * 270 * 4];
-                                unsafe
-                                {
-                                    fixed (byte* dest = bgraPreview)
-                                    {
-                                        DeckLinkDevice.ConvertUYVYToBGRA_Downsampled(vBuf, w, h, rb, (IntPtr)dest, 480, 270, 480 * 4);
-                                    }
-                                }
-                                
-                            }
-                            catch { }
-                        }
-
-                        if (_activeOutput != null)
-                        {
-                            _activeOutput.ScheduleCustomFrame(vBuf, w, h, rb, aBuf, aCount);
-                        }
-                        else
-                        {
-                            uint mixedSampleCount = aCount > 0 ? aCount : 1920;
-                            IntPtr modifiedAudioBuffer = MainWindow.MixAudio(mixedSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "media-software-output");
-                            if (modifiedAudioBuffer != IntPtr.Zero)
-                            {
-                                SystemAudioPlayer.WriteAudio(modifiedAudioBuffer, mixedSampleCount);
-                                if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || SrtOut.IsStreaming || IsFullscreenPreviewActive || IsMixEnabled || IsFtbActive)
-                                {
-                                    byte[] audBytes = new byte[mixedSampleCount * 4];
-                                    System.Runtime.InteropServices.Marshal.Copy(modifiedAudioBuffer, audBytes, 0, audBytes.Length);
-                                    byte[]? uyvyBytes = null;
-                                    if (vBuf != IntPtr.Zero && w == 1920 && h == 1080 && rb == 1920 * 2)
-                                    {
-                                        uyvyBytes = new byte[1920 * 1080 * 2];
-                                        System.Runtime.InteropServices.Marshal.Copy(vBuf, uyvyBytes, 0, uyvyBytes.Length);
-                                        ApplyLogoOverlayUyvy(uyvyBytes);
-                                    }
-                                    if (YtStreamer.IsStreaming) YtStreamer.PushFrame(audBytes, uyvyBytes);
-                                    if (YtStreamer2.IsStreaming) YtStreamer2.PushFrame(audBytes, uyvyBytes);
-                                    if (FbStreamer.IsStreaming) FbStreamer.PushFrame(audBytes, uyvyBytes);
-                                    if (LclRecorder.IsRecording) LclRecorder.PushFrame(audBytes, uyvyBytes);
-                                    if (NdiOut.IsRunning) NdiOut.PushFrame(audBytes, uyvyBytes);
-                                    if (SrtOut.IsStreaming) SrtOut.PushFrame(audBytes, uyvyBytes);
-                                    PushFullscreenPreviewFrame(uyvyBytes);
-                                }
-                                System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
-                            }
-                        }
+                        Interlocked.Exchange(ref _lastMediaFrameTick, Environment.TickCount64);
                     }
                 };
                 _mediaSource.OnPreviewBufferUpdated = (buf) => {
@@ -1368,6 +1322,8 @@ namespace DecklinkSwitcher
                     if (!string.IsNullOrWhiteSpace(settings.LastMediaFile) && File.Exists(settings.LastMediaFile))
                     {
                         _lastMediaFile = settings.LastMediaFile;
+                        _isMediaPaused = true;
+                        UpdateMediaPauseButton();
                         _mediaSource?.Cue(_lastMediaFile, settings.MediaLoop);
                     }
 
