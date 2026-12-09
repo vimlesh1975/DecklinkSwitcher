@@ -24,6 +24,54 @@ namespace DecklinkSwitcher
         private static CancellationTokenSource? _cts;
 
         private static readonly ConcurrentDictionary<string, CallReturnPublisher> _publishers = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly object _frame640Lock = new();
+        private static readonly byte[] _latestPgm640 = new byte[640 * 360 * 4];
+        private static volatile bool _hasPgm640;
+        private static long _lastUyvyConvertTick;
+
+        public static bool HasAnyActivePublisher() => !_publishers.IsEmpty;
+
+        public static unsafe void UpdatePgmCompositedUyvy1080(byte[] uyvy1080)
+        {
+            if (_publishers.IsEmpty || uyvy1080 == null || uyvy1080.Length < 1920 * 1080 * 2) return;
+            long now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref _lastUyvyConvertTick) < 28) return;
+            Interlocked.Exchange(ref _lastUyvyConvertTick, now);
+
+            lock (_frame640Lock)
+            {
+                fixed (byte* pSrc = uyvy1080)
+                fixed (byte* pDst = _latestPgm640)
+                {
+                    const int srcStride = 1920 * 2;
+                    int dstIdx = 0;
+                    for (int dy = 0; dy < 360; dy++)
+                    {
+                        byte* row = pSrc + (dy * 3) * srcStride;
+                        for (int dx = 0; dx < 640; dx++)
+                        {
+                            int sx = dx * 3;
+                            int pairBase = (sx & ~1) * 2;
+                            int u = row[pairBase] - 128;
+                            int v = row[pairBase + 2] - 128;
+                            int y = ((sx & 1) == 0 ? row[pairBase + 1] : row[pairBase + 3]) - 16;
+                            if (y < 0) y = 0;
+
+                            int c = 298 * y;
+                            int r = (c + 409 * v + 128) >> 8;
+                            int g = (c - 100 * u - 208 * v + 128) >> 8;
+                            int b = (c + 516 * u + 128) >> 8;
+
+                            pDst[dstIdx++] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                            pDst[dstIdx++] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                            pDst[dstIdx++] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                            pDst[dstIdx++] = 255;
+                        }
+                    }
+                }
+                _hasPgm640 = true;
+            }
+        }
 
         public static void RegisterPublisher(string callId, CallReturnPublisher pub)
         {
@@ -82,14 +130,8 @@ namespace DecklinkSwitcher
         {
             const int targetW = 640;
             const int targetH = 360;
-            const int srcW = 1920;
-            const int srcH = 1080;
 
-            using var srcBmp = new Bitmap(srcW, srcH, PixelFormat.Format32bppRgb);
             using var dstBmp = new Bitmap(targetW, targetH, PixelFormat.Format32bppRgb);
-            using var g = Graphics.FromImage(dstBmp);
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.CompositingQuality = CompositingQuality.HighSpeed;
 
             ImageCodecInfo? jpegCodec = null;
             foreach (var c in ImageCodecInfo.GetImageEncoders())
@@ -100,6 +142,7 @@ namespace DecklinkSwitcher
             encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 68L);
 
             using var ms = new MemoryStream(65536);
+            byte[] local640 = new byte[targetW * targetH * 4];
 
             while (!ct.IsCancellationRequested && _running)
             {
@@ -111,23 +154,32 @@ namespace DecklinkSwitcher
                         continue;
                     }
 
-                    byte[]? pgm = MainWindow._latestPgmFrame;
-                    if (pgm != null && pgm.Length == srcW * srcH * 4)
+                    bool gotFrame = false;
+                    if (_hasPgm640)
                     {
-                        var rect = new Rectangle(0, 0, srcW, srcH);
-                        var bd = srcBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                        lock (_frame640Lock)
+                        {
+                            Buffer.BlockCopy(_latestPgm640, 0, local640, 0, local640.Length);
+                            gotFrame = true;
+                        }
+                    }
+
+                    if (gotFrame)
+                    {
+                        var rect = new Rectangle(0, 0, targetW, targetH);
+                        var bd = dstBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
                         try
                         {
-                            Marshal.Copy(pgm, 0, bd.Scan0, pgm.Length);
+                            Marshal.Copy(local640, 0, bd.Scan0, local640.Length);
                         }
                         finally
                         {
-                            srcBmp.UnlockBits(bd);
+                            dstBmp.UnlockBits(bd);
                         }
-                        g.DrawImage(srcBmp, 0, 0, targetW, targetH);
                     }
                     else
                     {
+                        using var g = Graphics.FromImage(dstBmp);
                         g.Clear(Color.FromArgb(18, 22, 30));
                     }
 

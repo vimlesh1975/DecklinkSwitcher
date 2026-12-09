@@ -799,6 +799,10 @@ namespace DecklinkSwitcher
 
         public static void PushFullscreenPreviewFrame(byte[]? uyvyBytes)
         {
+            if (uyvyBytes != null && CallReturnBridge.HasAnyActivePublisher())
+            {
+                CallReturnBridge.UpdatePgmCompositedUyvy1080(uyvyBytes);
+            }
             if (IsFullscreenPreviewActive && uyvyBytes != null && uyvyBytes.Length == 1920 * 1080 * 2 && _bmpFullscreenOutput != null)
             {
                 if (Interlocked.CompareExchange(ref _fullscreenFramePending, 1, 0) == 0)
