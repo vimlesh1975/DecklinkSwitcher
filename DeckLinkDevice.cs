@@ -139,10 +139,14 @@ namespace DecklinkSwitcher
         public void StopCapture()
         {
             if (!_isCapturing) return;
-            _deckLinkInput.StopStreams();
-            _deckLinkInput.DisableVideoInput();
-            _deckLinkInput.DisableAudioInput();
             _isCapturing = false;
+            OnVideoAndAudioArrived = null;
+            OnPreviewBufferUpdated = null;
+            OnAudioLevelArrived = null;
+            try { _deckLinkInput?.SetCallback(null); } catch { }
+            try { _deckLinkInput?.StopStreams(); } catch { }
+            try { _deckLinkInput?.DisableVideoInput(); } catch { }
+            try { _deckLinkInput?.DisableAudioInput(); } catch { }
         }
 
         public void StartPlayback(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50)
@@ -167,13 +171,20 @@ namespace DecklinkSwitcher
         public void StopPlayback()
         {
             if (!_isPlaying) return;
-            _audioOutputQueue.CompleteAdding();
-            _systemAudioQueue.CompleteAdding();
-            try { _deckLinkAudioTask?.Wait(200); } catch { }
-            try { _systemAudioTask?.Wait(200); } catch { }
-            _deckLinkOutput.DisableVideoOutput();
-            _deckLinkOutput.DisableAudioOutput();
             _isPlaying = false;
+            int waitMs = 0;
+            while (Volatile.Read(ref _isDisplaying) != 0 && waitMs < 250)
+            {
+                Thread.Sleep(10);
+                waitMs += 10;
+            }
+            try { _audioOutputQueue.CompleteAdding(); } catch { }
+            try { _systemAudioQueue.CompleteAdding(); } catch { }
+            try { _deckLinkAudioTask?.Wait(250); } catch { }
+            try { _systemAudioTask?.Wait(250); } catch { }
+            try { _deckLinkOutput?.DisableVideoOutput(); } catch { }
+            try { _deckLinkOutput?.DisableAudioOutput(); } catch { }
+            _reusableOutputFrame = null;
         }
 
         private void QueueAudioOutput(IntPtr audioBuffer, uint sampleCount)

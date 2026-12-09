@@ -1516,15 +1516,17 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            // Stop synthetic timer & existing devices if any
+            // Stop synthetic timer & snapshot existing DeckLink devices for clean MTA teardown
             _syntheticCts?.Cancel();
-            if (_activeOutput != null) _activeOutput.StopPlayback();
+            var oldOutput = _activeOutput;
+            var oldInputDevices = new System.Collections.Generic.List<DeckLinkDevice>();
             foreach (var input in DynamicInputs)
             {
-                if (input.Device != null) input.Device.StopCapture();
+                if (input.Device != null) oldInputDevices.Add(input.Device);
             }
-            
+
             _activeOutput = null;
+            _activeInput = null;
             DynamicInputs.Clear();
             
             for (int i = SwitcherPanel.Children.Count - 1; i >= 0; i--)
@@ -1542,7 +1544,7 @@ namespace DecklinkSwitcher
             CmbOutput.IsEnabled = false;
             InputSelectorsControl.IsEnabled = false;
             BtnApplySettings.IsEnabled = false;
-            TxtStatus.Text = "Initializing...";
+            TxtStatus.Text = "Re-initializing DeckLink...";
             
             var selectedInputs = new System.Collections.Generic.List<SelectedInputConfig>();
             foreach (var selector in InputSelectors)
@@ -1554,6 +1556,17 @@ namespace DecklinkSwitcher
             {
                 try
                 {
+                    try { oldOutput?.StopPlayback(); } catch { }
+                    foreach (var dev in oldInputDevices)
+                    {
+                        try { dev.StopCapture(); } catch { }
+                    }
+                    oldOutput = null;
+                    oldInputDevices.Clear();
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    Thread.Sleep(120);
+
                     InitializeDynamicRouting(outInfo, selectedInputs, _bmpOutput);
                 }
                 catch (Exception ex)
@@ -1561,6 +1574,9 @@ namespace DecklinkSwitcher
                     Log($"MTA Init Error: {ex.Message}");
                     Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                     {
+                        SwitcherPanel.IsEnabled = true;
+                        CmbOutput.IsEnabled = true;
+                        InputSelectorsControl.IsEnabled = true;
                         BtnApplySettings.IsEnabled = true;
                         TxtStatus.Text = "Error: " + ex.Message;
                     }));
