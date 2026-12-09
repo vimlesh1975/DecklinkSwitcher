@@ -35,8 +35,8 @@ namespace DecklinkSwitcher
         {
             _roleName = roleName;
             _deckLink = deckLink;
-            _deckLinkInput = (IDeckLinkInput)_deckLink;
-            _deckLinkOutput = (IDeckLinkOutput)_deckLink;
+            _deckLinkInput = _deckLink as IDeckLinkInput;
+            _deckLinkOutput = _deckLink as IDeckLinkOutput;
         }
 
         private _BMDDisplayMode _currentDisplayMode = _BMDDisplayMode.bmdModeHD1080i50;
@@ -102,9 +102,14 @@ namespace DecklinkSwitcher
             });
         }
 
-        public void StartCapture(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50, bool enableFormatDetection = true)
+        public bool StartCapture(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50, bool enableFormatDetection = true)
         {
-            if (_isCapturing) return;
+            if (_isCapturing) return true;
+            if (_deckLinkInput == null)
+            {
+                MainWindow.Log($"[{_roleName}] Device does not support IDeckLinkInput (or driver mismatch).");
+                return false;
+            }
 
             _currentDisplayMode = displayMode;
             MainWindow.Log($"[{_roleName}] Starting capture with mode: {displayMode}, autoDetect: {enableFormatDetection}");
@@ -129,10 +134,12 @@ namespace DecklinkSwitcher
                 _deckLinkInput.EnableAudioInput(_BMDAudioSampleRate.bmdAudioSampleRate48kHz, _BMDAudioSampleType.bmdAudioSampleType16bitInteger, 2);
                 _deckLinkInput.StartStreams();
                 _isCapturing = true;
+                return true;
             }
             catch (Exception ex)
             {
                 MainWindow.Log($"[{_roleName}] Capture failed: {ex.Message}");
+                return false;
             }
         }
 
@@ -149,22 +156,41 @@ namespace DecklinkSwitcher
             try { _deckLinkInput?.DisableAudioInput(); } catch { }
         }
 
-        public void StartPlayback(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50)
+        public bool StartPlayback(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50)
         {
-            if (_isPlaying) return;
+            if (_isPlaying) return true;
+            if (_deckLinkOutput == null)
+            {
+                MainWindow.Log($"[{_roleName}] Device does not support IDeckLinkOutput (or driver mismatch).");
+                return false;
+            }
 
             MainWindow.Log($"[{_roleName}] Starting playback with mode: {displayMode}");
             try 
             {
                 _deckLinkOutput.EnableVideoOutput(displayMode, _BMDVideoOutputFlags.bmdVideoOutputFlagDefault);
                 _deckLinkOutput.EnableAudioOutput(_BMDAudioSampleRate.bmdAudioSampleRate48kHz, _BMDAudioSampleType.bmdAudioSampleType16bitInteger, 2, _BMDAudioOutputStreamType.bmdAudioOutputStreamContinuous);
+                // Probe IDeckLinkVideoBuffer compatibility (Desktop Video 14.3+) before committing hardware output
+                _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out var probeFrame);
+                if (probeFrame != null)
+                {
+                    var probeBuf = probeFrame as IDeckLinkVideoBuffer;
+                    if (probeBuf == null)
+                    {
+                        throw new InvalidCastException("DeckLink driver does not support IDeckLinkVideoBuffer (Desktop Video 14.3+ required).");
+                    }
+                }
                 _deckLinkAudioTask = Task.Run(DeckLinkAudioOutputWorker);
                 _systemAudioTask = Task.Run(SystemAudioOutputWorker);
                 _isPlaying = true;
+                return true;
             }
             catch (Exception ex)
             {
                 MainWindow.Log($"[{_roleName}] Playback failed: {ex.Message}");
+                try { _deckLinkOutput?.DisableVideoOutput(); } catch { }
+                try { _deckLinkOutput?.DisableAudioOutput(); } catch { }
+                return false;
             }
         }
 

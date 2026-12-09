@@ -4347,6 +4347,7 @@ namespace DecklinkSwitcher
 
         private void InitializeDynamicRouting(DeckLinkDeviceInfo outInfo, System.Collections.Generic.List<SelectedInputConfig> selectedInputs, System.Windows.Media.Imaging.WriteableBitmap bmpOutput)
         {
+            string? decklinkWarning = null;
             List<IDeckLink> mtaLinks = new List<IDeckLink>();
             try
             {
@@ -4361,6 +4362,7 @@ namespace DecklinkSwitcher
             catch (Exception ex)
             {
                 Log("MTA CDeckLinkIterator error: " + ex.Message);
+                decklinkWarning = "DeckLink driver/COM error — running in Software Mode.";
             }
 
             IDeckLink GetLink(DeckLinkDeviceInfo info)
@@ -4372,8 +4374,25 @@ namespace DecklinkSwitcher
             IDeckLink outLink = GetLink(outInfo);
             if (outLink != null)
             {
-                _activeOutput = new DeckLinkDevice(outLink, "Output");
-                _activeOutput.StartPlayback();
+                try
+                {
+                    var outDev = new DeckLinkDevice(outLink, "Output");
+                    if (outDev.StartPlayback())
+                    {
+                        _activeOutput = outDev;
+                    }
+                    else
+                    {
+                        _activeOutput = null;
+                        decklinkWarning = "DeckLink Output incompatible with driver — running in Software Mode.";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _activeOutput = null;
+                    Log("DeckLink Output init COM error: " + ex.Message);
+                    decklinkWarning = "DeckLink Output COM error — running in Software Mode.";
+                }
             }
             else
             {
@@ -4415,46 +4434,56 @@ namespace DecklinkSwitcher
                     window.SwitcherPanel.Children.Insert(DynamicInputs.Count - 1, tile);
                 });
 
-                var inputDev = new DeckLinkDevice(dl, roleName);
-                vm.Device = inputDev;
-                
-                inputDev.PreviewBitmap = vm.PreviewBitmap;
-                inputDev.OnVideoAndAudioArrived = (frame, audio) => 
+                try
                 {
-                    if (_activeSourceType == 0 && _activeInput == inputDev)
+                    var inputDev = new DeckLinkDevice(dl, roleName);
+                    vm.Device = inputDev;
+                    
+                    inputDev.PreviewBitmap = vm.PreviewBitmap;
+                    inputDev.OnVideoAndAudioArrived = (frame, audio) => 
                     {
-                        if (_activeOutput != null)
+                        if (_activeSourceType == 0 && _activeInput == inputDev)
                         {
-                            _activeOutput.ScheduleFrame(frame, audio, inputDev.AudioLevel);
+                            if (_activeOutput != null)
+                            {
+                                _activeOutput.ScheduleFrame(frame, audio, inputDev.AudioLevel);
+                            }
+                            else
+                            {
+                                ScheduleSoftwareDeckLinkFrame(frame, audio, inputDev.AudioLevel);
+                            }
                         }
-                        else
+                    };
+                    inputDev.OnPreviewBufferUpdated = (buf) => 
+                    { 
+                        if (_activeSourceType == 0 && _activeInput == inputDev)
                         {
-                            ScheduleSoftwareDeckLinkFrame(frame, audio, inputDev.AudioLevel);
+                            WritePgmPreviewFrame(buf);
                         }
-                    }
-                };
-                inputDev.OnPreviewBufferUpdated = (buf) => 
-                { 
-                    if (_activeSourceType == 0 && _activeInput == inputDev)
-                    {
-                        WritePgmPreviewFrame(buf);
-                    }
-                };
-                inputDev.OnAudioLevelArrived = (l, r) => { Application.Current.Dispatcher.BeginInvoke(() => { vm.AudioL = l; vm.AudioR = r; }); };
+                    };
+                    inputDev.OnAudioLevelArrived = (l, r) => { Application.Current.Dispatcher.BeginInvoke(() => { vm.AudioL = l; vm.AudioR = r; }); };
 
-                string formatStr = inCfg.Format ?? "Auto (Detect)";
-                bool autoDetect = formatStr.StartsWith("Auto");
-                _BMDDisplayMode mode = ParseDisplayMode(formatStr);
-                inputDev.StartCapture(mode, autoDetect);
-                
-                if (_activeInput == null)
-                {
-                    _activeInput = inputDev;
-                    if (_activeSourceType == 0)
+                    string formatStr = inCfg.Format ?? "Auto (Detect)";
+                    bool autoDetect = formatStr.StartsWith("Auto");
+                    _BMDDisplayMode mode = ParseDisplayMode(formatStr);
+                    if (!inputDev.StartCapture(mode, autoDetect))
                     {
-                        ActiveInputName = roleName;
-                        Application.Current.Dispatcher.BeginInvoke(new Action(UpdateProgramSourceFlags));
+                        decklinkWarning ??= $"DeckLink {roleName} failed to start (driver/COM mismatch).";
                     }
+                    else if (_activeInput == null)
+                    {
+                        _activeInput = inputDev;
+                        if (_activeSourceType == 0)
+                        {
+                            ActiveInputName = roleName;
+                            Application.Current.Dispatcher.BeginInvoke(new Action(UpdateProgramSourceFlags));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"DeckLink {roleName} init error: {ex.Message}");
+                    decklinkWarning ??= $"DeckLink {roleName} COM error — skipped.";
                 }
             }
 
@@ -4586,7 +4615,14 @@ namespace DecklinkSwitcher
                 InputSelectorsControl.IsEnabled = true;
                 BtnApplySettings.IsEnabled = false;
                 bool hasAnyHardware = _activeOutput != null || DynamicInputs.Count > 0;
-                TxtStatus.Text = hasAnyHardware ? "Running!" : "Running (None selected)";
+                if (!string.IsNullOrEmpty(decklinkWarning))
+                {
+                    TxtStatus.Text = decklinkWarning;
+                }
+                else
+                {
+                    TxtStatus.Text = hasAnyHardware ? "Running!" : "Running (None selected)";
+                }
                 if (_activeInput == null && _activeSourceType == 0)
                 {
                     ClearPgmPreview();
