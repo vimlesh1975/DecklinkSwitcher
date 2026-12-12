@@ -124,6 +124,7 @@ namespace DecklinkSwitcher
         }
 
         private bool _pauseOnNextFrame = false;
+        private bool _resetPosOnCue = true;
         public bool IsPaused { get; private set; } = true;
         public bool HasActiveMedia => _mediaPlayer != null &&
             (_mediaPlayer.State == VLCState.Playing ||
@@ -132,13 +133,19 @@ namespace DecklinkSwitcher
              _mediaPlayer.State == VLCState.Buffering);
         public string DebugState => _mediaPlayer?.State.ToString() ?? "null";
 
-        public void Play(string filePath, bool loop)
+        public void Play(string filePath, bool loop, long startTimeMs = 0)
         {
             _pauseOnNextFrame = false;
+            _resetPosOnCue = true;
             IsPaused = false;
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535"); // Loop indefinitely
+                if (startTimeMs > 0)
+                {
+                    string secStr = (startTimeMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+                    media.AddOption($":start-time={secStr}");
+                }
                 
                 string lowerPath = filePath.ToLower();
                 if (lowerPath.EndsWith(".jpg") || lowerPath.EndsWith(".jpeg") || lowerPath.EndsWith(".png") || lowerPath.EndsWith(".bmp"))
@@ -150,13 +157,19 @@ namespace DecklinkSwitcher
             }
         }
 
-        public void Cue(string filePath, bool loop)
+        public void Cue(string filePath, bool loop, long startTimeMs = 0)
         {
             _pauseOnNextFrame = true;
+            _resetPosOnCue = startTimeMs <= 0;
             IsPaused = true;
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535");
+                if (startTimeMs > 0)
+                {
+                    string secStr = (startTimeMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+                    media.AddOption($":start-time={secStr}");
+                }
                 
                 string lowerPath = filePath.ToLower();
                 if (lowerPath.EndsWith(".jpg") || lowerPath.EndsWith(".jpeg") || lowerPath.EndsWith(".png") || lowerPath.EndsWith(".bmp"))
@@ -231,11 +244,13 @@ namespace DecklinkSwitcher
             if (_pauseOnNextFrame)
             {
                 _pauseOnNextFrame = false;
+                bool resetPos = _resetPosOnCue;
+                _resetPosOnCue = true;
                 IsPaused = true;
                 ClearBufferedAudio();
                 System.Threading.Tasks.Task.Run(() => {
                     _mediaPlayer.SetPause(true);
-                    _mediaPlayer.Position = 0;
+                    if (resetPos) _mediaPlayer.Position = 0;
                 });
             }
 

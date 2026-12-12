@@ -4198,6 +4198,65 @@ namespace DecklinkSwitcher
                 TxtWebRemoteUrl.Text = "Start remote to view LAN URL";
         }
 
+        internal string GetActiveSourceIdentifier()
+        {
+            int? num = GetActiveSourceNumber();
+            if (!num.HasValue || SwitcherPanel == null) return "";
+            int idx = num.Value - 1;
+            if (idx < 0 || idx >= SwitcherPanel.Children.Count) return "";
+            if (SwitcherPanel.Children[idx] is FrameworkElement fe)
+                return GetTileIdentifier(fe);
+            return "";
+        }
+
+        internal bool SwitchToSourceByIdentifier(string sourceId)
+        {
+            if (string.IsNullOrWhiteSpace(sourceId) || SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
+            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            {
+                if (SwitcherPanel.Children[i] is FrameworkElement fe &&
+                    string.Equals(GetTileIdentifier(fe), sourceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return SwitchToSourceByNumber(i + 1);
+                }
+            }
+            return false;
+        }
+
+        internal void StartPendingSourceRestore()
+        {
+            if (string.IsNullOrWhiteSpace(_pendingRestoreSourceId)) return;
+            string targetId = _pendingRestoreSourceId;
+            _ = Task.Run(async () =>
+            {
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    if (string.IsNullOrWhiteSpace(_pendingRestoreSourceId) ||
+                        !string.Equals(_pendingRestoreSourceId, targetId, StringComparison.OrdinalIgnoreCase))
+                        return;
+
+                    bool switched = false;
+                    try
+                    {
+                        switched = await Dispatcher.InvokeAsync(() =>
+                        {
+                            if (string.IsNullOrWhiteSpace(_pendingRestoreSourceId)) return true;
+                            if (SwitchToSourceByIdentifier(targetId))
+                            {
+                                _pendingRestoreSourceId = "";
+                                return true;
+                            }
+                            return false;
+                        });
+                    }
+                    catch { return; }
+
+                    if (switched) return;
+                    await Task.Delay(300).ConfigureAwait(false);
+                }
+            });
+        }
+
         internal bool SwitchToSourceByNumber(int oneBasedNumber)
         {
             if (SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
@@ -5094,6 +5153,7 @@ namespace DecklinkSwitcher
                 CmbOutput.IsEnabled = true;
                 InputSelectorsControl.IsEnabled = true;
                 BtnApplySettings.IsEnabled = false;
+                StartPendingSourceRestore();
                 bool hasAnyHardware = _activeOutput != null || DynamicInputs.Count > 0;
                 if (!string.IsNullOrEmpty(decklinkWarning))
                 {

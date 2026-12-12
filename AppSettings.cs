@@ -95,6 +95,10 @@ namespace DecklinkSwitcher
         public string LogoFilePath { get; set; } = "";
         public string LastMediaFile { get; set; } = "";
         public bool MediaLoop { get; set; } = false;
+        public string LastMediaPlayState { get; set; } = "Paused";
+        public long LastMediaTimeMs { get; set; } = 0;
+        public float LastMediaPosition { get; set; } = 0f;
+        public string LastActiveSourceId { get; set; } = "";
         public bool LogoOverlayEnabled { get; set; } = false;
         public string LogoPositionPreset { get; set; } = "Top-Right";
         public double LogoSizePercent { get; set; } = 15.0;

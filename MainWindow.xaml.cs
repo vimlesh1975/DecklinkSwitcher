@@ -93,6 +93,7 @@ namespace DecklinkSwitcher
         public static AudioState StateHtml = AudioState.AFV;
         private WebRemoteServer? _webRemoteServer;
         private long _lastWebRemoteFrameTick = 0;
+        private string _pendingRestoreSourceId = "";
         private System.Collections.Generic.List<LocalAudioInput> _activeMics = new();
         private LocalAudioInput? _mainMicInput;
         private CancellationTokenSource? _syntheticCts;
@@ -636,6 +637,23 @@ namespace DecklinkSwitcher
                     settings.LogoSequenceFps = LogoSequenceFps;
                     settings.LastMediaFile = _lastMediaFile ?? "";
                     if (ChkLoopMedia != null) settings.MediaLoop = ChkLoopMedia.IsChecked == true;
+                    if (_mediaSource == null || !_mediaSource.HasActiveMedia)
+                    {
+                        settings.LastMediaPlayState = "Stopped";
+                        settings.LastMediaTimeMs = 0;
+                        settings.LastMediaPosition = 0f;
+                    }
+                    else
+                    {
+                        settings.LastMediaPlayState = _isMediaPaused ? "Paused" : "Playing";
+                        settings.LastMediaTimeMs = Math.Max(0, _mediaSource.Time);
+                        settings.LastMediaPosition = Math.Clamp(_mediaSource.Position, 0f, 1f);
+                    }
+                    string activeSrcId = GetActiveSourceIdentifier();
+                    if (!string.IsNullOrEmpty(activeSrcId))
+                        settings.LastActiveSourceId = activeSrcId;
+                    else if (!string.IsNullOrEmpty(_pendingRestoreSourceId))
+                        settings.LastActiveSourceId = _pendingRestoreSourceId;
 
                     if (TxtHtmlSourceUrl != null) settings.HtmlSourceUrl = TxtHtmlSourceUrl.Text.Trim();
                     if (CmbAudioStateHtml != null && CmbAudioStateHtml.SelectedIndex >= 0)
@@ -1359,9 +1377,24 @@ namespace DecklinkSwitcher
                     if (!string.IsNullOrWhiteSpace(settings.LastMediaFile) && File.Exists(settings.LastMediaFile))
                     {
                         _lastMediaFile = settings.LastMediaFile;
-                        _isMediaPaused = true;
-                        UpdateMediaPauseButton();
-                        _mediaSource?.Cue(_lastMediaFile, settings.MediaLoop);
+                        long resumeMs = Math.Max(0, settings.LastMediaTimeMs);
+                        if (string.Equals(settings.LastMediaPlayState, "Stopped", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _isMediaPaused = false;
+                            UpdateMediaPauseButton();
+                        }
+                        else if (string.Equals(settings.LastMediaPlayState, "Playing", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _isMediaPaused = false;
+                            UpdateMediaPauseButton();
+                            _mediaSource?.Play(_lastMediaFile, settings.MediaLoop, resumeMs);
+                        }
+                        else
+                        {
+                            _isMediaPaused = true;
+                            UpdateMediaPauseButton();
+                            _mediaSource?.Cue(_lastMediaFile, settings.MediaLoop, resumeMs);
+                        }
                     }
 
                     if (!string.IsNullOrEmpty(settings.HtmlSourceUrl) && TxtHtmlSourceUrl != null)
@@ -1451,6 +1484,7 @@ namespace DecklinkSwitcher
                 }
                 
                 ApplySavedSourceOrder();
+                _pendingRestoreSourceId = settings.LastActiveSourceId ?? "";
 
                 TxtStatus.Text = "Ready to assign.";
                 Log("MainWindow_Loaded completed successfully.");
