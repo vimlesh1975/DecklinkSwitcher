@@ -6,12 +6,12 @@
 ---
 
 ## 2. Quick Start
-1. **Launch** the latest `DecklinkSwitcher_*.exe` from `bin\Release\net10.0-windows\win-x64\`.
+1. **Launch** the latest `DecklinkSwitcher_*.exe` from `bin\Release\net10.0-windows\win-x64\`. A **`● LIVE PRODUCTION`** startup splash screen appears while hardware and sources initialize (and a **`● SHUTTING DOWN`** splash screen appears when closing).
 2. **Select Output Device & Format** (top/output panel):
-   - Choose a **DeckLink Output** device (or run in software-only mode if no hardware output is selected).
+   - Choose a **DeckLink Output** device (or run in **Software Mode** automatically if no hardware output is selected or if a DeckLink driver version mismatches).
    - Select your **Video Format** (e.g., `1080i50`, `1080p25`, `720p50`, `PAL`).
-3. Click **Start Switcher** (if auto-start is not enabled) to activate the inputs and source panel.
-4. Click any **Source Tile** (or its preview thumbnail) to switch it to **Program (PGM)**.
+3. Click **Apply Settings & Start** (if auto-start is not enabled) to activate the inputs and source panel. Your previously active PGM source, tile order, and local media state/position are restored automatically.
+4. Click any **Source Tile** (or its preview thumbnail), or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked, to switch it to **Program (PGM)**. Offline or no-signal sources are protected and cannot be cut to PGM.
 
 ---
 
@@ -24,7 +24,7 @@
 - **Fullscreen Preview**:
   - Click **`⛶ Fullscreen`**, **double-click** the PGM preview box, or press **`F11`** to send a crisp `1920×1080` program feed (including all overlays) to a secondary monitor (or the current display if only one monitor is connected).
   - Press **`ESC`**, **`F11`**, **double-click** the fullscreen window, or click **`✕ Exit Fullscreen`** to exit.
-- **● ON AIR (PGM) Indicator** (below **LOGO OVERLAY**): Shows the currently active Program source name; when a **Multi-Box** scene is on air, it also lists the enabled box sources underneath (`Boxes: ...`).
+- **● ON AIR (PGM) Indicator & Source Numbers** (below **LOGO OVERLAY**): Shows the currently active Program source name alongside a large source number digit on the right (matching the large source number badge `1`, `2`, ... on each tile). When a **Multi-Box** scene is on air, it also lists the enabled box sources underneath (`Boxes: ...`). Below the card, check **`1–0 Number Key Source Shortcuts`** to switch sources `1–10` using keyboard number keys.
 
 ---
 
@@ -34,7 +34,8 @@
 | **DeckLink Inputs** | Auto-detected SDI/HDMI inputs with live preview, L/R audio meters, gain slider, and `AFV / ON / OFF`. |
 | **Screen Capture** | Captures connected monitors at 25 fps. Works both on PGM and inside Multi-Box scenes. |
 | **Webcam** | USB / UVC cameras with live preview and audio routing. |
-| **Local Video (Media)** | `Select File` (video or image), `Cue`, unified `Pause / Resume` toggle, `Stop`, `Loop`, seek slider, L/R meters, gain slider + `%` label, `AFV / ON / OFF`. |
+| **Local Video (Media)** | `Select File`, **`Playlist (N)`** multi-clip queue (`All Files (*.*)`, `▲`/`▼` reorder, `Auto-Advance`), `⏮` / `⏭` clip stepping, clip index badge (`1/N`), live `-mm:ss` remaining countdown (amber `<10s`, red `<5s`), 5-second image playback, `Cue`, unified `Pause / Resume`, `Stop`, `Loop`, seek slider, persistent play state/position, L/R meters, gain slider + `%` label, `AFV / ON / OFF`. |
+| **Microphone** | Dedicated tile next to System Audio with a live-refreshed capture device dropdown (`None` + Windows mics / USB Audio 2.0 interfaces), L/R meters, gain slider, `ON / OFF`. |
 | **YouTube Live / Video** | Paste YouTube URL, click `Connect` / `Stop`, gain slider + `%` label, `AFV / ON / OFF`. Automatic PTS-based A/V lip-sync (`libvlc_clock`), and auto-connects on startup if a URL is saved. |
 | **SRT Input** | Full **SRT Settings** (**Mode** `Caller`/`Listener`, **Port**, **Host / IP**, **Latency (ms)**, **Stream ID**, **Passphrase**, auto-built **SRT URL**), `Connect` / `Stop`, L/R meters, gain slider + `%` label, `AFV / ON / OFF`. |
 | **HTML / Web Source** | Enter URL or local `.html` file (runs at 60 fps by default), `Load` / `Stop`, `AFV / ON / OFF` mute control. |
@@ -50,7 +51,9 @@ Click **`+ Add Source ▾`** at the top-right of the Source Panel to add extra i
 - **`▶ YouTube Live / Video`**: Independent YouTube player with L/R meters, gain slider, `Connect / Stop`, automatic PTS-based A/V sync, `AFV / ON / OFF`, and automatic startup reconnect when a URL is saved.
 - **`📡 NDI Source`**: Independent NDI receiver with `🔍` network scan, `Connect / Stop`, gain slider + `%` label, and `AFV / ON / OFF`.
 - **`📶 SRT Stream`**: Independent SRT receiver with full **SRT Settings** (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase, auto-built URL), `Connect / Stop`, L/R meters, gain slider + `%` label, `AFV / ON / OFF`, and auto-connect on startup.
-- **`🎬 Media / Video File`**: Independent VLC media player with `Select File`, `Cue`, unified `Pause / Resume` toggle, `Stop`, `Loop`, seek slider, L/R meters, gain slider + `%` label, and `AFV / ON / OFF`.
+- **`🎬 Media / Video File`**: Independent VLC media player with `Select File`, **`Playlist (N)`** multi-clip queue (`Auto-Advance`, `⏮`/`⏭`, `1/N` badge, `-mm:ss` countdown, 5s image playback), `Cue`, unified `Pause / Resume` toggle, `Stop`, `Loop`, seek slider, persistent play state/position, L/R meters, gain slider + `%` label, and `AFV / ON / OFF`.
+- **`📞 Remote Call (WebRTC)`**: Ingests a remote guest via VDO.Ninja / WebRTC with an automatic 2-way return feed. Select **Return Video** (`PGM` or any input/source) and **Return Audio** (`Mix-Minus` [default], `PGM`, `Follow Return Video`, `None`, `Microphone`, `System Audio`, or any individual source).
+- **`🟩 Chroma Key (Green Screen)`**: Live green-screen keyer. Click **Edit Key...** to choose Foreground/Background sources on a live preview, pick the key color (or **Pick Color from FG**), tune **Similarity**, **Smoothness**, **Spill**, and **L/R/T/B Crop** sliders, and choose **Audio Follow (AFV)** (`Foreground` [default], `Background`, `Both`, `None`).
 - **`▦ Multi-Box Scene`**: Creates an additional Multi-Box scene tile with its own independent layout and **Edit Layout...** window.
 
 ### Managing Dynamic Tiles
@@ -107,7 +110,16 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 
 ---
 
-## 9. Outputs (Stream, Record, NDI, SRT)
+## 9. Web Remote & Camera Tally
+Located in the **WEB REMOTE & TALLY** panel directly above **OUTPUTS**:
+1. Set the **Port** (default `8088`) and click **START REMOTE**.
+2. Click **Open** (or open the displayed LAN URL on a phone, tablet, or another PC on the same network).
+3. **Switcher Tab**: View the live composited PGM preview (including all overlays), monitor live 48 kHz stereo PGM audio + L/R meters, check stream/record status badges, toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
+4. **Tally Tab**: Displays a full-screen **ON AIR** (red) or **STANDBY** (dark) camera operator tally indicator synced to the live switcher.
+
+---
+
+## 10. Outputs (Stream, Record, NDI, SRT)
 - **Local Recording (`START RECORDING`)**: Records the 1080p composited PGM video + mixed audio to disk (supports MP4, TS, ProRes, XDCAM HD422, and **XDCAM Sony Compatible** `.mxf` with 2 discrete 24-bit 48 kHz mono `pcm_s24le` audio tracks, in Infinite or Interval mode). Uses `Stopwatch`-paced CFR delivery and shows a live status badge (`● OFFLINE` / `● STARTING` / `● REC` / `● ERROR`) and `fps • kbps • speed • file size` readout.
 - **YouTube Streaming 1 & 2 (`START STREAM` / `START STREAM 2`)**: Two independent RTMP stream outputs, each with its own **Server URL** (default `rtmp://a.rtmp.youtube.com/live2/`), **Stream Key**, elapsed timer, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live FFmpeg telemetry (`fps • kbps • speed`). Uses `Stopwatch`-paced CFR delivery (`4500k` / `9000k` VBV) for smooth, buffer-free YouTube ingest.
 - **Facebook Streaming (`START FB STREAM`)**: Dedicated Facebook Live RTMPS output (**Server URL** default `rtmps://live-api-s.facebook.com:443/rtmp/`, **Stream Key**), with the same live status badge, elapsed timer, and FFmpeg `fps • kbps • speed` telemetry.
@@ -116,8 +128,10 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 - **A YouTube / Media / NDI box is black in Multi-Box**: Ensure you clicked **Connect** / **Play** on that source's tile first; Multi-Box renders live frames once the source starts decoding.
+- **Clicking an offline source does not switch PGM**: Offline or no-signal sources are intentionally blocked from taking PGM to prevent freezing the live output.
+- **DeckLink driver mismatch / COM error (`E_NOINTERFACE`)**: The switcher automatically falls back to **Software Mode** so all software sources, streaming, recording, and Web Remote continue working.
 - **Audio keeps playing when off-air**: Check that the source's dropdown is set to **`AFV`** (not `ON`).
 - **Source not updating when renamed**: Use the **`✎`** button on the dynamic tile so Multi-Box references update automatically.
 - **Settings Reset**: Close the app and delete or back up `%AppData%\DecklinkSwitcher\decklink_switcher_settings.json`.
