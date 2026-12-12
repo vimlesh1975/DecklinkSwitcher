@@ -1402,59 +1402,6 @@ namespace DecklinkSwitcher
                 ctrlRow.Children.Add(cmbMute);
                 stack.Children.Add(ctrlRow);
 
-                var retPub = new CallReturnPublisher(cfg.Id);
-                extra.CallReturnPub = retPub;
-                bool returnFeedEnabled = true;
-
-                var btnReturn = new System.Windows.Controls.Button
-                {
-                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
-                    Height = 22,
-                    Margin = new Thickness(0, 0, 0, 4),
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
-                    Foreground = System.Windows.Media.Brushes.White,
-                    BorderThickness = new Thickness(0),
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    Focusable = false
-                };
-                retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
-                {
-                    if (!returnFeedEnabled)
-                        btnReturn.Content = "📡 Return Feed: OFF";
-                    else if (retSt == "RET LIVE")
-                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
-                    else if (retSt == "RET ERR")
-                        btnReturn.Content = "📡 Return: ERROR";
-                    else if (retSt == "RET ON")
-                        btnReturn.Content = "📡 Return: CONNECTING...";
-                    else
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
-                });
-                btnReturn.Click += async (_, __) =>
-                {
-                    returnFeedEnabled = !returnFeedEnabled;
-                    if (returnFeedEnabled)
-                    {
-                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
-                        if (extra.IsRunning)
-                        {
-                            string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
-                            if (!string.IsNullOrWhiteSpace(retUrl))
-                                await retPub.StartAsync(retUrl);
-                        }
-                    }
-                    else
-                    {
-                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 71, 78));
-                        btnReturn.Content = "📡 Return Feed: OFF";
-                        retPub.Stop();
-                    }
-                };
-                stack.Children.Add(btnReturn);
-
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
                     Text = "Idle",
@@ -1820,59 +1767,6 @@ namespace DecklinkSwitcher
                     }
                 };
                 stack.Children.Add(cmbAudio);
-
-                var retPub = new CallReturnPublisher(cfg.Id);
-                extra.CallReturnPub = retPub;
-                bool returnFeedEnabled = true;
-
-                var btnReturn = new System.Windows.Controls.Button
-                {
-                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
-                    Height = 22,
-                    Margin = new Thickness(0, 0, 0, 4),
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
-                    Foreground = System.Windows.Media.Brushes.White,
-                    BorderThickness = new Thickness(0),
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    Focusable = false
-                };
-                retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
-                {
-                    if (!returnFeedEnabled)
-                        btnReturn.Content = "📡 Return Feed: OFF";
-                    else if (retSt == "RET LIVE")
-                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
-                    else if (retSt == "RET ERR")
-                        btnReturn.Content = "📡 Return: ERROR";
-                    else if (retSt == "RET ON")
-                        btnReturn.Content = "📡 Return: CONNECTING...";
-                    else
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
-                });
-                btnReturn.Click += async (_, __) =>
-                {
-                    returnFeedEnabled = !returnFeedEnabled;
-                    if (returnFeedEnabled)
-                    {
-                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
-                        if (extra.IsRunning)
-                        {
-                            string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
-                            if (!string.IsNullOrWhiteSpace(retUrl))
-                                await retPub.StartAsync(retUrl);
-                        }
-                    }
-                    else
-                    {
-                        btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 71, 78));
-                        btnReturn.Content = "📡 Return Feed: OFF";
-                        retPub.Stop();
-                    }
-                };
-                stack.Children.Add(btnReturn);
 
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
