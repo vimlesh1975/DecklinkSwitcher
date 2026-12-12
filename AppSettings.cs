@@ -232,6 +232,7 @@ namespace DecklinkSwitcher
         // Chroma Key settings (when Kind == "ChromaKey")
         public string ChromaFgSource { get; set; } = "";
         public string ChromaBgSource { get; set; } = "Color Bars";
+        public string ChromaAudioFollow { get; set; } = "Foreground"; // "Foreground", "Background", "Both", "None"
         public string ChromaBgHex { get; set; } = "#0000FF";
         public string ChromaKeyHex { get; set; } = "#00B140";
         public double ChromaSimilarity { get; set; } = 0.28;

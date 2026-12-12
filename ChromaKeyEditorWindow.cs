@@ -146,6 +146,21 @@ namespace DecklinkSwitcher
             srcStack.Children.Add(MakeLabel("Background (Studio / Graphic):"));
             srcStack.Children.Add(bgRow);
 
+            var cmbAudioFollow = new ComboBox { Height = 26, FontSize = 11.5, Margin = new Thickness(0, 6, 0, 0) };
+            cmbAudioFollow.Items.Add("Foreground");
+            cmbAudioFollow.Items.Add("Background");
+            cmbAudioFollow.Items.Add("Both");
+            cmbAudioFollow.Items.Add("None");
+            cmbAudioFollow.SelectedItem = string.IsNullOrWhiteSpace(cfg.ChromaAudioFollow) ? "Foreground" : cfg.ChromaAudioFollow;
+            if (cmbAudioFollow.SelectedIndex < 0) cmbAudioFollow.SelectedIndex = 0;
+            cmbAudioFollow.SelectionChanged += (_, __) =>
+            {
+                cfg.ChromaAudioFollow = cmbAudioFollow.SelectedItem?.ToString() ?? "Foreground";
+                _onChanged();
+            };
+            srcStack.Children.Add(MakeLabel("Audio Follow (AFV):"));
+            srcStack.Children.Add(cmbAudioFollow);
+
             srcCard.Child = srcStack;
             leftStack.Children.Add(srcCard);
 

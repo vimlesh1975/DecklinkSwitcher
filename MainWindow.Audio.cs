@@ -445,22 +445,57 @@ namespace DecklinkSwitcher
                 }
             };
 
+            var extraSnapshot = GetExtraSourcesSnapshot();
+            ExtraSourceConfig? activeChromaCfg = (activeSourceType == 10)
+                ? extraSnapshot.FirstOrDefault(x => x.Config.Id == activeInputName && x.Config.Kind == "ChromaKey")?.Config
+                : null;
+            ExtraSourceConfig? prevChromaCfg = (audioMixRunning && prevType == 10)
+                ? extraSnapshot.FirstOrDefault(x => x.Config.Id == prevName && x.Config.Kind == "ChromaKey")?.Config
+                : null;
+
+            static bool MatchesChromaAudio(ExtraSourceConfig? cCfg, string key1, string? key2 = null)
+            {
+                if (cCfg == null) return false;
+                string follow = string.IsNullOrWhiteSpace(cCfg.ChromaAudioFollow) ? "Foreground" : cCfg.ChromaAudioFollow;
+                if (string.Equals(follow, "None", StringComparison.OrdinalIgnoreCase)) return false;
+
+                bool checkFg = string.Equals(follow, "Foreground", StringComparison.OrdinalIgnoreCase) || string.Equals(follow, "Both", StringComparison.OrdinalIgnoreCase);
+                bool checkBg = string.Equals(follow, "Background", StringComparison.OrdinalIgnoreCase) || string.Equals(follow, "Both", StringComparison.OrdinalIgnoreCase);
+
+                bool match(string target) =>
+                    !string.IsNullOrWhiteSpace(target) &&
+                    (string.Equals(target, key1, StringComparison.OrdinalIgnoreCase) ||
+                     (!string.IsNullOrWhiteSpace(key2) && string.Equals(target, key2, StringComparison.OrdinalIgnoreCase)));
+
+                return (checkFg && match(cCfg.ChromaFgSource)) || (checkBg && match(cCfg.ChromaBgSource));
+            }
+
             foreach (var input in DynamicInputs)
             {
                 mixSource(input.DisplayName, (float)input.AudioLevel, input.State,
-                    activeSourceType == 0 && activeInputName == input.DisplayName,
-                    audioMixRunning && prevType == 0 && prevName == input.DisplayName);
+                    (activeSourceType == 0 && activeInputName == input.DisplayName) || MatchesChromaAudio(activeChromaCfg, input.DisplayName),
+                    (audioMixRunning && prevType == 0 && prevName == input.DisplayName) || MatchesChromaAudio(prevChromaCfg, input.DisplayName));
             }
-            mixSource("Media", MediaAudioLevel, StateMedia, activeSourceType == 3, audioMixRunning && prevType == 3);
-            mixSource("YouTube", YouTubeAudioLevel, StateYouTube, activeSourceType == 6, audioMixRunning && prevType == 6);
-            mixSource("SRT", SrtAudioLevel, StateSrt, activeSourceType == 11, audioMixRunning && prevType == 11);
-            mixSource("NDI", NdiAudioLevel, StateNdi, activeSourceType == 8, audioMixRunning && prevType == 8);
-            mixSource("Color Bars", ColorBarsAudioLevel, StateColorBars, activeSourceType == 1, audioMixRunning && prevType == 1);
+            mixSource("Media", MediaAudioLevel, StateMedia,
+                activeSourceType == 3 || MatchesChromaAudio(activeChromaCfg, "Media", "Local Video"),
+                (audioMixRunning && prevType == 3) || MatchesChromaAudio(prevChromaCfg, "Media", "Local Video"));
+            mixSource("YouTube", YouTubeAudioLevel, StateYouTube,
+                activeSourceType == 6 || MatchesChromaAudio(activeChromaCfg, "YouTube", "YouTube Live"),
+                (audioMixRunning && prevType == 6) || MatchesChromaAudio(prevChromaCfg, "YouTube", "YouTube Live"));
+            mixSource("SRT", SrtAudioLevel, StateSrt,
+                activeSourceType == 11 || MatchesChromaAudio(activeChromaCfg, "SRT", "SRT Input"),
+                (audioMixRunning && prevType == 11) || MatchesChromaAudio(prevChromaCfg, "SRT", "SRT Input"));
+            mixSource("NDI", NdiAudioLevel, StateNdi,
+                activeSourceType == 8 || MatchesChromaAudio(activeChromaCfg, "NDI", "NDI Source"),
+                (audioMixRunning && prevType == 8) || MatchesChromaAudio(prevChromaCfg, "NDI", "NDI Source"));
+            mixSource("Color Bars", ColorBarsAudioLevel, StateColorBars,
+                activeSourceType == 1 || MatchesChromaAudio(activeChromaCfg, "Color Bars"),
+                (audioMixRunning && prevType == 1) || MatchesChromaAudio(prevChromaCfg, "Color Bars"));
             foreach (var cam in DynamicWebcams)
             {
                 mixSource(cam.DisplayName, (float)cam.AudioLevel, cam.State,
-                    activeSourceType == 5 && activeInputName == cam.DisplayName,
-                    audioMixRunning && prevType == 5 && prevName == cam.DisplayName);
+                    (activeSourceType == 5 && activeInputName == cam.DisplayName) || MatchesChromaAudio(activeChromaCfg, cam.DisplayName),
+                    (audioMixRunning && prevType == 5 && prevName == cam.DisplayName) || MatchesChromaAudio(prevChromaCfg, cam.DisplayName));
             }
             mixSource("System Audio", SystemAudioLevel, StateSystemAudio, activeSourceType == 4, audioMixRunning && prevType == 4);
             foreach (var kvp in DynamicMicLevels)
@@ -472,21 +507,23 @@ namespace DecklinkSwitcher
                 mixSource(key, level, st, false, false);
             }
             System.Collections.Generic.List<(string CallId, int[]? Contrib)>? activeCallReturns = null;
-            foreach (var extra in GetExtraSourcesSnapshot())
+            foreach (var extra in extraSnapshot)
             {
                 if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
                 {
+                    bool extraActive = (activeSourceType == 10 && activeInputName == extra.Config.Id) || MatchesChromaAudio(activeChromaCfg, extra.Config.Id, extra.Config.Name);
+                    bool extraPrev = (audioMixRunning && prevType == 10 && prevName == extra.Config.Id) || MatchesChromaAudio(prevChromaCfg, extra.Config.Id, extra.Config.Name);
                     if (extra.Config.Kind == "Call" && CallReturnBridge.HasActiveReturnClient(extra.Config.Id))
                     {
                         activeCallReturns ??= new System.Collections.Generic.List<(string, int[]?)>();
                         int[]? contrib = null;
                         bool shouldMixCall = extra.AudioState == AudioState.ON ||
-                            (extra.AudioState == AudioState.AFV && ((activeSourceType == 10 && activeInputName == extra.Config.Id) || (audioMixRunning && prevType == 10 && prevName == extra.Config.Id)));
+                            (extra.AudioState == AudioState.AFV && (extraActive || extraPrev));
                         if (shouldMixCall && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
                         {
                             float afvGain = extra.AudioState == AudioState.ON
                                 ? 1.0f
-                                : Math.Min(1.0f, (activeSourceType == 10 && activeInputName == extra.Config.Id ? audioMixAlpha : 0.0f) + (audioMixRunning && prevType == 10 && prevName == extra.Config.Id ? (1.0f - audioMixAlpha) : 0.0f));
+                                : Math.Min(1.0f, (extraActive ? audioMixAlpha : 0.0f) + (extraPrev ? (1.0f - audioMixAlpha) : 0.0f));
                             contrib = new int[totalSamples];
                             callFifo.MixInto(contrib, totalSamples, (float)extra.AudioLevel * afvGain);
                             for (int i = 0; i < totalSamples; i++)
@@ -501,8 +538,8 @@ namespace DecklinkSwitcher
                     else
                     {
                         mixSource(extra.Config.Id, (float)extra.AudioLevel, extra.AudioState,
-                            activeSourceType == 10 && activeInputName == extra.Config.Id,
-                            audioMixRunning && prevType == 10 && prevName == extra.Config.Id);
+                            extraActive,
+                            extraPrev);
                     }
                 }
             }
