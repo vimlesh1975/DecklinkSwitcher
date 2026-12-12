@@ -4077,7 +4077,10 @@ namespace DecklinkSwitcher
                 {
                     html = IsHtmlOverlayEnabled,
                     ndi = IsNdiOverlayEnabled,
-                    logo = IsLogoOverlayEnabled
+                    logo = IsLogoOverlayEnabled,
+                    ticker = IsTickerOverlayEnabled,
+                    breaking = IsBreakingNewsEnabled,
+                    clock = IsClockOverlayEnabled
                 },
                 outputs = new
                 {
@@ -4122,6 +4125,7 @@ namespace DecklinkSwitcher
                     OnLog = Log,
                     GetStateJson = () => Dispatcher.Invoke(BuildWebRemoteStateJson),
                     SwitchSourceByNumber = num => Dispatcher.Invoke(() => SwitchToSourceByNumber(num)),
+                    CaptureCompositePgm480 = () => Dispatcher.Invoke(CaptureCompositePgmPreviewBgra480),
                     ToggleOverlay = target => Dispatcher.BeginInvoke(() =>
                     {
                         switch (target.ToLowerInvariant())
@@ -4134,6 +4138,15 @@ namespace DecklinkSwitcher
                                 break;
                             case "logo":
                                 BtnToggleLogo?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "ticker":
+                                BtnToggleTicker?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "breaking":
+                                BtnToggleBreaking?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "clock":
+                                BtnToggleClock?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
                     })

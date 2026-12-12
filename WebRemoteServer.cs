@@ -32,7 +32,9 @@ namespace DecklinkSwitcher
         public Func<string>? GetStateJson { get; set; }
         public Func<int, bool>? SwitchSourceByNumber { get; set; }
         public Action<string>? ToggleOverlay { get; set; }
+        public Func<byte[]?>? CaptureCompositePgm480 { get; set; }
         public Action<string>? OnLog { get; set; }
+        private long _lastCompositeCaptureTick = 0;
 
         public bool IsRunning => _listener != null && _cts != null && !_cts.IsCancellationRequested;
         public int Port { get; private set; } = 25000;
@@ -228,6 +230,25 @@ namespace DecklinkSwitcher
 
         private byte[] EncodePgmJpeg()
         {
+            long now = Environment.TickCount64;
+            if (CaptureCompositePgm480 != null && now - Interlocked.Read(ref _lastCompositeCaptureTick) >= 120)
+            {
+                Interlocked.Exchange(ref _lastCompositeCaptureTick, now);
+                try
+                {
+                    var captured = CaptureCompositePgm480();
+                    if (captured != null && captured.Length >= _pgmBgra480.Length)
+                    {
+                        lock (_frameLock)
+                        {
+                            Buffer.BlockCopy(captured, 0, _pgmBgra480, 0, _pgmBgra480.Length);
+                            _hasFrame = true;
+                        }
+                    }
+                }
+                catch { }
+            }
+
             byte[] local = new byte[480 * 270 * 4];
             lock (_frameLock)
             {
@@ -435,7 +456,10 @@ function render() {
   document.getElementById('overlayBar').innerHTML =
     `<button class=""ov-btn ${ov.html ? 'on' : ''}"" onclick=""toggleOverlay('html')"">HTML CG: ${ov.html ? 'ON' : 'OFF'}</button>` +
     `<button class=""ov-btn ${ov.ndi ? 'on' : ''}"" onclick=""toggleOverlay('ndi')"">NDI CG: ${ov.ndi ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.logo ? 'on' : ''}"" onclick=""toggleOverlay('logo')"">LOGO: ${ov.logo ? 'ON' : 'OFF'}</button>`;
+    `<button class=""ov-btn ${ov.logo ? 'on' : ''}"" onclick=""toggleOverlay('logo')"">LOGO: ${ov.logo ? 'ON' : 'OFF'}</button>` +
+    `<button class=""ov-btn ${ov.ticker ? 'on' : ''}"" onclick=""toggleOverlay('ticker')"">TICKER: ${ov.ticker ? 'ON' : 'OFF'}</button>` +
+    `<button class=""ov-btn ${ov.breaking ? 'on' : ''}"" onclick=""toggleOverlay('breaking')"">BREAKING: ${ov.breaking ? 'ON' : 'OFF'}</button>` +
+    `<button class=""ov-btn ${ov.clock ? 'on' : ''}"" onclick=""toggleOverlay('clock')"">CLOCK: ${ov.clock ? 'ON' : 'OFF'}</button>`;
 
   const sources = lastState.sources || [];
   document.getElementById('sourceGrid').innerHTML = sources.map(s =>

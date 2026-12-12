@@ -1148,6 +1148,20 @@ namespace DecklinkSwitcher
             }
         }
 
+        private System.Windows.Media.Imaging.RenderTargetBitmap? _webRemoteRenderBmp;
+        private byte[]? _webRemoteCompositeBuffer;
+
+        internal byte[]? CaptureCompositePgmPreviewBgra480()
+        {
+            if (PgmPreviewGrid == null) return null;
+            _webRemoteRenderBmp ??= new System.Windows.Media.Imaging.RenderTargetBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            _webRemoteCompositeBuffer ??= new byte[480 * 270 * 4];
+            _webRemoteRenderBmp.Clear();
+            _webRemoteRenderBmp.Render(PgmPreviewGrid);
+            _webRemoteRenderBmp.CopyPixels(_webRemoteCompositeBuffer, 480 * 4, 0);
+            return _webRemoteCompositeBuffer;
+        }
+
         private static unsafe void FillUyvySpan(byte* dst, int evenPixelCount, uint uyvyPattern)
         {
             uint* p32 = (uint*)dst;
