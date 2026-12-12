@@ -376,7 +376,7 @@ namespace DecklinkSwitcher
   .src-btn.dragging { opacity:0.55; transform:scale(0.96); border-color:#60a5fa; }
   .src-btn.drop-target { border-color:#38bdf8; box-shadow:0 0 0 2px #38bdf8 inset; }
   .mv-btn { background:#1e293b; color:#e2e8f0; border:1px solid #475569; border-radius:6px; padding:4px 10px; font-weight:800; cursor:pointer; font-size:12px; }
-  .tally-view { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; border-radius:14px; padding:24px; text-align:center; border:3px solid var(--border); background:#111622; min-height:70vh; }
+  .tally-view { display:flex; flex:1; flex-direction:column; align-items:center; justify-content:center; border-radius:14px; padding:24px; text-align:center; border:3px solid var(--border); background:#111622; min-height:70vh; }
   .tally-view.onair-tally { background:#b91c1c; border-color:#fca5a5; color:#fff; }
   .tally-state { font-size:48px; font-weight:900; letter-spacing:2px; margin:12px 0; }
   .tally-src { font-size:26px; font-weight:700; opacity:0.95; }
