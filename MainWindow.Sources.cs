@@ -4126,7 +4126,7 @@ namespace DecklinkSwitcher
                     GetStateJson = () => Dispatcher.Invoke(BuildWebRemoteStateJson),
                     SwitchSourceByNumber = num => Dispatcher.Invoke(() => SwitchToSourceByNumber(num)),
                     CaptureCompositePgm480 = () => Dispatcher.Invoke(CaptureCompositePgmPreviewBgra480),
-                    ToggleOverlay = target => Dispatcher.BeginInvoke(() =>
+                    ToggleOverlay = target => Dispatcher.Invoke(() =>
                     {
                         switch (target.ToLowerInvariant())
                         {

@@ -394,7 +394,14 @@ namespace DecklinkSwitcher
       <img id=""pgmImg"" alt=""PGM Preview"">
     </div>
 
-    <div class=""overlays"" id=""overlayBar""></div>
+    <div class=""overlays"" id=""overlayBar"">
+      <button class=""ov-btn"" id=""ov_html"" onclick=""toggleOverlay('html')"">HTML CG: OFF</button>
+      <button class=""ov-btn"" id=""ov_ndi"" onclick=""toggleOverlay('ndi')"">NDI CG: OFF</button>
+      <button class=""ov-btn"" id=""ov_logo"" onclick=""toggleOverlay('logo')"">LOGO: OFF</button>
+      <button class=""ov-btn"" id=""ov_ticker"" onclick=""toggleOverlay('ticker')"">TICKER: OFF</button>
+      <button class=""ov-btn"" id=""ov_breaking"" onclick=""toggleOverlay('breaking')"">BREAKING: OFF</button>
+      <button class=""ov-btn"" id=""ov_clock"" onclick=""toggleOverlay('clock')"">CLOCK: OFF</button>
+    </div>
     <div class=""grid"" id=""sourceGrid""></div>
   </div>
 
@@ -453,22 +460,46 @@ function render() {
   document.getElementById('outBadges').innerHTML = badges;
 
   const ov = lastState.overlays || {};
-  document.getElementById('overlayBar').innerHTML =
-    `<button class=""ov-btn ${ov.html ? 'on' : ''}"" onclick=""toggleOverlay('html')"">HTML CG: ${ov.html ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.ndi ? 'on' : ''}"" onclick=""toggleOverlay('ndi')"">NDI CG: ${ov.ndi ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.logo ? 'on' : ''}"" onclick=""toggleOverlay('logo')"">LOGO: ${ov.logo ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.ticker ? 'on' : ''}"" onclick=""toggleOverlay('ticker')"">TICKER: ${ov.ticker ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.breaking ? 'on' : ''}"" onclick=""toggleOverlay('breaking')"">BREAKING: ${ov.breaking ? 'ON' : 'OFF'}</button>` +
-    `<button class=""ov-btn ${ov.clock ? 'on' : ''}"" onclick=""toggleOverlay('clock')"">CLOCK: ${ov.clock ? 'ON' : 'OFF'}</button>`;
+  const ovDefs = [
+    ['ov_html', 'HTML CG', ov.html],
+    ['ov_ndi', 'NDI CG', ov.ndi],
+    ['ov_logo', 'LOGO', ov.logo],
+    ['ov_ticker', 'TICKER', ov.ticker],
+    ['ov_breaking', 'BREAKING', ov.breaking],
+    ['ov_clock', 'CLOCK', ov.clock]
+  ];
+  for (const [id, label, on] of ovDefs) {
+    const b = document.getElementById(id);
+    if (b) {
+      b.classList.toggle('on', !!on);
+      b.textContent = `${label}: ${on ? 'ON' : 'OFF'}`;
+    }
+  }
 
   const sources = lastState.sources || [];
-  document.getElementById('sourceGrid').innerHTML = sources.map(s =>
-    `<button class=""src-btn ${s.isActive ? 'active' : ''} ${!s.isAvailable ? 'offline' : ''}"" onclick=""switchSource(${s.number})"">` +
-      `<span class=""src-num"">${s.number}</span>` +
-      `<span class=""src-name"">${escapeHtml(s.name)}</span>` +
-      `<span class=""src-status"">${s.isActive ? 'ON AIR' : (s.isAvailable ? 'READY' : 'OFFLINE')}</span>` +
-    `</button>`
-  ).join('');
+  const grid = document.getElementById('sourceGrid');
+  const sig = sources.map(s => `${s.number}:${s.name}`).join('|');
+  if (grid.dataset.sig !== sig) {
+    grid.dataset.sig = sig;
+    grid.innerHTML = sources.map(s =>
+      `<button class=""src-btn"" id=""src_${s.number}"" onclick=""switchSource(${s.number})"">` +
+        `<span class=""src-num"">${s.number}</span>` +
+        `<span class=""src-name"">${escapeHtml(s.name)}</span>` +
+        `<span class=""src-status"" id=""src_st_${s.number}"">READY</span>` +
+      `</button>`
+    ).join('');
+  }
+  for (const s of sources) {
+    const btn = document.getElementById('src_' + s.number);
+    const st = document.getElementById('src_st_' + s.number);
+    if (btn) {
+      btn.classList.toggle('active', !!s.isActive);
+      btn.classList.toggle('offline', !s.isAvailable);
+    }
+    if (st) {
+      st.textContent = s.isActive ? 'ON AIR' : (s.isAvailable ? 'READY' : 'OFFLINE');
+    }
+  }
 
   const sel = document.getElementById('tallySelect');
   const savedNum = parseInt(localStorage.getItem('tallyNum') || '1', 10);
