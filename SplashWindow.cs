@@ -12,7 +12,7 @@ namespace DecklinkSwitcher
     {
         private readonly TextBlock _statusText;
 
-        public SplashWindow()
+        public SplashWindow(string badgeLabel = "● LIVE PRODUCTION", string subtitleLabel = "Initializing broadcast engine...", string initialStatus = "Starting up...")
         {
             Width = 440;
             Height = 220;
@@ -55,7 +55,7 @@ namespace DecklinkSwitcher
                 Margin = new Thickness(0, 0, 0, 10),
                 Child = new TextBlock
                 {
-                    Text = "● LIVE PRODUCTION",
+                    Text = badgeLabel,
                     FontSize = 10,
                     FontWeight = FontWeights.Bold,
                     Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253))
@@ -72,7 +72,7 @@ namespace DecklinkSwitcher
 
             var subtitle = new TextBlock
             {
-                Text = "Initializing broadcast engine...",
+                Text = subtitleLabel,
                 FontSize = 12,
                 Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
                 Margin = new Thickness(0, 4, 0, 18)
@@ -90,7 +90,7 @@ namespace DecklinkSwitcher
 
             _statusText = new TextBlock
             {
-                Text = "Starting up...",
+                Text = initialStatus,
                 FontSize = 11.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)),
                 TextTrimming = TextTrimming.CharacterEllipsis

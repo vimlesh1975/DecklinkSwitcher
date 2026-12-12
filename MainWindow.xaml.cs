@@ -718,8 +718,17 @@ namespace DecklinkSwitcher
             catch { }
         }
 
+        private bool _isClosingStarted = false;
+
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            if (_isClosingStarted)
+            {
+                e.Cancel = true;
+                return;
+            }
+            _isClosingStarted = true;
+
             Log("Application closing. Releasing DeckLink resources...");
             
             CloseFullscreenPreview();
@@ -730,9 +739,15 @@ namespace DecklinkSwitcher
             _seekTimer?.Stop();
             _logoPreviewTimer?.Stop();
 
-            // Hide the window immediately so it doesn't freeze on screen
+            // Hide the window immediately so it doesn't freeze on screen, and show closing splash
             this.Hide();
             e.Cancel = true;
+
+            var closingSplash = new SplashWindow(
+                "● SHUTTING DOWN",
+                "Closing DeckLink Switcher...",
+                "Stopping active streams & recordings...");
+            closingSplash.Show();
 
             // Run the cleanup in the background, then fully exit
             Task.Run(() =>
@@ -743,6 +758,8 @@ namespace DecklinkSwitcher
                 try { if (LclRecorder.IsRecording) LclRecorder.Stop(); } catch { }
                 try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
                 try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
+
+                closingSplash.SetStatus("Releasing DeckLink, webcam & screen capture...");
                 _syntheticCts?.Cancel();
                 foreach (var input in DynamicInputs)
                 {
@@ -757,6 +774,8 @@ namespace DecklinkSwitcher
                     scr.Context?.Dispose();
                 }
                 if (_activeOutput != null) _activeOutput.StopPlayback();
+
+                closingSplash.SetStatus("Shutting down media, browser & audio engines...");
                 if (_mediaSource != null) _mediaSource.Dispose();
                 if (_youtubeSource != null) _youtubeSource.Dispose();
                 if (_srtSource != null) _srtSource.Dispose();
@@ -772,6 +791,7 @@ namespace DecklinkSwitcher
                 SystemAudioPlayer.Shutdown();
                 try { timeEndPeriod(1); } catch { }
                 Log("Resources released.");
+                try { Dispatcher.Invoke(() => closingSplash.Close()); } catch { }
                 Environment.Exit(0);
             });
         }
