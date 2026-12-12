@@ -1071,6 +1071,31 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- WEB REMOTE & TALLY -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="WEB REMOTE &amp; TALLY" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Bold"/>
+                                <TextBlock Name="TxtWebRemoteStatus" Text=" • STOPPED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                            </StackPanel>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="70"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Port:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox Name="TxtWebRemotePort" Grid.Column="1" Text="8088" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2"/>
+                                <Button Name="BtnWebRemote" Grid.Column="3" Content="START REMOTE" Height="28" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnWebRemote_Click" FontWeight="Bold" FontSize="11" Cursor="Hand"/>
+                                <Button Name="BtnOpenWebRemote" Grid.Column="5" Content="Open" Height="28" Padding="8,0" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenWebRemote_Click" FontSize="11" Cursor="Hand" IsEnabled="False"/>
+                            </Grid>
+                            <TextBox Name="TxtWebRemoteUrl" Text="Start remote to view LAN URL" IsReadOnly="True" FontSize="10.5" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextDim}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,3"/>
+                        </StackPanel>
+                    </Border>
+
                     <!-- OUTPUT SECTION -->
                     <Border Background="{DynamicResource OutputSectionBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,6">
                         <StackPanel>
@@ -1277,31 +1302,6 @@
 
                             <Button Name="BtnSrt" Content="START SRT" Height="36" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnSrt_Click" FontWeight="Black" Cursor="Hand"/>
                             <TextBlock Name="TxtSrtOutTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- WEB REMOTE & TALLY -->
-                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource OutputCardNdiBorder}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,10,0,0">
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <TextBlock Text="WEB REMOTE &amp; TALLY" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Bold"/>
-                                <TextBlock Name="TxtWebRemoteStatus" Text=" • STOPPED" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                            </StackPanel>
-                            <Grid Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="70"/>
-                                    <ColumnDefinition Width="6"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="6"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Port:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBox Name="TxtWebRemotePort" Grid.Column="1" Text="8088" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2"/>
-                                <Button Name="BtnWebRemote" Grid.Column="3" Content="START REMOTE" Height="28" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnWebRemote_Click" FontWeight="Bold" FontSize="11" Cursor="Hand"/>
-                                <Button Name="BtnOpenWebRemote" Grid.Column="5" Content="Open" Height="28" Padding="8,0" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenWebRemote_Click" FontSize="11" Cursor="Hand" IsEnabled="False"/>
-                            </Grid>
-                            <TextBox Name="TxtWebRemoteUrl" Text="Start remote to view LAN URL" IsReadOnly="True" FontSize="10.5" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextDim}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,3"/>
                         </StackPanel>
                     </Border>
                         </StackPanel>
