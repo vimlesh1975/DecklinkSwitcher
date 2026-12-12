@@ -372,6 +372,9 @@ namespace DecklinkSwitcher
   .reorg-btn.on { background:#1e3a8a; border-color:#3b82f6; color:#dbeafe; }
   .move-bar { display:none; gap:6px; margin-top:8px; }
   .rearranging .move-bar { display:flex; }
+  .rearranging .src-btn { touch-action:none; cursor:grab; }
+  .src-btn.dragging { opacity:0.55; transform:scale(0.96); border-color:#60a5fa; }
+  .src-btn.drop-target { border-color:#38bdf8; box-shadow:0 0 0 2px #38bdf8 inset; }
   .mv-btn { background:#1e293b; color:#e2e8f0; border:1px solid #475569; border-radius:6px; padding:4px 10px; font-weight:800; cursor:pointer; font-size:12px; }
   .tally-view { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; border-radius:14px; padding:24px; text-align:center; border:3px solid var(--border); background:#111622; min-height:70vh; }
   .tally-view.onair-tally { background:#b91c1c; border-color:#fca5a5; color:#fff; }
@@ -450,6 +453,10 @@ function setMode(m) {
 
 let rearrangeMode = false;
 let dragSourceNum = null;
+let dragStartX = 0;
+let dragStartY = 0;
+let dragMoved = false;
+let dropTargetNum = null;
 
 function toggleRearrange() {
   rearrangeMode = !rearrangeMode;
@@ -458,6 +465,65 @@ function toggleRearrange() {
   document.getElementById('sourceGrid').dataset.sig = '';
   render();
 }
+
+function clearDragVisuals() {
+  document.querySelectorAll('.src-btn.dragging, .src-btn.drop-target').forEach(el => {
+    el.classList.remove('dragging', 'drop-target');
+  });
+}
+
+function onTilePointerDown(num, ev) {
+  if (!rearrangeMode) return;
+  if (ev.target && ev.target.closest && ev.target.closest('.mv-btn')) return;
+  dragSourceNum = num;
+  dropTargetNum = null;
+  dragStartX = ev.clientX;
+  dragStartY = ev.clientY;
+  dragMoved = false;
+  const el = document.getElementById('src_' + num);
+  if (el) el.classList.add('dragging');
+}
+
+window.addEventListener('pointermove', ev => {
+  if (!rearrangeMode || !dragSourceNum) return;
+  if (!dragMoved && Math.hypot(ev.clientX - dragStartX, ev.clientY - dragStartY) > 6) {
+    dragMoved = true;
+  }
+  if (!dragMoved) return;
+  const hit = document.elementFromPoint(ev.clientX, ev.clientY);
+  const card = hit && hit.closest ? hit.closest('.src-btn') : null;
+  document.querySelectorAll('.src-btn.drop-target').forEach(el => el.classList.remove('drop-target'));
+  if (card && card.id && card.id.startsWith('src_')) {
+    const targetNum = parseInt(card.id.substring(4), 10);
+    if (targetNum && targetNum !== dragSourceNum) {
+      dropTargetNum = targetNum;
+      card.classList.add('drop-target');
+      return;
+    }
+  }
+  dropTargetNum = null;
+});
+
+window.addEventListener('pointerup', () => {
+  if (!dragSourceNum) return;
+  const fromNum = dragSourceNum;
+  const toNum = dropTargetNum;
+  const moved = dragMoved;
+  dragSourceNum = null;
+  dropTargetNum = null;
+  dragMoved = false;
+  clearDragVisuals();
+  if (moved && fromNum && toNum && fromNum !== toNum) {
+    moveSource(fromNum, toNum);
+  }
+});
+
+window.addEventListener('pointercancel', () => {
+  dragSourceNum = null;
+  dropTargetNum = null;
+  dragMoved = false;
+  clearDragVisuals();
+});
 
 async function moveSource(fromNum, toNum, ev) {
   if (ev) ev.stopPropagation();
@@ -523,7 +589,7 @@ function render() {
       const prevNum = idx > 0 ? sources[idx - 1].number : 0;
       const nextNum = idx < sources.length - 1 ? sources[idx + 1].number : 0;
       const dragAttrs = rearrangeMode
-        ? `draggable=""true"" ondragstart=""dragSourceNum=${s.number}"" ondragover=""event.preventDefault()"" ondrop=""event.preventDefault(); moveSource(dragSourceNum, ${s.number})""`
+        ? `onpointerdown=""onTilePointerDown(${s.number}, event)""`
         : '';
       return `<div class=""src-btn"" id=""src_${s.number}"" ${dragAttrs} onclick=""switchSource(${s.number})"">` +
         `<span class=""src-num"">${s.number}</span>` +

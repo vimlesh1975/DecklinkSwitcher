@@ -561,7 +561,22 @@ namespace DecklinkSwitcher
                         settings.ExtraCompositeScenes.Add(sc.Config);
                     settings.ExtraSources = new System.Collections.Generic.List<ExtraSourceConfig>();
                     foreach (var extra in GetExtraSourcesSnapshot())
+                    {
+                        if (extra.Config.Kind == "Media" && extra.MediaSrc != null)
+                        {
+                            if (!extra.MediaSrc.HasActiveMedia)
+                            {
+                                extra.Config.MediaPlayState = "Stopped";
+                                extra.Config.MediaTimeMs = 0;
+                            }
+                            else
+                            {
+                                extra.Config.MediaPlayState = extra.MediaSrc.IsPaused ? "Paused" : "Playing";
+                                extra.Config.MediaTimeMs = Math.Max(0, extra.MediaSrc.Time);
+                            }
+                        }
                         settings.ExtraSources.Add(extra.Config);
+                    }
                     if (TxtYouTubeUrl != null) settings.YouTubeSourceUrl = TxtYouTubeUrl.Text.Trim();
                     if (TxtSrtSourceUrl != null) settings.SrtSourceUrl = TxtSrtSourceUrl.Text.Trim();
                     if (CmbSrtSourceMode?.SelectedItem is System.Windows.Controls.ComboBoxItem srtSrcModeItem)

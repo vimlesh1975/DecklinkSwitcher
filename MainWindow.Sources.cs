@@ -2545,6 +2545,60 @@ namespace DecklinkSwitcher
                 previewBorder.Height = 86;
                 previewBorder.Width = 152;
                 previewBorder.Margin = new Thickness(0);
+
+                var previewGrid = new System.Windows.Controls.Grid { Width = 150, Height = 84 };
+                var oldPreviewChild = previewBorder.Child;
+                previewBorder.Child = null;
+                if (oldPreviewChild is FrameworkElement feChild)
+                {
+                    feChild.Width = 150;
+                    feChild.Height = 84;
+                    previewGrid.Children.Add(feChild);
+                }
+
+                var txtClipBadge = new System.Windows.Controls.TextBlock
+                {
+                    Text = "1/1",
+                    FontSize = 9,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253))
+                };
+                var bdrClipBadge = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(180, 15, 23, 42)),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(3),
+                    Visibility = Visibility.Collapsed,
+                    IsHitTestVisible = false,
+                    Child = txtClipBadge
+                };
+                var txtRemBadge = new System.Windows.Controls.TextBlock
+                {
+                    Text = "-00:00",
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold,
+                    FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240))
+                };
+                var bdrRemBadge = new System.Windows.Controls.Border
+                {
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(195, 15, 23, 42)),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(3),
+                    Visibility = Visibility.Collapsed,
+                    IsHitTestVisible = false,
+                    Child = txtRemBadge
+                };
+                previewGrid.Children.Add(bdrClipBadge);
+                previewGrid.Children.Add(bdrRemBadge);
+                previewBorder.Child = previewGrid;
+
                 var meterRow = new System.Windows.Controls.StackPanel
                 {
                     Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -2614,12 +2668,14 @@ namespace DecklinkSwitcher
                 var chkLoop = new System.Windows.Controls.CheckBox
                 {
                     Content = "Loop",
-                    IsChecked = true,
+                    IsChecked = cfg.MediaLoop,
                     Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(200, 210, 230)),
                     FontSize = 10,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 6, 0)
                 };
+                chkLoop.Checked += (_, __) => { cfg.MediaLoop = true; SaveCurrentSettings(); };
+                chkLoop.Unchecked += (_, __) => { cfg.MediaLoop = false; SaveCurrentSettings(); };
 
                 // Row 1: Select File + Stop
                 var row1 = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
@@ -2703,6 +2759,62 @@ namespace DecklinkSwitcher
                 row2.Children.Add(btnPauseResume);
                 stack.Children.Add(row2);
 
+                // Row 2b: Prev + Playlist (N) + Next
+                var rowPlaylist = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                rowPlaylist.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(28) });
+                rowPlaylist.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                rowPlaylist.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowPlaylist.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                rowPlaylist.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(28) });
+
+                var btnPrevClip = new System.Windows.Controls.Button
+                {
+                    Content = "⏮",
+                    Height = 22,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 10.5,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = "Previous clip in playlist"
+                };
+                var btnPlaylist = new System.Windows.Controls.Button
+                {
+                    Content = "Playlist (0)",
+                    Height = 22,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = "Manage Playlist"
+                };
+                var btnNextClip = new System.Windows.Controls.Button
+                {
+                    Content = "⏭",
+                    Height = 22,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 10.5,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = "Next clip in playlist"
+                };
+                System.Windows.Controls.Grid.SetColumn(btnPrevClip, 0);
+                System.Windows.Controls.Grid.SetColumn(btnPlaylist, 2);
+                System.Windows.Controls.Grid.SetColumn(btnNextClip, 4);
+                rowPlaylist.Children.Add(btnPrevClip);
+                rowPlaylist.Children.Add(btnPlaylist);
+                rowPlaylist.Children.Add(btnNextClip);
+                stack.Children.Add(rowPlaylist);
+
                 // Row 3: Loop + Seek Slider
                 bool isDraggingSeek = false;
                 bool isUpdatingSeek = false;
@@ -2746,6 +2858,23 @@ namespace DecklinkSwitcher
                         sldSeek.Value = Math.Clamp(mediaSrc.Position, 0f, 1f);
                         isUpdatingSeek = false;
                     }
+                    if (mediaSrc.HasActiveMedia && mediaSrc.Length > 0)
+                    {
+                        long remMs = Math.Max(0, mediaSrc.Length - Math.Max(0, mediaSrc.Time));
+                        var ts = TimeSpan.FromMilliseconds(remMs);
+                        txtRemBadge.Text = ts.TotalHours >= 1
+                            ? $"-{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+                            : $"-{ts.Minutes:D2}:{ts.Seconds:D2}";
+                        txtRemBadge.Foreground = new System.Windows.Media.SolidColorBrush(
+                            remMs <= 5000 ? System.Windows.Media.Color.FromRgb(0xef, 0x44, 0x44)
+                            : remMs <= 10000 ? System.Windows.Media.Color.FromRgb(0xfa, 0xcc, 0x15)
+                            : System.Windows.Media.Color.FromRgb(0xe2, 0xe8, 0xf0));
+                        bdrRemBadge.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        bdrRemBadge.Visibility = Visibility.Collapsed;
+                    }
                 };
                 extra.MediaSeekTimer = seekTimer;
                 seekTimer.Start();
@@ -2773,21 +2902,148 @@ namespace DecklinkSwitcher
                 stack.Children.Add(cmbAudio);
                 stack.Children.Add(statusTxt);
 
+                cfg.MediaPlaylist ??= new System.Collections.Generic.List<string>();
+                cfg.MediaPlaylist.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !System.IO.File.Exists(p));
+                if (cfg.MediaPlaylist.Count == 0 && !string.IsNullOrWhiteSpace(cfg.Url) && System.IO.File.Exists(cfg.Url))
+                {
+                    cfg.MediaPlaylist.Add(cfg.Url);
+                    cfg.MediaPlaylistIndex = 0;
+                }
+                if (cfg.MediaPlaylist.Count > 0)
+                {
+                    cfg.MediaPlaylistIndex = Math.Clamp(cfg.MediaPlaylistIndex, 0, cfg.MediaPlaylist.Count - 1);
+                    cfg.Url = cfg.MediaPlaylist[cfg.MediaPlaylistIndex];
+                }
+
+                Func<bool> shouldLoopSingleExtra = () => (chkLoop.IsChecked == true) && cfg.MediaPlaylist.Count <= 1;
+                MediaPlaylistWindow? playlistWin = null;
+
+                Action updateExtraPlaylistUi = () =>
+                {
+                    btnPlaylist.Content = $"Playlist ({cfg.MediaPlaylist.Count})";
+                    if (cfg.MediaPlaylist.Count > 1 && cfg.MediaPlaylistIndex >= 0 && cfg.MediaPlaylistIndex < cfg.MediaPlaylist.Count)
+                    {
+                        txtClipBadge.Text = $"{cfg.MediaPlaylistIndex + 1}/{cfg.MediaPlaylist.Count}";
+                        bdrClipBadge.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        bdrClipBadge.Visibility = Visibility.Collapsed;
+                    }
+                    playlistWin?.RefreshList();
+                };
+
+                Action<int, bool> playOrCueExtraIndex = (index, play) =>
+                {
+                    if (cfg.MediaPlaylist.Count == 0 || index < 0 || index >= cfg.MediaPlaylist.Count) return;
+                    cfg.MediaPlaylistIndex = index;
+                    cfg.Url = cfg.MediaPlaylist[index];
+                    extra.IsRunning = true;
+                    if (play)
+                    {
+                        isMediaPaused = false;
+                        cfg.MediaPlayState = "Playing";
+                        statusTxt.Text = "Playing: " + System.IO.Path.GetFileName(cfg.Url);
+                        mediaSrc.Play(cfg.Url, shouldLoopSingleExtra());
+                    }
+                    else
+                    {
+                        isMediaPaused = true;
+                        cfg.MediaPlayState = "Paused";
+                        statusTxt.Text = "Cued: " + System.IO.Path.GetFileName(cfg.Url);
+                        mediaSrc.Cue(cfg.Url, shouldLoopSingleExtra());
+                    }
+                    updatePauseResumeBtn();
+                    updateExtraPlaylistUi();
+                    SaveCurrentSettings();
+                };
+
+                mediaSrc.OnMediaEnded += () =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (cfg.MediaPlaylist.Count <= 1 || !cfg.MediaPlaylistAutoAdvance)
+                        {
+                            isMediaPaused = true;
+                            updatePauseResumeBtn();
+                            return;
+                        }
+                        int next = cfg.MediaPlaylistIndex + 1;
+                        if (next >= cfg.MediaPlaylist.Count)
+                        {
+                            if (chkLoop.IsChecked == true)
+                                next = 0;
+                            else
+                            {
+                                isMediaPaused = true;
+                                cfg.MediaPlayState = "Paused";
+                                updatePauseResumeBtn();
+                                SaveCurrentSettings();
+                                return;
+                            }
+                        }
+                        playOrCueExtraIndex(next, true);
+                    });
+                };
+
+                btnPlaylist.Click += (_, __) =>
+                {
+                    if (playlistWin != null && playlistWin.IsVisible)
+                    {
+                        playlistWin.Activate();
+                        return;
+                    }
+                    playlistWin = new MediaPlaylistWindow(
+                        this,
+                        cfg.MediaPlaylist,
+                        () => cfg.MediaPlaylistIndex,
+                        playOrCueExtraIndex,
+                        () => cfg.MediaPlaylistAutoAdvance,
+                        v => { cfg.MediaPlaylistAutoAdvance = v; SaveCurrentSettings(); },
+                        () => { updateExtraPlaylistUi(); SaveCurrentSettings(); });
+                    playlistWin.Closed += (_, __) => playlistWin = null;
+                    playlistWin.Show();
+                };
+                btnPrevClip.Click += (_, __) =>
+                {
+                    if (cfg.MediaPlaylist.Count == 0) return;
+                    int prev = cfg.MediaPlaylistIndex - 1;
+                    if (prev < 0) prev = cfg.MediaPlaylist.Count - 1;
+                    playOrCueExtraIndex(prev, !isMediaPaused);
+                };
+                btnNextClip.Click += (_, __) =>
+                {
+                    if (cfg.MediaPlaylist.Count == 0) return;
+                    int next = (cfg.MediaPlaylistIndex + 1) % cfg.MediaPlaylist.Count;
+                    playOrCueExtraIndex(next, !isMediaPaused);
+                };
+
                 btnSelectFile.Click += (_, __) =>
                 {
                     var ofd = new Microsoft.Win32.OpenFileDialog
                     {
-                        Filter = "Media Files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm;*.jpg;*.jpeg;*.png;*.bmp|All Files|*.*"
+                        Filter = "All Files (*.*)|*.*|Media Files|*.mp4;*.mkv;*.mov;*.avi;*.ts;*.mxf;*.webm;*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif"
                     };
                     if (ofd.ShowDialog() == true)
                     {
                         cfg.Url = ofd.FileName;
+                        if (cfg.MediaPlaylist.Count == 0)
+                        {
+                            cfg.MediaPlaylist.Add(ofd.FileName);
+                            cfg.MediaPlaylistIndex = 0;
+                        }
+                        else if (cfg.MediaPlaylistIndex >= 0 && cfg.MediaPlaylistIndex < cfg.MediaPlaylist.Count)
+                        {
+                            cfg.MediaPlaylist[cfg.MediaPlaylistIndex] = ofd.FileName;
+                        }
                         extra.IsRunning = true;
                         isMediaPaused = false;
+                        cfg.MediaPlayState = "Playing";
                         updatePauseResumeBtn();
+                        updateExtraPlaylistUi();
                         statusTxt.Text = "Playing: " + System.IO.Path.GetFileName(cfg.Url);
                         SaveCurrentSettings();
-                        mediaSrc.Play(cfg.Url, chkLoop.IsChecked == true);
+                        mediaSrc.Play(cfg.Url, shouldLoopSingleExtra());
                     }
                 };
                 btnCue.Click += (_, __) =>
@@ -2799,9 +3055,11 @@ namespace DecklinkSwitcher
                     }
                     extra.IsRunning = true;
                     isMediaPaused = true;
+                    cfg.MediaPlayState = "Paused";
                     updatePauseResumeBtn();
                     statusTxt.Text = "Cued: " + System.IO.Path.GetFileName(cfg.Url);
-                    mediaSrc.Cue(cfg.Url, chkLoop.IsChecked == true);
+                    SaveCurrentSettings();
+                    mediaSrc.Cue(cfg.Url, shouldLoopSingleExtra());
                 };
                 btnPauseResume.Click += (_, __) =>
                 {
@@ -2809,6 +3067,7 @@ namespace DecklinkSwitcher
                     {
                         mediaSrc.Pause();
                         isMediaPaused = true;
+                        cfg.MediaPlayState = "Paused";
                         statusTxt.Text = "Paused";
                     }
                     else
@@ -2816,28 +3075,61 @@ namespace DecklinkSwitcher
                         if (!extra.IsRunning && !string.IsNullOrWhiteSpace(cfg.Url) && System.IO.File.Exists(cfg.Url))
                         {
                             extra.IsRunning = true;
-                            mediaSrc.Play(cfg.Url, chkLoop.IsChecked == true);
+                            mediaSrc.Play(cfg.Url, shouldLoopSingleExtra());
                         }
                         else
                         {
                             mediaSrc.Resume();
                         }
                         isMediaPaused = false;
+                        cfg.MediaPlayState = "Playing";
                         statusTxt.Text = string.IsNullOrWhiteSpace(cfg.Url) ? "Playing" : "Playing: " + System.IO.Path.GetFileName(cfg.Url);
                     }
                     updatePauseResumeBtn();
+                    SaveCurrentSettings();
                 };
                 btnStop.Click += (_, __) =>
                 {
                     extra.IsRunning = false;
                     isMediaPaused = false;
+                    cfg.MediaPlayState = "Stopped";
+                    cfg.MediaTimeMs = 0;
                     updatePauseResumeBtn();
                     mediaSrc.Stop();
                     barL.Value = 0;
                     barR.Value = 0;
                     sldSeek.Value = 0;
+                    bdrRemBadge.Visibility = Visibility.Collapsed;
                     statusTxt.Text = "Stopped";
+                    SaveCurrentSettings();
                 };
+
+                updateExtraPlaylistUi();
+                if (!string.IsNullOrWhiteSpace(cfg.Url) && System.IO.File.Exists(cfg.Url))
+                {
+                    long resumeMs = Math.Max(0, cfg.MediaTimeMs);
+                    if (string.Equals(cfg.MediaPlayState, "Stopped", StringComparison.OrdinalIgnoreCase))
+                    {
+                        extra.IsRunning = false;
+                        isMediaPaused = false;
+                        statusTxt.Text = "Stopped: " + System.IO.Path.GetFileName(cfg.Url);
+                    }
+                    else if (string.Equals(cfg.MediaPlayState, "Playing", StringComparison.OrdinalIgnoreCase))
+                    {
+                        extra.IsRunning = true;
+                        isMediaPaused = false;
+                        statusTxt.Text = "Playing: " + System.IO.Path.GetFileName(cfg.Url);
+                        mediaSrc.Play(cfg.Url, shouldLoopSingleExtra(), resumeMs);
+                    }
+                    else
+                    {
+                        extra.IsRunning = true;
+                        isMediaPaused = true;
+                        statusTxt.Text = "Cued: " + System.IO.Path.GetFileName(cfg.Url);
+                        mediaSrc.Cue(cfg.Url, shouldLoopSingleExtra(), resumeMs);
+                    }
+                    updatePauseResumeBtn();
+                }
             }
             else if (cfg.Kind == "ChromaKey")
             {

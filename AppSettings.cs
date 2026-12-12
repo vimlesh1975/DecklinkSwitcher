@@ -221,6 +221,14 @@ namespace DecklinkSwitcher
         public string SrtStreamId { get; set; } = "";
         public string SrtPassphrase { get; set; } = "";
 
+        // Media settings (when Kind == "Media")
+        public bool MediaLoop { get; set; } = true;
+        public string MediaPlayState { get; set; } = "Paused";
+        public long MediaTimeMs { get; set; } = 0;
+        public System.Collections.Generic.List<string> MediaPlaylist { get; set; } = new();
+        public int MediaPlaylistIndex { get; set; } = 0;
+        public bool MediaPlaylistAutoAdvance { get; set; } = true;
+
         // Chroma Key settings (when Kind == "ChromaKey")
         public string ChromaFgSource { get; set; } = "";
         public string ChromaBgSource { get; set; } = "Color Bars";
