@@ -2306,6 +2306,55 @@ namespace DecklinkSwitcher
                 retSrcRow.Children.Add(cmbReturnSource);
                 stack.Children.Add(retSrcRow);
 
+                var retAudRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                retAudRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+                retAudRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var lblRetAud = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Return Audio:",
+                    FontSize = 10,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                var cmbReturnAudio = new System.Windows.Controls.ComboBox
+                {
+                    Height = 22,
+                    FontSize = 10.5
+                };
+                Action populateReturnAudioSources = () =>
+                {
+                    string cur = string.IsNullOrWhiteSpace(cfg.CallReturnAudioSource) ? "Mix-Minus" : cfg.CallReturnAudioSource;
+                    cmbReturnAudio.Items.Clear();
+                    cmbReturnAudio.Items.Add("Mix-Minus");
+                    cmbReturnAudio.Items.Add("PGM");
+                    cmbReturnAudio.Items.Add("Follow Return Video");
+                    cmbReturnAudio.Items.Add("None");
+                    cmbReturnAudio.Items.Add("Microphone");
+                    cmbReturnAudio.Items.Add("System Audio");
+                    foreach (var k in BuildCompositeSourceList())
+                    {
+                        if (!string.Equals(k, cfg.Name, StringComparison.OrdinalIgnoreCase) &&
+                            !cmbReturnAudio.Items.Contains(k))
+                            cmbReturnAudio.Items.Add(k);
+                    }
+                    cmbReturnAudio.SelectedItem = cur;
+                    if (cmbReturnAudio.SelectedIndex < 0) cmbReturnAudio.SelectedIndex = 0;
+                };
+                populateReturnAudioSources();
+                cmbReturnAudio.DropDownOpened += (_, __) => populateReturnAudioSources();
+                cmbReturnAudio.SelectionChanged += (_, __) =>
+                {
+                    if (cmbReturnAudio.SelectedItem == null) return;
+                    cfg.CallReturnAudioSource = cmbReturnAudio.SelectedItem.ToString() ?? "Mix-Minus";
+                    SaveCurrentSettings();
+                };
+                System.Windows.Controls.Grid.SetColumn(lblRetAud, 0);
+                System.Windows.Controls.Grid.SetColumn(cmbReturnAudio, 1);
+                retAudRow.Children.Add(lblRetAud);
+                retAudRow.Children.Add(cmbReturnAudio);
+                stack.Children.Add(retAudRow);
+
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
                     Text = "OFFLINE",

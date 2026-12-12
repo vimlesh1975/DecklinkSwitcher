@@ -397,6 +397,48 @@ namespace DecklinkSwitcher
                 }
             }
 
+            var extraSnapshot = GetExtraSourcesSnapshot();
+            System.Collections.Generic.HashSet<string>? wantedReturnAudioKeys = null;
+            System.Collections.Generic.Dictionary<string, int[]>? returnAudioBuffers = null;
+
+            static string ResolveReturnAudioChannelKey(string? uiKey, DynamicExtraSource[] extras)
+            {
+                if (string.IsNullOrWhiteSpace(uiKey)) return "";
+                if (string.Equals(uiKey, "Local Video", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "Media", StringComparison.OrdinalIgnoreCase)) return "Media";
+                if (string.Equals(uiKey, "YouTube Live", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "YouTube", StringComparison.OrdinalIgnoreCase)) return "YouTube";
+                if (string.Equals(uiKey, "SRT Input", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "SRT", StringComparison.OrdinalIgnoreCase)) return "SRT";
+                if (string.Equals(uiKey, "NDI Source", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "NDI", StringComparison.OrdinalIgnoreCase)) return "NDI";
+                if (string.Equals(uiKey, "Microphone", StringComparison.OrdinalIgnoreCase)) return "MainMic";
+                if (uiKey.StartsWith("Screen", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "System Audio", StringComparison.OrdinalIgnoreCase)) return "System Audio";
+                var matchExtra = extras.FirstOrDefault(x => string.Equals(x.Config.Name, uiKey, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Config.Id, uiKey, StringComparison.OrdinalIgnoreCase));
+                return matchExtra != null ? matchExtra.Config.Id : uiKey;
+            }
+
+            if (CallReturnBridge.HasAnyActivePublisher())
+            {
+                foreach (var ex in extraSnapshot)
+                {
+                    if (ex.Config.Kind == "Call" && CallReturnBridge.HasActiveReturnClient(ex.Config.Id))
+                    {
+                        string audChoice = string.IsNullOrWhiteSpace(ex.Config.CallReturnAudioSource) ? "Mix-Minus" : ex.Config.CallReturnAudioSource;
+                        if (string.Equals(audChoice, "Follow Return Video", StringComparison.OrdinalIgnoreCase))
+                            audChoice = string.IsNullOrWhiteSpace(ex.Config.CallReturnSource) ? "PGM" : ex.Config.CallReturnSource;
+
+                        if (!string.Equals(audChoice, "Mix-Minus", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(audChoice, "PGM", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(audChoice, "None", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string chKey = ResolveReturnAudioChannelKey(audChoice, extraSnapshot);
+                            if (!string.IsNullOrEmpty(chKey))
+                            {
+                                wantedReturnAudioKeys ??= new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                wantedReturnAudioKeys.Add(chKey);
+                            }
+                        }
+                    }
+                }
+            }
+
             Action<string, float, AudioState, bool, bool> mixSource = (name, level, state, isLocalActive, isPrevActive) =>
             {
                 float afvGain;
@@ -434,7 +476,19 @@ namespace DecklinkSwitcher
 
                 if (AudioFifos.TryGetValue(name, out var q))
                 {
-                    if (shouldMix)
+                    if (wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(name))
+                    {
+                        int[] srcBuf = new int[totalSamples];
+                        q.MixInto(srcBuf, totalSamples, level);
+                        returnAudioBuffers ??= new System.Collections.Generic.Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+                        returnAudioBuffers[name] = srcBuf;
+                        if (shouldMix)
+                        {
+                            for (int i = 0; i < totalSamples; i++)
+                                mixed[i] += (int)(srcBuf[i] * afvGain);
+                        }
+                    }
+                    else if (shouldMix)
                     {
                         q.MixInto(mixed, totalSamples, level * afvGain);
                     }
@@ -444,8 +498,6 @@ namespace DecklinkSwitcher
                     }
                 }
             };
-
-            var extraSnapshot = GetExtraSourcesSnapshot();
             ExtraSourceConfig? activeChromaCfg = (activeSourceType == 10)
                 ? extraSnapshot.FirstOrDefault(x => x.Config.Id == activeInputName && x.Config.Kind == "ChromaKey")?.Config
                 : null;
@@ -506,7 +558,7 @@ namespace DecklinkSwitcher
                 if (DynamicMicStates.ContainsKey(key)) st = DynamicMicStates[key];
                 mixSource(key, level, st, false, false);
             }
-            System.Collections.Generic.List<(string CallId, int[]? Contrib)>? activeCallReturns = null;
+            System.Collections.Generic.List<(string CallId, int[]? Contrib, string ReturnAudioChoice)>? activeCallReturns = null;
             foreach (var extra in extraSnapshot)
             {
                 if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
@@ -515,7 +567,7 @@ namespace DecklinkSwitcher
                     bool extraPrev = (audioMixRunning && prevType == 10 && prevName == extra.Config.Id) || MatchesChromaAudio(prevChromaCfg, extra.Config.Id, extra.Config.Name);
                     if (extra.Config.Kind == "Call" && CallReturnBridge.HasActiveReturnClient(extra.Config.Id))
                     {
-                        activeCallReturns ??= new System.Collections.Generic.List<(string, int[]?)>();
+                        activeCallReturns ??= new System.Collections.Generic.List<(string, int[]?, string)>();
                         int[]? contrib = null;
                         bool shouldMixCall = extra.AudioState == AudioState.ON ||
                             (extra.AudioState == AudioState.AFV && (extraActive || extraPrev));
@@ -533,7 +585,10 @@ namespace DecklinkSwitcher
                         {
                             drainFifo.Drain(totalSamples);
                         }
-                        activeCallReturns.Add((extra.Config.Id, contrib));
+                        string audChoice = string.IsNullOrWhiteSpace(extra.Config.CallReturnAudioSource) ? "Mix-Minus" : extra.Config.CallReturnAudioSource;
+                        if (string.Equals(audChoice, "Follow Return Video", StringComparison.OrdinalIgnoreCase))
+                            audChoice = string.IsNullOrWhiteSpace(extra.Config.CallReturnSource) ? "PGM" : extra.Config.CallReturnSource;
+                        activeCallReturns.Add((extra.Config.Id, contrib, audChoice));
                     }
                     else
                     {
@@ -550,14 +605,49 @@ namespace DecklinkSwitcher
             if (activeCallReturns != null && activeCallReturns.Count > 0)
             {
                 short[] retPcm = new short[totalSamples];
-                foreach (var (callId, contrib) in activeCallReturns)
+                foreach (var (callId, contrib, retAudioChoice) in activeCallReturns)
                 {
-                    for (int i = 0; i < totalSamples; i++)
+                    if (string.Equals(retAudioChoice, "None", StringComparison.OrdinalIgnoreCase))
                     {
-                        float s = (mixed[i] - (contrib != null ? contrib[i] : 0)) * effectivePgmLevel;
-                        if (s > 32767f) s = 32767f;
-                        else if (s < -32768f) s = -32768f;
-                        retPcm[i] = (short)s;
+                        Array.Clear(retPcm, 0, retPcm.Length);
+                    }
+                    else if (string.Equals(retAudioChoice, "PGM", StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (int i = 0; i < totalSamples; i++)
+                        {
+                            float s = mixed[i] * effectivePgmLevel;
+                            if (s > 32767f) s = 32767f;
+                            else if (s < -32768f) s = -32768f;
+                            retPcm[i] = (short)s;
+                        }
+                    }
+                    else if (string.Equals(retAudioChoice, "Mix-Minus", StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (int i = 0; i < totalSamples; i++)
+                        {
+                            float s = (mixed[i] - (contrib != null ? contrib[i] : 0)) * effectivePgmLevel;
+                            if (s > 32767f) s = 32767f;
+                            else if (s < -32768f) s = -32768f;
+                            retPcm[i] = (short)s;
+                        }
+                    }
+                    else
+                    {
+                        string chKey = ResolveReturnAudioChannelKey(retAudioChoice, extraSnapshot);
+                        if (returnAudioBuffers != null && !string.IsNullOrEmpty(chKey) && returnAudioBuffers.TryGetValue(chKey, out var customBuf))
+                        {
+                            for (int i = 0; i < totalSamples; i++)
+                            {
+                                int s = customBuf[i];
+                                if (s > 32767) s = 32767;
+                                else if (s < -32768) s = -32768;
+                                retPcm[i] = (short)s;
+                            }
+                        }
+                        else
+                        {
+                            Array.Clear(retPcm, 0, retPcm.Length);
+                        }
                     }
                     CallReturnBridge.PushReturnAudio(callId, retPcm, totalSamples);
                 }

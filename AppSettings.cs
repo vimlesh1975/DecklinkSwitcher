@@ -221,6 +221,7 @@ namespace DecklinkSwitcher
         public string SrtStreamId { get; set; } = "";
         public string SrtPassphrase { get; set; } = "";
         public string CallReturnSource { get; set; } = "PGM";
+        public string CallReturnAudioSource { get; set; } = "Mix-Minus";
 
         // Media settings (when Kind == "Media")
         public bool MediaLoop { get; set; } = true;
