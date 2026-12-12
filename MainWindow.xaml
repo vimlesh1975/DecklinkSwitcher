@@ -1088,7 +1088,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Port:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBox Name="TxtWebRemotePort" Grid.Column="1" Text="8088" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2"/>
+                                <TextBox Name="TxtWebRemotePort" Grid.Column="1" Text="25000" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2"/>
                                 <Button Name="BtnWebRemote" Grid.Column="3" Content="START REMOTE" Height="28" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnWebRemote_Click" FontWeight="Bold" FontSize="11" Cursor="Hand"/>
                                 <Button Name="BtnOpenWebRemote" Grid.Column="5" Content="Open" Height="28" Padding="8,0" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenWebRemote_Click" FontSize="11" Cursor="Hand" IsEnabled="False"/>
                             </Grid>

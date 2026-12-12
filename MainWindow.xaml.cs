@@ -1297,7 +1297,7 @@ namespace DecklinkSwitcher
                 }
 
                 if (TxtWebRemotePort != null)
-                    TxtWebRemotePort.Text = (settings.WebRemotePort >= 1024 && settings.WebRemotePort <= 65535 ? settings.WebRemotePort : 8088).ToString();
+                    TxtWebRemotePort.Text = (settings.WebRemotePort >= 1024 && settings.WebRemotePort <= 65535 ? settings.WebRemotePort : 25000).ToString();
                 if (settings.WebRemoteEnabled)
                     StartWebRemote();
                 

@@ -161,7 +161,7 @@ namespace DecklinkSwitcher
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();
         public bool WebRemoteEnabled { get; set; } = false;
-        public int WebRemotePort { get; set; } = 8088;
+        public int WebRemotePort { get; set; } = 25000;
         public System.Collections.Generic.List<ExtraSourceConfig> ExtraSources { get; set; } = new();
         
         private static string GetSettingsPath()

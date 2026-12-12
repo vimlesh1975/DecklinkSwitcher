@@ -4657,7 +4657,7 @@ namespace DecklinkSwitcher
 
         private void StartWebRemote()
         {
-            int port = 8088;
+            int port = 25000;
             if (TxtWebRemotePort != null && int.TryParse(TxtWebRemotePort.Text.Trim(), out int parsed))
                 port = Math.Clamp(parsed, 1024, 65535);
 

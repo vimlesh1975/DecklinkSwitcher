@@ -7,9 +7,9 @@
 
 ## 2. Quick Start
 1. **Launch** the latest `DecklinkSwitcher_*.exe` from `bin\Release\net10.0-windows\win-x64\`. A **`● LIVE PRODUCTION`** startup splash screen appears while hardware and sources initialize (and a **`● SHUTTING DOWN`** splash screen appears when closing).
-2. **Select Output Device & Format** (top/output panel):
-   - Choose a **DeckLink Output** device (or run in **Software Mode** automatically if no hardware output is selected or if a DeckLink driver version mismatches).
-   - Select your **Video Format** (e.g., `1080i50`, `1080p25`, `720p50`, `PAL`).
+2. **Configure Output & Input Devices** (SETTINGS panel):
+   - Under **OUT**, choose your **DeckLink Output** device (or run in **Software Mode** if no hardware output is selected or if a DeckLink driver version mismatches). Output video format is fixed to **`1080i50`**.
+   - Under **IN1 / IN2 / IN3**, map your physical DeckLink input devices and select each input's **Video Format** (e.g., `Auto (Detect)`, `1080i50`, `1080p25`, `720p50`, `PAL`).
 3. Click **Apply Settings & Start** (if auto-start is not enabled) to activate the inputs and source panel. Your previously active PGM source, tile order, and local media state/position are restored automatically.
 4. Click any **Source Tile** (or its preview thumbnail), or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked, to switch it to **Program (PGM)**. Offline or no-signal sources are protected and cannot be cut to PGM.
 
@@ -112,7 +112,7 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 
 ## 9. Web Remote & Camera Tally
 Located in the **WEB REMOTE & TALLY** panel directly above **OUTPUTS**:
-1. Set the **Port** (default `8088`) and click **START REMOTE**.
+1. Set the **Port** (default `25000`) and click **START REMOTE**.
 2. Click **Open** (or open the displayed LAN URL on a phone, tablet, or another PC on the same network).
 3. **Switcher Tab**: View the live composited PGM preview (including all overlays), monitor live 48 kHz stereo PGM audio + L/R meters, check stream/record status badges, toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
 4. **Tally Tab**: Displays a full-screen **ON AIR** (red) or **STANDBY** (dark) camera operator tally indicator synced to the live switcher.
