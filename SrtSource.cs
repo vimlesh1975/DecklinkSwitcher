@@ -68,8 +68,16 @@ namespace DecklinkSwitcher
             var queryParams = new System.Collections.Generic.List<string>
             {
                 $"mode={m}",
-                $"latency={latencyUs}"
+                $"latency={latencyUs}",
+                "pkt_size=1316",
+                "transtype=live",
+                "rcvbuf=67108864",
+                "sndbuf=67108864",
+                "tlpktdrop=1",
+                "linger=0"
             };
+            if (m == "caller")
+                queryParams.Add("connect_timeout=10000");
 
             string sid = (streamId ?? "").Trim();
             if (!string.IsNullOrWhiteSpace(sid))
@@ -140,19 +148,19 @@ namespace DecklinkSwitcher
                 1,
                 PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous,
-                192000,
-                192000);
+                32768,
+                32768);
 
             string videoPipePath = $"\\\\.\\pipe\\{videoPipeName}";
             string audioPipePath = $"\\\\.\\pipe\\{audioPipeName}";
             string ffmpegPath = ResolveFfmpegPath();
 
             string args =
-                $"-y -fflags +nobuffer+discardcorrupt -flags low_delay -analyzeduration 1000000 -probesize 500000 " +
+                $"-y -hide_banner -fflags nobuffer -flags low_delay -probesize 500000 -analyzeduration 1000000 -thread_queue_size 4096 " +
                 $"-i \"{trimmed}\" " +
-                $"-map 0:v:0 -vf \"scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=25,format=uyvy422\" " +
-                $"-f rawvideo -pix_fmt uyvy422 \"{videoPipePath}\" " +
-                $"-map 0:a:0? -vn -ar 48000 -ac 2 -f s16le \"{audioPipePath}\"";
+                $"-map 0:v:0 -vf \"setpts=PTS-STARTPTS,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=uyvy422,fps=fps=25:round=near\" " +
+                $"-pix_fmt uyvy422 -fps_mode passthrough -max_muxing_queue_size 4096 -f rawvideo \"{videoPipePath}\" " +
+                $"-map 0:a:0? -vn -af \"asetpts=PTS-STARTPTS,aresample=async=1000:first_pts=0\" -c:a pcm_s16le -ar 48000 -ac 2 -max_muxing_queue_size 4096 -f s16le \"{audioPipePath}\"";
 
             var proc = new Process();
             proc.StartInfo.FileName = ffmpegPath;
@@ -261,6 +269,7 @@ namespace DecklinkSwitcher
 
                     if (!IsStreaming && !_manualStop)
                     {
+                        MainWindow.ClearAudioFifo(AudioChannelName);
                         IsConnecting = false;
                         IsStreaming = true;
                         OnStatusChanged?.Invoke("LIVE", true, false);
@@ -282,19 +291,35 @@ namespace DecklinkSwitcher
             {
                 await pipe.WaitForConnectionAsync(token);
                 byte[] audioBuf = new byte[AudioChunkBytes];
+                int remainder = 0;
 
                 while (!token.IsCancellationRequested && pipe.IsConnected)
                 {
-                    if (!await ReadExactAsync(pipe, audioBuf, AudioChunkBytes, token))
+                    int read = await pipe.ReadAsync(audioBuf, remainder, audioBuf.Length - remainder, token);
+                    if (read <= 0)
                         break;
 
-                    short[] samples = new short[AudioChunkSamples * 2];
-                    Buffer.BlockCopy(audioBuf, 0, samples, 0, AudioChunkBytes);
-                    MainWindow.PushAudioPacket(AudioChannelName, samples);
+                    int totalBytes = remainder + read;
+                    int usableBytes = (totalBytes / 4) * 4;
+                    remainder = totalBytes - usableBytes;
+                    if (usableBytes <= 0) continue;
+
+                    byte[]? leftover = null;
+                    if (remainder > 0)
+                    {
+                        leftover = new byte[remainder];
+                        Buffer.BlockCopy(audioBuf, usableBytes, leftover, 0, remainder);
+                    }
+                    if (_hasFrame)
+                    {
+                        short[] samples = new short[usableBytes / 2];
+                        Buffer.BlockCopy(audioBuf, 0, samples, 0, usableBytes);
+                        MainWindow.PushAudioPacket(AudioChannelName, samples);
+                    }
 
                     // Compute stereo peak level (0..100) for meter display
                     int maxL = 0, maxR = 0;
-                    for (int i = 0; i < AudioChunkBytes; i += 4)
+                    for (int i = 0; i < usableBytes; i += 4)
                     {
                         short sL = (short)(audioBuf[i] | (audioBuf[i + 1] << 8));
                         short sR = (short)(audioBuf[i + 2] | (audioBuf[i + 3] << 8));
@@ -304,6 +329,11 @@ namespace DecklinkSwitcher
                         if (aR > maxR) maxR = aR;
                     }
                     OnAudioLevelArrived?.Invoke((maxL / 32767.0) * 100.0, (maxR / 32767.0) * 100.0);
+
+                    if (leftover != null)
+                    {
+                        Buffer.BlockCopy(leftover, 0, audioBuf, 0, remainder);
+                    }
                 }
             }
             catch { }
