@@ -15,10 +15,12 @@ namespace DecklinkSwitcher
         private int _width = 1920;
         private int _height = 1080;
         
-        private short[] _audioBuffer = new short[48000 * 2]; // Max 1 sec buffer
-        private int _audioWriteIdx = 0;
-        private int _audioReadIdx = 0;
-        private object _audioLock = new object();
+        private readonly ConcurrentQueue<(long Pts, short[] Samples)> _pacedAudioQueue = new();
+        private CancellationTokenSource? _audioPacerCts;
+        private Task? _audioPacerTask;
+
+        [DllImport("libvlc", CallingConvention = CallingConvention.Cdecl)]
+        private static extern long libvlc_clock();
 
         // Delegate matches ScheduleCustomFrame inside DeckLinkDevice
         public Action<IntPtr, int, int, int, IntPtr, uint> OnVideoAndAudioArrived;
@@ -69,10 +71,65 @@ namespace DecklinkSwitcher
             _drainAudioCb = new LibVLCSharp.Shared.MediaPlayer.LibVLCAudioDrainCb(DrainAudio);
             _mediaPlayer.SetAudioCallbacks(_playAudioCb, _pauseAudioCb, _resumeAudioCb, _flushAudioCb, _drainAudioCb);
             _mediaPlayer.EndReached += (_, __) => { IsPaused = true; ClearBufferedAudio(); };
+            StartAudioPacer();
+        }
+
+        private void StartAudioPacer()
+        {
+            _audioPacerCts?.Cancel();
+            _audioPacerCts = new CancellationTokenSource();
+            var ct = _audioPacerCts.Token;
+            _audioPacerTask = Task.Run(() =>
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        bool pushedAny = false;
+                        int sleepMs = 5;
+                        while (_pacedAudioQueue.TryPeek(out var item))
+                        {
+                            long delayUs = item.Pts - libvlc_clock();
+                            if (delayUs > 15_000)
+                            {
+                                sleepMs = Math.Clamp((int)(delayUs / 1000) - 5, 2, 15);
+                                break;
+                            }
+
+                            if (_pacedAudioQueue.TryDequeue(out var ready))
+                            {
+                                if (delayUs >= -250_000 && !IsPaused && !_pauseOnNextFrame)
+                                {
+                                    DecklinkSwitcher.MainWindow.PushAudioPacket("Media", ready.Samples);
+                                    int maxL = 0, maxR = 0;
+                                    for (int i = 0; i < ready.Samples.Length; i += 2)
+                                    {
+                                        int l = Math.Abs((int)ready.Samples[i]);
+                                        int r = Math.Abs((int)ready.Samples[i + 1]);
+                                        if (l > maxL) maxL = l;
+                                        if (r > maxR) maxR = r;
+                                    }
+                                    OnAudioLevelArrived?.Invoke((maxL / 32768.0) * 100.0, (maxR / 32768.0) * 100.0);
+                                    pushedAny = true;
+                                }
+                            }
+                        }
+
+                        if (!pushedAny)
+                            Thread.Sleep(sleepMs);
+                    }
+                    catch { Thread.Sleep(5); }
+                }
+            }, ct);
         }
 
         private bool _pauseOnNextFrame = false;
         public bool IsPaused { get; private set; } = true;
+        public bool HasActiveMedia => _mediaPlayer != null &&
+            (_mediaPlayer.State == VLCState.Playing ||
+             _mediaPlayer.State == VLCState.Paused ||
+             _mediaPlayer.State == VLCState.Opening ||
+             _mediaPlayer.State == VLCState.Buffering);
         public string DebugState => _mediaPlayer?.State.ToString() ?? "null";
 
         public void Play(string filePath, bool loop)
@@ -133,11 +190,7 @@ namespace DecklinkSwitcher
 
         private void ClearBufferedAudio()
         {
-            lock (_audioLock)
-            {
-                _audioReadIdx = 0;
-                _audioWriteIdx = 0;
-            }
+            while (_pacedAudioQueue.TryDequeue(out _)) { }
             OnAudioLevelArrived?.Invoke(0, 0);
             DecklinkSwitcher.MainWindow.ClearAudioFifo("Media");
         }
@@ -186,62 +239,11 @@ namespace DecklinkSwitcher
                 });
             }
 
-            int availablePairs;
-            lock (_audioLock)
-            {
-                int avail = _audioWriteIdx - _audioReadIdx;
-                if (avail < 0) avail += _audioBuffer.Length;
-                availablePairs = avail / 2;
-            }
-            uint sampleCount = (uint)Math.Clamp(availablePairs, 1920, 4800);
-            IntPtr audioPtr = Marshal.AllocCoTaskMem((int)sampleCount * 4);
-            
-            unsafe 
-            {
-                short* dst = (short*)audioPtr.ToPointer();
-                lock (_audioLock)
-                {
-                    int available = _audioWriteIdx - _audioReadIdx;
-                    if (available < 0) available += _audioBuffer.Length;
-                    
-                    int toRead = Math.Min((int)sampleCount * 2, available);
-                    int readSamples = 0;
-                    for (int i = 0; i < toRead; i++)
-                    {
-                        dst[i] = _audioBuffer[_audioReadIdx];
-                        _audioReadIdx = (_audioReadIdx + 1) % _audioBuffer.Length;
-                        readSamples++;
-                    }
-                    // zero out the rest
-                    for (int i = readSamples; i < sampleCount * 2; i++) dst[i] = 0;
-                }
-                
-                short[] arr = new short[sampleCount * 2];
-                Marshal.Copy(audioPtr, arr, 0, (int)sampleCount * 2);
-                DecklinkSwitcher.MainWindow.PushAudioPacket("Media", arr);
-                
-                int maxL = 0;
-                int maxR = 0;
-                for (int i = 0; i < sampleCount * 2; i += 2)
-                {
-                    int l = Math.Abs((int)dst[i]);
-                    int r = Math.Abs((int)dst[i + 1]);
-                    if (l > maxL) maxL = l;
-                    if (r > maxR) maxR = r;
-                }
-                double volL = (maxL / 32768.0) * 100.0;
-                double volR = (maxR / 32768.0) * 100.0;
-                OnAudioLevelArrived?.Invoke(volL, volR);
-            }
-
             try
             {
-                OnVideoAndAudioArrived?.Invoke(_videoBuffer, _width, _height, _width * 2, audioPtr, sampleCount);
+                OnVideoAndAudioArrived?.Invoke(_videoBuffer, _width, _height, _width * 2, IntPtr.Zero, 0);
             }
-            finally
-            {
-                Marshal.FreeCoTaskMem(audioPtr);
-            }
+            catch { }
 
             if (Environment.TickCount - _lastPreviewTicks > 200)
             {
@@ -260,27 +262,22 @@ namespace DecklinkSwitcher
 
         private void PlayAudio(IntPtr data, IntPtr samples, uint count, long pts)
         {
-            unsafe
-            {
-                short* src = (short*)samples.ToPointer();
-                lock (_audioLock)
-                {
-                    for (int i = 0; i < count * 2; i++)
-                    {
-                        _audioBuffer[_audioWriteIdx] = src[i];
-                        _audioWriteIdx = (_audioWriteIdx + 1) % _audioBuffer.Length;
-                    }
-                }
-            }
+            if (samples == IntPtr.Zero || count == 0 || IsPaused || _pauseOnNextFrame) return;
+
+            int totalSamples = (int)count * 2;
+            short[] arr = new short[totalSamples];
+            Marshal.Copy(samples, arr, 0, totalSamples);
+            _pacedAudioQueue.Enqueue((pts, arr));
         }
 
-        private void PauseAudio(IntPtr data, long pts) {}
+        private void PauseAudio(IntPtr data, long pts) => ClearBufferedAudio();
         private void ResumeAudio(IntPtr data, long pts) {}
-        private void FlushAudio(IntPtr data, long pts) {}
+        private void FlushAudio(IntPtr data, long pts) => ClearBufferedAudio();
         private void DrainAudio(IntPtr data) {}
 
         public void Dispose()
         {
+            _audioPacerCts?.Cancel();
             Stop();
             _mediaPlayer.Dispose();
             _libVlc.Dispose();

@@ -20,6 +20,11 @@ namespace DecklinkSwitcher
         public static void SetActiveSource(int type, string name, DeckLinkDevice device)
         {
             var window = (MainWindow)Application.Current.MainWindow;
+            if (type == 0 && (device == null || !device.HasValidSignal))
+            {
+                window.WarnSourceUnavailable(name, "No Signal");
+                return;
+            }
             if (window._activeSourceType != type || window._activeInput != device)
             {
                 BeginMixIfEnabled();

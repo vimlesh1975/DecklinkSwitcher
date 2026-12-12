@@ -19,6 +19,15 @@ namespace DecklinkSwitcher
         private bool _isCapturing = false;
         private bool _isPlaying = false;
         private int _frameCount = 0;
+        private long _lastValidFrameTick = 0;
+        public bool HasValidSignal
+        {
+            get
+            {
+                long last = System.Threading.Interlocked.Read(ref _lastValidFrameTick);
+                return last != 0 && (Environment.TickCount64 - last) < 2000;
+            }
+        }
         
         public bool IsProgramSource { get; set; } = false;
         public float AudioLevel { get; set; } = 1.0f;
@@ -718,8 +727,11 @@ namespace DecklinkSwitcher
             {
                 if ((videoFrame.GetFlags() & _BMDFrameFlags.bmdFrameHasNoInputSource) == _BMDFrameFlags.bmdFrameHasNoInputSource)
                 {
+                    System.Threading.Interlocked.Exchange(ref _lastValidFrameTick, 0);
                     return; // No signal
                 }
+
+                System.Threading.Interlocked.Exchange(ref _lastValidFrameTick, Environment.TickCount64);
 
                 _frameCount++;
                 if (_frameCount % 60 == 0)

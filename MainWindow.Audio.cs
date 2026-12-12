@@ -561,7 +561,7 @@ namespace DecklinkSwitcher
 
             foreach (var kvp in AudioFifos)
             {
-                if (kvp.Key == "MainMic" || kvp.Key.StartsWith("Mic_", StringComparison.Ordinal))
+                if (kvp.Key == "MainMic" || kvp.Key == "Media" || kvp.Key.StartsWith("Mic_", StringComparison.Ordinal))
                 {
                     Log($"Audio diagnostic {kvp.Key}: {kvp.Value.GetDiagnostics()}");
                 }

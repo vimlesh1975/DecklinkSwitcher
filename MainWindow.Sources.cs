@@ -981,8 +981,29 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        internal void WarnSourceUnavailable(string sourceName, string reason = "Source is not available")
+        {
+            string msg = $"{sourceName}: {reason} — stayed on current PGM";
+            Log(msg);
+            if (TxtStatus != null) TxtStatus.Text = msg;
+        }
+
         private void ActivateExtraSource(DynamicExtraSource extra)
         {
+            bool isAvailable = extra.Config.Kind switch
+            {
+                "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
+                "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
+                "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
+                "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
+                _ => true // Matte, ChromaKey
+            };
+            if (!isAvailable)
+            {
+                WarnSourceUnavailable(extra.Config.Name, "Source is offline");
+                return;
+            }
             if (_activeSourceType != 10 || _activeExtraSource != extra) BeginMixIfEnabled();
             _activeSourceType = 10;
             ActiveSourceType = 10;
@@ -2945,6 +2966,11 @@ namespace DecklinkSwitcher
 
         private void BtnMedia_Click(object sender, RoutedEventArgs e)
         {
+            if (_mediaSource == null || !_mediaSource.HasActiveMedia)
+            {
+                WarnSourceUnavailable("Local Video", "No media loaded");
+                return;
+            }
             if (_activeSourceType != 3) BeginMixIfEnabled();
             _activeSourceType = 3; ActiveSourceType = 3; ActiveInputName = "Media"; Log("Switched to Local Video");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -2954,6 +2980,11 @@ namespace DecklinkSwitcher
 
         private void BtnYouTube_Click(object sender, RoutedEventArgs e)
         {
+            if (_youtubeSource == null || !_youtubeSource.IsStreaming)
+            {
+                WarnSourceUnavailable("YouTube Live", "Not streaming");
+                return;
+            }
             if (_activeSourceType != 6) BeginMixIfEnabled();
             _activeSourceType = 6; ActiveSourceType = 6; ActiveInputName = "YouTube"; Log("Switched to YouTube Live");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -2982,6 +3013,11 @@ namespace DecklinkSwitcher
 
         private void BtnSrtSource_Click(object sender, RoutedEventArgs e)
         {
+            if (_srtSource == null || !_srtSource.IsStreaming)
+            {
+                WarnSourceUnavailable("SRT Source", "Not connected");
+                return;
+            }
             if (_activeSourceType != 11) BeginMixIfEnabled();
             _activeSourceType = 11; ActiveSourceType = 11; ActiveInputName = "SRT"; Log("Switched to SRT Input");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3068,6 +3104,12 @@ namespace DecklinkSwitcher
 
         private void BtnNdiSource_Click(object sender, RoutedEventArgs e)
         {
+            if (_ndiSource == null || !_ndiSource.IsStreaming)
+            {
+                WarnSourceUnavailable("NDI Source", "Not connected");
+                _ = AutoConnectNdiAsync();
+                return;
+            }
             if (_activeSourceType != 8) BeginMixIfEnabled();
             _activeSourceType = 8; ActiveSourceType = 8; ActiveInputName = "NDI"; Log("Switched to NDI Source");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3236,6 +3278,11 @@ namespace DecklinkSwitcher
 
         private void BtnHtmlSource_Click(object sender, RoutedEventArgs e)
         {
+            if (_htmlSource == null || !_htmlSource.IsRunning)
+            {
+                WarnSourceUnavailable("HTML / Web", "Not loaded");
+                return;
+            }
             if (_activeSourceType != 7) BeginMixIfEnabled();
             _activeSourceType = 7; ActiveSourceType = 7; ActiveInputName = "HTML"; Log("Switched to HTML / Web Source");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3335,6 +3382,11 @@ namespace DecklinkSwitcher
 
         public void SwitchToWebcam(WebcamInputViewModel vm)
         {
+            if (vm.Source == null || !vm.Source.IsRunning)
+            {
+                WarnSourceUnavailable(vm.DisplayName, "Webcam not running");
+                return;
+            }
             if (_activeSourceType != 5 || _activeWebcam != vm) BeginMixIfEnabled();
             _activeSourceType = 5;
             ActiveSourceType = 5;
