@@ -520,6 +520,8 @@ namespace DecklinkSwitcher
                     settings.AudioLevelMedia = SldMediaAudio.Value;
                     settings.MatteColorHex = $"#{MatteR:X2}{MatteG:X2}{MatteB:X2}";
                     settings.SystemAudioMonitorEnabled = ChkSystemAudioOut.IsChecked == true;
+                    if (ChkNumericShortcuts != null)
+                        settings.NumericShortcutsEnabled = ChkNumericShortcuts.IsChecked == true;
                     settings.LoopMediaEnabled = ChkLoopMedia.IsChecked == true;
                     
                     settings.AudioStateColorBars = (AudioState)CmbAudioStateColorBars.SelectedIndex;
@@ -907,6 +909,8 @@ namespace DecklinkSwitcher
                     SetMatteColorHex(legacyHex[idx]);
                 }
                 ChkSystemAudioOut.IsChecked = settings.SystemAudioMonitorEnabled;
+                if (ChkNumericShortcuts != null)
+                    ChkNumericShortcuts.IsChecked = settings.NumericShortcutsEnabled;
                 ChkLoopMedia.IsChecked = settings.LoopMediaEnabled;
                 CmbAudioStateColorBars.SelectedIndex = (int)settings.AudioStateColorBars;
                 CmbAudioStateMedia.SelectedIndex = (int)settings.AudioStateMedia;
@@ -1593,6 +1597,11 @@ namespace DecklinkSwitcher
         private void ChkSystemAudioOut_Checked(object sender, RoutedEventArgs e)
         {
             SystemAudioPlayer.IsEnabled = true;
+            if (IsLoaded) SaveCurrentSettings();
+        }
+
+        private void ChkNumericShortcuts_Changed(object sender, RoutedEventArgs e)
+        {
             if (IsLoaded) SaveCurrentSettings();
         }
 

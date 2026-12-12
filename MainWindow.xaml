@@ -604,6 +604,7 @@
         <TextBlock Name="TxtPgmMultiBoxSources" Text="" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
     </StackPanel>
 </Border>
+<CheckBox Name="ChkNumericShortcuts" Content="1-0 Number Key Source Shortcuts" IsChecked="True" Margin="2,6,0,0" Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold" Focusable="False" Cursor="Hand" Checked="ChkNumericShortcuts_Changed" Unchecked="ChkNumericShortcuts_Changed"/>
 </StackPanel>
                     </StackPanel>
                 </StackPanel>

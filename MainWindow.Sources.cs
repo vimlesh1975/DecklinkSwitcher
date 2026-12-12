@@ -3747,6 +3747,58 @@ namespace DecklinkSwitcher
             }
         }
 
+        internal bool SwitchToSourceByNumber(int oneBasedNumber)
+        {
+            if (SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
+            int idx = oneBasedNumber - 1;
+            if (idx < 0 || idx >= SwitcherPanel.Children.Count) return false;
+
+            if (SwitcherPanel.Children[idx] is not FrameworkElement fe) return false;
+
+            if (fe.DataContext is DeckLinkInputViewModel dl)
+            {
+                dl.SelectInputCmd?.Execute(null);
+                return true;
+            }
+            if (fe.DataContext is ScreenInputViewModel scr)
+            {
+                scr.SelectInputCmd?.Execute(null);
+                return true;
+            }
+            if (fe.DataContext is WebcamInputViewModel cam)
+            {
+                cam.SelectInputCmd?.Execute(null);
+                return true;
+            }
+
+            if (fe == TileMedia) { BtnMedia_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileColorBars) { BtnColorBars_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileMatte) { BtnMatte_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileYouTube) { BtnYouTube_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileHtmlSource) { BtnHtmlSource_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileNdi) { BtnNdi_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileSrt) { BtnSrt_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileComposite) { BtnComposite_Click(this, new RoutedEventArgs()); return true; }
+
+            if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
+            {
+                var comp = _extraCompositeScenes.FirstOrDefault(s => string.Equals(s.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                if (comp?.CutButton != null)
+                {
+                    comp.CutButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    return true;
+                }
+                var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => string.Equals(x.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                if (extra?.CutButton != null)
+                {
+                    extra.CutButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         #endregion
 
 

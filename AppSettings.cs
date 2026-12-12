@@ -85,6 +85,7 @@ namespace DecklinkSwitcher
         public string MatteColorHex { get; set; } = "#0000FF";
         
         public bool SystemAudioMonitorEnabled { get; set; } = false;
+        public bool NumericShortcutsEnabled { get; set; } = true;
         public bool LoopMediaEnabled { get; set; } = false;
         public System.Collections.Generic.List<string> SourceOrder { get; set; } = new();
 

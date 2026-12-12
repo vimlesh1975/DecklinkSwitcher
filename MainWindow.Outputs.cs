@@ -647,6 +647,40 @@ namespace DecklinkSwitcher
             {
                 e.Handled = true;
                 ToggleFullscreenPreview();
+                return;
+            }
+
+            if (ChkNumericShortcuts != null && ChkNumericShortcuts.IsChecked != true)
+                return;
+
+            // Do not hijack numeric keys while typing in any TextBox / PasswordBox
+            if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase ||
+                System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.PasswordBox)
+            {
+                return;
+            }
+
+            if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None)
+                return;
+
+            int sourceNum = e.Key switch
+            {
+                System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1 => 1,
+                System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2 => 2,
+                System.Windows.Input.Key.D3 or System.Windows.Input.Key.NumPad3 => 3,
+                System.Windows.Input.Key.D4 or System.Windows.Input.Key.NumPad4 => 4,
+                System.Windows.Input.Key.D5 or System.Windows.Input.Key.NumPad5 => 5,
+                System.Windows.Input.Key.D6 or System.Windows.Input.Key.NumPad6 => 6,
+                System.Windows.Input.Key.D7 or System.Windows.Input.Key.NumPad7 => 7,
+                System.Windows.Input.Key.D8 or System.Windows.Input.Key.NumPad8 => 8,
+                System.Windows.Input.Key.D9 or System.Windows.Input.Key.NumPad9 => 9,
+                System.Windows.Input.Key.D0 or System.Windows.Input.Key.NumPad0 => 10,
+                _ => 0
+            };
+
+            if (sourceNum > 0 && SwitchToSourceByNumber(sourceNum))
+            {
+                e.Handled = true;
             }
         }
 
