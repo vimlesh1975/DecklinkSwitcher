@@ -4267,6 +4267,7 @@ namespace DecklinkSwitcher
                     OnLog = Log,
                     GetStateJson = () => Dispatcher.Invoke(BuildWebRemoteStateJson),
                     SwitchSourceByNumber = num => Dispatcher.Invoke(() => SwitchToSourceByNumber(num)),
+                    MoveSourceByNumbers = (from, to) => Dispatcher.Invoke(() => MoveSourceByNumber(from, to)),
                     CaptureCompositePgm480 = () => Dispatcher.Invoke(CaptureCompositePgmPreviewBgra480),
                     ToggleOverlay = target => Dispatcher.Invoke(() =>
                     {
@@ -4397,6 +4398,23 @@ namespace DecklinkSwitcher
                     await Task.Delay(300).ConfigureAwait(false);
                 }
             });
+        }
+
+        internal bool MoveSourceByNumber(int fromOneBased, int toOneBased)
+        {
+            if (SwitcherPanel == null) return false;
+            int fromIdx = fromOneBased - 1;
+            int toIdx = toOneBased - 1;
+            if (fromIdx < 0 || fromIdx >= SwitcherPanel.Children.Count) return false;
+            if (toIdx < 0 || toIdx >= SwitcherPanel.Children.Count) return false;
+            if (fromIdx == toIdx) return true;
+
+            var child = SwitcherPanel.Children[fromIdx];
+            SwitcherPanel.Children.RemoveAt(fromIdx);
+            SwitcherPanel.Children.Insert(toIdx, child);
+            UpdateSourceNumbers();
+            SaveSourceOrder();
+            return true;
         }
 
         internal bool SwitchToSourceByNumber(int oneBasedNumber)

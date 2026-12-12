@@ -31,6 +31,7 @@ namespace DecklinkSwitcher
 
         public Func<string>? GetStateJson { get; set; }
         public Func<int, bool>? SwitchSourceByNumber { get; set; }
+        public Func<int, int, bool>? MoveSourceByNumbers { get; set; }
         public Action<string>? ToggleOverlay { get; set; }
         public Func<byte[]?>? CaptureCompositePgm480 { get; set; }
         public Action<string>? OnLog { get; set; }
@@ -212,6 +213,14 @@ namespace DecklinkSwitcher
                         string resp = ok ? "{\"ok\":true}" : "{\"ok\":false}";
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/reorder" && (method == "POST" || method == "GET"))
+                    {
+                        int fromNum = ParseQueryInt(query, "from", -1);
+                        int toNum = ParseQueryInt(query, "to", -1);
+                        bool ok = fromNum > 0 && toNum > 0 && (MoveSourceByNumbers?.Invoke(fromNum, toNum) ?? false);
+                        string resp = ok ? "{\"ok\":true}" : "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
                     else if (path == "/api/overlay" && (method == "POST" || method == "GET"))
                     {
                         string target = ParseQueryString(query, "target");
@@ -359,6 +368,11 @@ namespace DecklinkSwitcher
   .mfill { width:100%; background:#22c55e; height:0%; transition:height 0.08s linear; }
   .audio-btn { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-weight:700; cursor:pointer; }
   .audio-btn.on { background:#14532d; border-color:#22c55e; color:#dcfce7; }
+  .reorg-btn { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-weight:700; cursor:pointer; font-size:12px; }
+  .reorg-btn.on { background:#1e3a8a; border-color:#3b82f6; color:#dbeafe; }
+  .move-bar { display:none; gap:6px; margin-top:8px; }
+  .rearranging .move-bar { display:flex; }
+  .mv-btn { background:#1e293b; color:#e2e8f0; border:1px solid #475569; border-radius:6px; padding:4px 10px; font-weight:800; cursor:pointer; font-size:12px; }
   .tally-view { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; border-radius:14px; padding:24px; text-align:center; border:3px solid var(--border); background:#111622; min-height:70vh; }
   .tally-view.onair-tally { background:#b91c1c; border-color:#fca5a5; color:#fff; }
   .tally-state { font-size:48px; font-weight:900; letter-spacing:2px; margin:12px 0; }
@@ -402,6 +416,9 @@ namespace DecklinkSwitcher
       <button class=""ov-btn"" id=""ov_breaking"" onclick=""toggleOverlay('breaking')"">BREAKING: OFF</button>
       <button class=""ov-btn"" id=""ov_clock"" onclick=""toggleOverlay('clock')"">CLOCK: OFF</button>
     </div>
+    <div style=""display:flex;justify-content:flex-end;align-items:center;gap:8px;"">
+      <button class=""reorg-btn"" id=""btnRearrange"" onclick=""toggleRearrange()"">⇅ Rearrange Sources</button>
+    </div>
     <div class=""grid"" id=""sourceGrid""></div>
   </div>
 
@@ -431,7 +448,28 @@ function setMode(m) {
   render();
 }
 
+let rearrangeMode = false;
+let dragSourceNum = null;
+
+function toggleRearrange() {
+  rearrangeMode = !rearrangeMode;
+  document.getElementById('btnRearrange').classList.toggle('on', rearrangeMode);
+  document.getElementById('sourceGrid').classList.toggle('rearranging', rearrangeMode);
+  document.getElementById('sourceGrid').dataset.sig = '';
+  render();
+}
+
+async function moveSource(fromNum, toNum, ev) {
+  if (ev) ev.stopPropagation();
+  if (!fromNum || !toNum || fromNum === toNum) return;
+  try {
+    await fetch(`/api/reorder?from=${fromNum}&to=${toNum}`, { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
 async function switchSource(num) {
+  if (rearrangeMode) return;
   try {
     await fetch('/api/switch?num=' + num, { method: 'POST' });
     await pollState();
@@ -478,16 +516,25 @@ function render() {
 
   const sources = lastState.sources || [];
   const grid = document.getElementById('sourceGrid');
-  const sig = sources.map(s => `${s.number}:${s.name}`).join('|');
+  const sig = (rearrangeMode ? 'R:' : 'N:') + sources.map(s => `${s.number}:${s.name}`).join('|');
   if (grid.dataset.sig !== sig) {
     grid.dataset.sig = sig;
-    grid.innerHTML = sources.map(s =>
-      `<button class=""src-btn"" id=""src_${s.number}"" onclick=""switchSource(${s.number})"">` +
+    grid.innerHTML = sources.map((s, idx) => {
+      const prevNum = idx > 0 ? sources[idx - 1].number : 0;
+      const nextNum = idx < sources.length - 1 ? sources[idx + 1].number : 0;
+      const dragAttrs = rearrangeMode
+        ? `draggable=""true"" ondragstart=""dragSourceNum=${s.number}"" ondragover=""event.preventDefault()"" ondrop=""event.preventDefault(); moveSource(dragSourceNum, ${s.number})""`
+        : '';
+      return `<div class=""src-btn"" id=""src_${s.number}"" ${dragAttrs} onclick=""switchSource(${s.number})"">` +
         `<span class=""src-num"">${s.number}</span>` +
         `<span class=""src-name"">${escapeHtml(s.name)}</span>` +
         `<span class=""src-status"" id=""src_st_${s.number}"">READY</span>` +
-      `</button>`
-    ).join('');
+        `<div class=""move-bar"">` +
+          `<button class=""mv-btn"" ${prevNum ? '' : 'disabled style=""opacity:0.35""'} onclick=""moveSource(${s.number}, ${prevNum}, event)"">◀</button>` +
+          `<button class=""mv-btn"" ${nextNum ? '' : 'disabled style=""opacity:0.35""'} onclick=""moveSource(${s.number}, ${nextNum}, event)"">▶</button>` +
+        `</div>` +
+      `</div>`;
+    }).join('');
   }
   for (const s of sources) {
     const btn = document.getElementById('src_' + s.number);
