@@ -1137,6 +1137,15 @@ namespace DecklinkSwitcher
             }
 
             bmp.WritePixels(new Int32Rect(0, 0, 480, 270), toDraw, 480 * 4, 0);
+            if (_webRemoteServer != null && _webRemoteServer.IsRunning)
+            {
+                long nowTicks = Environment.TickCount64;
+                if (nowTicks - _lastWebRemoteFrameTick >= 120)
+                {
+                    _lastWebRemoteFrameTick = nowTicks;
+                    _webRemoteServer.UpdatePgmFrame(toDraw);
+                }
+            }
         }
 
         private static unsafe void FillUyvySpan(byte* dst, int evenPixelCount, uint uyvyPattern)

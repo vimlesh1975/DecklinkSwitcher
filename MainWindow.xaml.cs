@@ -91,6 +91,8 @@ namespace DecklinkSwitcher
         public static AudioState StateYouTube = AudioState.AFV;
         public static AudioState StateSrt = AudioState.AFV;
         public static AudioState StateHtml = AudioState.AFV;
+        private WebRemoteServer? _webRemoteServer;
+        private long _lastWebRemoteFrameTick = 0;
         private System.Collections.Generic.List<LocalAudioInput> _activeMics = new();
         private LocalAudioInput? _mainMicInput;
         private CancellationTokenSource? _syntheticCts;
@@ -619,6 +621,9 @@ namespace DecklinkSwitcher
                     if (TxtSrtPassphrase != null) settings.SrtPassphrase = TxtSrtPassphrase.Text;
                     if (TxtSrtStreamId != null) settings.SrtStreamId = TxtSrtStreamId.Text;
                     if (TxtSrtUrl != null) settings.SrtUrl = TxtSrtUrl.Text.Trim();
+                    settings.WebRemoteEnabled = _webRemoteServer != null && _webRemoteServer.IsRunning;
+                    if (TxtWebRemotePort != null && int.TryParse(TxtWebRemotePort.Text.Trim(), out int wrPort))
+                        settings.WebRemotePort = Math.Clamp(wrPort, 1024, 65535);
 
                     settings.LogoFilePath = _logoFilePath ?? "";
                     settings.LogoOverlayEnabled = IsLogoOverlayEnabled;
@@ -743,6 +748,7 @@ namespace DecklinkSwitcher
                 if (_htmlOverlaySource != null) _htmlOverlaySource.Dispose();
                 HtmlBrowserSource.ShutdownCef();
                 _systemAudioSource?.Dispose();
+                try { _webRemoteServer?.Dispose(); } catch { }
                 try { _mainMicInput?.Dispose(); } catch { }
                 foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
                 SystemAudioPlayer.Shutdown();
@@ -1231,6 +1237,11 @@ namespace DecklinkSwitcher
                 {
                     _isUpdatingSrtUrl = false;
                 }
+
+                if (TxtWebRemotePort != null)
+                    TxtWebRemotePort.Text = (settings.WebRemotePort >= 1024 && settings.WebRemotePort <= 65535 ? settings.WebRemotePort : 8088).ToString();
+                if (settings.WebRemoteEnabled)
+                    StartWebRemote();
                 
                 // Initialize recording profiles
                 var profiles = new[]

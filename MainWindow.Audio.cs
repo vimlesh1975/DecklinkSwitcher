@@ -25,6 +25,7 @@ namespace DecklinkSwitcher
         
         public static System.Collections.Concurrent.ConcurrentDictionary<string, float> DynamicMicLevels = new();
         public static System.Collections.Concurrent.ConcurrentDictionary<string, AudioState> DynamicMicStates = new();
+        internal static volatile WebRemoteServer? ActiveWebRemoteServer;
         
         private sealed class AudioFifo
         {
@@ -534,6 +535,11 @@ namespace DecklinkSwitcher
             
             int volL = (maxL * 100) / 32768;
             int volR = (maxR * 100) / 32768;
+
+            if (ActiveWebRemoteServer is { IsRunning: true } wr)
+            {
+                wr.PushPgmAudio(outBuffer, totalSamples, volL, volR);
+            }
             
             if (activeSourceType == 1 || activeSourceType == 3)
             {

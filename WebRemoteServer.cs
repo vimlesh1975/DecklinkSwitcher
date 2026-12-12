@@ -1,0 +1,556 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DecklinkSwitcher
+{
+    public sealed class WebRemoteServer : IDisposable
+    {
+        private TcpListener? _listener;
+        private CancellationTokenSource? _cts;
+        private Task? _acceptTask;
+        private readonly object _frameLock = new();
+        private readonly byte[] _pgmBgra480 = new byte[480 * 270 * 4];
+        private volatile bool _hasFrame = false;
+
+        private readonly object _audioLock = new();
+        private readonly List<(long Seq, byte[] Pcm)> _audioChunks = new();
+        private long _audioSeq = 0;
+        public volatile int AudioLevelL;
+        public volatile int AudioLevelR;
+
+        public Func<string>? GetStateJson { get; set; }
+        public Func<int, bool>? SwitchSourceByNumber { get; set; }
+        public Action<string>? ToggleOverlay { get; set; }
+        public Action<string>? OnLog { get; set; }
+
+        public bool IsRunning => _listener != null && _cts != null && !_cts.IsCancellationRequested;
+        public int Port { get; private set; } = 25000;
+
+        public void Start(int port)
+        {
+            Stop();
+            Port = Math.Clamp(port, 1024, 65535);
+            _cts = new CancellationTokenSource();
+            _listener = new TcpListener(IPAddress.Any, Port);
+            _listener.Start();
+            var ct = _cts.Token;
+            _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
+            OnLog?.Invoke($"[WebRemote] Started on port {Port}");
+        }
+
+        public void Stop()
+        {
+            try { _cts?.Cancel(); } catch { }
+            try { _listener?.Stop(); } catch { }
+            _listener = null;
+            _cts?.Dispose();
+            _cts = null;
+            _acceptTask = null;
+        }
+
+        public void UpdatePgmFrame(byte[] bgra480)
+        {
+            if (!IsRunning || bgra480 == null || bgra480.Length < _pgmBgra480.Length) return;
+            lock (_frameLock)
+            {
+                Buffer.BlockCopy(bgra480, 0, _pgmBgra480, 0, _pgmBgra480.Length);
+                _hasFrame = true;
+            }
+        }
+
+        public void PushPgmAudio(IntPtr pcmInt16Ptr, int totalSamples, int volL, int volR)
+        {
+            if (!IsRunning || pcmInt16Ptr == IntPtr.Zero || totalSamples <= 0) return;
+            AudioLevelL = volL;
+            AudioLevelR = volR;
+            byte[] bytes = new byte[totalSamples * 2];
+            Marshal.Copy(pcmInt16Ptr, bytes, 0, bytes.Length);
+            lock (_audioLock)
+            {
+                _audioSeq++;
+                _audioChunks.Add((_audioSeq, bytes));
+                while (_audioChunks.Count > 50)
+                    _audioChunks.RemoveAt(0);
+            }
+        }
+
+        private (long LatestSeq, byte[] PcmBytes) GetAudioSince(long sinceSeq)
+        {
+            lock (_audioLock)
+            {
+                long latest = _audioSeq;
+                if (_audioChunks.Count == 0 || sinceSeq >= latest)
+                    return (latest, Array.Empty<byte>());
+
+                // If client is new or fell > ~240ms behind, only send recent ~120ms to keep latency low
+                var selected = sinceSeq <= 0 || (latest - sinceSeq) > 10
+                    ? _audioChunks.Skip(Math.Max(0, _audioChunks.Count - 3)).ToList()
+                    : _audioChunks.Where(c => c.Seq > sinceSeq).ToList();
+
+                if (selected.Count == 0) return (latest, Array.Empty<byte>());
+                int totalLen = selected.Sum(c => c.Pcm.Length);
+                byte[] combined = new byte[totalLen];
+                int offset = 0;
+                foreach (var c in selected)
+                {
+                    Buffer.BlockCopy(c.Pcm, 0, combined, offset, c.Pcm.Length);
+                    offset += c.Pcm.Length;
+                }
+                return (latest, combined);
+            }
+        }
+
+        public static List<string> GetLanUrls(int port)
+        {
+            var urls = new List<string>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    var ipProps = ni.GetIPProperties();
+                    foreach (var ua in ipProps.UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                        {
+                            urls.Add($"http://{ua.Address}:{port}/");
+                        }
+                    }
+                }
+            }
+            catch { }
+            if (urls.Count == 0)
+                urls.Add($"http://localhost:{port}/");
+            return urls;
+        }
+
+        private async Task AcceptLoopAsync(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested && _listener != null)
+            {
+                try
+                {
+                    var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                    _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+                }
+                catch (OperationCanceledException) { break; }
+                catch (ObjectDisposedException) { break; }
+                catch { }
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+        {
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 5000;
+                    client.SendTimeout = 5000;
+                    using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
+
+                    string? requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(requestLine)) return;
+
+                    // Drain headers
+                    string? line;
+                    while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct).ConfigureAwait(false))) { }
+
+                    var parts = requestLine.Split(' ');
+                    if (parts.Length < 2) return;
+                    string method = parts[0].ToUpperInvariant();
+                    string rawTarget = parts[1];
+
+                    string path = rawTarget;
+                    string query = "";
+                    int qIdx = rawTarget.IndexOf('?');
+                    if (qIdx >= 0)
+                    {
+                        path = rawTarget.Substring(0, qIdx);
+                        query = rawTarget.Substring(qIdx + 1);
+                    }
+
+                    if (path == "/" || path == "/index.html")
+                    {
+                        await SendResponseAsync(stream, "200 OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(HtmlPage), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/state")
+                    {
+                        string json = GetStateJson?.Invoke() ?? "{}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/pgm.jpg")
+                    {
+                        byte[] jpg = EncodePgmJpeg();
+                        await SendResponseAsync(stream, "200 OK", "image/jpeg", jpg, ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/audio")
+                    {
+                        long since = long.TryParse(ParseQueryString(query, "since"), out long s) ? s : 0;
+                        var (latestSeq, pcm) = GetAudioSince(since);
+                        await SendResponseAsync(stream, "200 OK", "application/octet-stream", pcm, ct, $"X-Audio-Seq: {latestSeq}\r\nAccess-Control-Expose-Headers: X-Audio-Seq\r\n").ConfigureAwait(false);
+                    }
+                    else if (path == "/api/switch" && (method == "POST" || method == "GET"))
+                    {
+                        int num = ParseQueryInt(query, "num", -1);
+                        bool ok = num > 0 && (SwitchSourceByNumber?.Invoke(num) ?? false);
+                        string resp = ok ? "{\"ok\":true}" : "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/overlay" && (method == "POST" || method == "GET"))
+                    {
+                        string target = ParseQueryString(query, "target");
+                        if (!string.IsNullOrEmpty(target))
+                            ToggleOverlay?.Invoke(target);
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("Not Found"), ct).ConfigureAwait(false);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private byte[] EncodePgmJpeg()
+        {
+            byte[] local = new byte[480 * 270 * 4];
+            lock (_frameLock)
+            {
+                if (_hasFrame)
+                    Buffer.BlockCopy(_pgmBgra480, 0, local, 0, local.Length);
+            }
+
+            using var bmp = new Bitmap(480, 270, PixelFormat.Format32bppArgb);
+            var rect = new Rectangle(0, 0, 480, 270);
+            var data = bmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                Marshal.Copy(local, 0, data.Scan0, local.Length);
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+
+            using var ms = new MemoryStream();
+            var jpgEncoder = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            if (jpgEncoder != null)
+            {
+                using var ep = new EncoderParameters(1);
+                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 70L);
+                bmp.Save(ms, jpgEncoder, ep);
+            }
+            else
+            {
+                bmp.Save(ms, ImageFormat.Jpeg);
+            }
+            return ms.ToArray();
+        }
+
+        private static async Task SendResponseAsync(NetworkStream stream, string status, string contentType, byte[] body, CancellationToken ct, string extraHeaders = "")
+        {
+            string headers =
+                $"HTTP/1.1 {status}\r\n" +
+                $"Content-Type: {contentType}\r\n" +
+                $"Content-Length: {body.Length}\r\n" +
+                "Cache-Control: no-store, no-cache, must-revalidate\r\n" +
+                "Access-Control-Allow-Origin: *\r\n" +
+                extraHeaders +
+                "Connection: close\r\n\r\n";
+            byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
+            await stream.WriteAsync(headerBytes, 0, headerBytes.Length, ct).ConfigureAwait(false);
+            await stream.WriteAsync(body, 0, body.Length, ct).ConfigureAwait(false);
+            await stream.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        private static int ParseQueryInt(string query, string key, int defaultValue)
+        {
+            string val = ParseQueryString(query, key);
+            return int.TryParse(val, out int parsed) ? parsed : defaultValue;
+        }
+
+        private static string ParseQueryString(string query, string key)
+        {
+            if (string.IsNullOrEmpty(query)) return "";
+            foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = pair.IndexOf('=');
+                if (eq > 0 && string.Equals(pair.Substring(0, eq), key, StringComparison.OrdinalIgnoreCase))
+                    return Uri.UnescapeDataString(pair.Substring(eq + 1));
+            }
+            return "";
+        }
+
+        public void Dispose() => Stop();
+
+        private const string HtmlPage = @"<!DOCTYPE html>
+<html lang=""en"">
+<head>
+<meta charset=""utf-8"">
+<meta name=""viewport"" content=""width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"">
+<title>DeckLink Switcher — Web Remote &amp; Tally</title>
+<style>
+  :root { --bg:#0d111a; --card:#161c2a; --border:#2a344a; --text:#e5ecf6; --dim:#8b9bb4; --red:#dc2626; --green:#16a34a; --blue:#2563eb; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  body { background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; background:#111622; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  .onair { display:flex; align-items:center; gap:10px; background:#231215; border:1.5px solid var(--red); border-radius:8px; padding:6px 12px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#ef4444; box-shadow:0 0 8px #ef4444; }
+  .pgm-num { font-size:22px; font-weight:900; color:#93c5fd; }
+  .pgm-name { font-size:15px; font-weight:700; }
+  .tabs { display:flex; gap:6px; }
+  .tab { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 14px; font-weight:700; cursor:pointer; }
+  .tab.active { background:var(--blue); border-color:#3b82f6; }
+  .badges { display:flex; gap:6px; flex-wrap:wrap; }
+  .badge { font-size:11px; font-weight:800; padding:4px 8px; border-radius:6px; background:#1e2638; color:var(--dim); border:1px solid var(--border); }
+  .badge.live { background:#7f1d1d; color:#fecaca; border-color:#ef4444; }
+  .main { padding:14px; flex:1; display:flex; flex-direction:column; gap:14px; max-width:1200px; width:100%; margin:0 auto; }
+  .preview-wrap { display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; }
+  .preview-wrap img { width:100%; max-width:480px; aspect-ratio:16/9; background:#000; border-radius:6px; object-fit:contain; border:1px solid #2b354b; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; }
+  .src-btn { position:relative; background:var(--card); border:2px solid var(--border); border-radius:10px; padding:14px 10px; color:var(--text); cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:84px; transition:transform .06s; user-select:none; -webkit-tap-highlight-color:transparent; }
+  .src-btn:active { transform:scale(0.97); }
+  .src-btn.active { background:#7f1d1d; border-color:#ef4444; box-shadow:0 0 14px rgba(239,68,68,.35); }
+  .src-btn.offline { opacity:0.45; }
+  .src-num { position:absolute; top:6px; left:8px; font-size:14px; font-weight:900; color:#93c5fd; background:#0f172a; border:1px solid #475569; border-radius:5px; padding:1px 7px; }
+  .src-name { font-size:14px; font-weight:700; margin-top:14px; word-break:break-word; }
+  .src-status { font-size:10px; color:var(--dim); margin-top:4px; text-transform:uppercase; }
+  .overlays { display:flex; gap:8px; flex-wrap:wrap; }
+  .ov-btn { flex:1; min-width:110px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); font-weight:700; cursor:pointer; }
+  .ov-btn.on { background:#14532d; border-color:#22c55e; color:#dcfce7; }
+  .meters { display:flex; align-items:center; gap:4px; }
+  .mbar { width:7px; height:24px; background:#0b0f18; border:1px solid var(--border); border-radius:3px; overflow:hidden; display:flex; align-items:flex-end; }
+  .mfill { width:100%; background:#22c55e; height:0%; transition:height 0.08s linear; }
+  .audio-btn { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-weight:700; cursor:pointer; }
+  .audio-btn.on { background:#14532d; border-color:#22c55e; color:#dcfce7; }
+  .tally-view { display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; border-radius:14px; padding:24px; text-align:center; border:3px solid var(--border); background:#111622; min-height:70vh; }
+  .tally-view.onair-tally { background:#b91c1c; border-color:#fca5a5; color:#fff; }
+  .tally-state { font-size:48px; font-weight:900; letter-spacing:2px; margin:12px 0; }
+  .tally-src { font-size:26px; font-weight:700; opacity:0.95; }
+  select { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-size:15px; font-weight:700; }
+</style>
+</head>
+<body>
+  <div class=""topbar"">
+    <div class=""onair"">
+      <div class=""dot""></div>
+      <span class=""pgm-num"" id=""pgmNum"">#-</span>
+      <span class=""pgm-name"" id=""pgmName"">Connecting...</span>
+      <div class=""meters"" title=""PGM Audio Level"">
+        <div class=""mbar""><div class=""mfill"" id=""mL""></div></div>
+        <div class=""mbar""><div class=""mfill"" id=""mR""></div></div>
+      </div>
+    </div>
+    <div class=""badges"" id=""outBadges""></div>
+    <div class=""tabs"">
+      <button class=""audio-btn"" id=""btnAudio"" onclick=""togglePgmAudio()"">🔇 Audio: OFF</button>
+      <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
+      <button class=""tab"" id=""tabTally"" onclick=""setMode('tally')"">🔴 Tally</button>
+    </div>
+  </div>
+
+  <div class=""main"" id=""switcherView"">
+    <div class=""preview-wrap"">
+      <div style=""display:flex;justify-content:space-between;width:100%;max-width:480px;align-items:center;font-size:12px;color:var(--dim);"">
+        <span>PGM LIVE PREVIEW</span>
+        <label style=""cursor:pointer;""><input type=""checkbox"" id=""chkPreview"" checked> Live Image</label>
+      </div>
+      <img id=""pgmImg"" alt=""PGM Preview"">
+    </div>
+
+    <div class=""overlays"" id=""overlayBar""></div>
+    <div class=""grid"" id=""sourceGrid""></div>
+  </div>
+
+  <div class=""main"" id=""tallyWrapper"" style=""display:none;"">
+    <div style=""display:flex;align-items:center;justify-content:center;gap:10px;"">
+      <label for=""tallySelect"" style=""font-weight:700;"">Monitor Source:</label>
+      <select id=""tallySelect"" onchange=""localStorage.setItem('tallyNum', this.value); render();""></select>
+    </div>
+    <div class=""tally-view"" id=""tallyBox"">
+      <div id=""tallyNumBig"" style=""font-size:72px;font-weight:900;"">#1</div>
+      <div class=""tally-state"" id=""tallyStateText"">STANDBY</div>
+      <div class=""tally-src"" id=""tallySrcName"">-</div>
+    </div>
+  </div>
+
+<script>
+let lastState = null;
+let mode = localStorage.getItem('remoteMode') || 'switcher';
+
+function setMode(m) {
+  mode = m;
+  localStorage.setItem('remoteMode', m);
+  document.getElementById('switcherView').style.display = m === 'switcher' ? 'flex' : 'none';
+  document.getElementById('tallyWrapper').style.display = m === 'tally' ? 'flex' : 'none';
+  document.getElementById('tabSwitcher').classList.toggle('active', m === 'switcher');
+  document.getElementById('tabTally').classList.toggle('active', m === 'tally');
+  render();
+}
+
+async function switchSource(num) {
+  try {
+    await fetch('/api/switch?num=' + num, { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
+async function toggleOverlay(target) {
+  try {
+    await fetch('/api/overlay?target=' + encodeURIComponent(target), { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
+function render() {
+  if (!lastState) return;
+  document.getElementById('pgmNum').textContent = lastState.activeNumber ? ('#' + lastState.activeNumber) : '#-';
+  document.getElementById('pgmName').textContent = lastState.activeName || 'Unknown';
+  document.getElementById('mL').style.height = Math.min(100, Math.max(0, lastState.audioL || 0)) + '%';
+  document.getElementById('mR').style.height = Math.min(100, Math.max(0, lastState.audioR || 0)) + '%';
+
+  const o = lastState.outputs || {};
+  const badges = [
+    ['REC', o.recording], ['YT1', o.stream1], ['YT2', o.stream2],
+    ['FB', o.fb], ['NDI', o.ndi], ['SRT', o.srt]
+  ].map(([lbl, on]) => `<span class=""badge ${on ? 'live' : ''}"">${lbl}</span>`).join('');
+  document.getElementById('outBadges').innerHTML = badges;
+
+  const ov = lastState.overlays || {};
+  document.getElementById('overlayBar').innerHTML =
+    `<button class=""ov-btn ${ov.html ? 'on' : ''}"" onclick=""toggleOverlay('html')"">HTML CG: ${ov.html ? 'ON' : 'OFF'}</button>` +
+    `<button class=""ov-btn ${ov.ndi ? 'on' : ''}"" onclick=""toggleOverlay('ndi')"">NDI CG: ${ov.ndi ? 'ON' : 'OFF'}</button>` +
+    `<button class=""ov-btn ${ov.logo ? 'on' : ''}"" onclick=""toggleOverlay('logo')"">LOGO: ${ov.logo ? 'ON' : 'OFF'}</button>`;
+
+  const sources = lastState.sources || [];
+  document.getElementById('sourceGrid').innerHTML = sources.map(s =>
+    `<button class=""src-btn ${s.isActive ? 'active' : ''} ${!s.isAvailable ? 'offline' : ''}"" onclick=""switchSource(${s.number})"">` +
+      `<span class=""src-num"">${s.number}</span>` +
+      `<span class=""src-name"">${escapeHtml(s.name)}</span>` +
+      `<span class=""src-status"">${s.isActive ? 'ON AIR' : (s.isAvailable ? 'READY' : 'OFFLINE')}</span>` +
+    `</button>`
+  ).join('');
+
+  const sel = document.getElementById('tallySelect');
+  const savedNum = parseInt(localStorage.getItem('tallyNum') || '1', 10);
+  if (sel.options.length !== sources.length) {
+    sel.innerHTML = sources.map(s => `<option value=""${s.number}"">#${s.number} — ${escapeHtml(s.name)}</option>`).join('');
+    if (sources.some(s => s.number === savedNum)) sel.value = String(savedNum);
+  }
+  const watchNum = parseInt(sel.value || '1', 10);
+  const watched = sources.find(s => s.number === watchNum);
+  const isOnAir = watched ? watched.isActive : (lastState.activeNumber === watchNum);
+  const box = document.getElementById('tallyBox');
+  box.classList.toggle('onair-tally', !!isOnAir);
+  document.getElementById('tallyNumBig').textContent = '#' + watchNum;
+  document.getElementById('tallyStateText').textContent = isOnAir ? 'ON AIR' : 'STANDBY';
+  document.getElementById('tallySrcName').textContent = watched ? watched.name : 'Unknown';
+}
+
+function escapeHtml(t) {
+  return String(t || '').replace(/[&<>""']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','""':'&quot;',""'"":'&#39;'}[c]));
+}
+
+async function pollState() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    if (r.ok) {
+      lastState = await r.json();
+      render();
+    }
+  } catch (e) {}
+}
+
+let audioCtx = null;
+let audioEnabled = false;
+let audioSeq = 0;
+let nextAudioTime = 0;
+let audioPolling = false;
+
+async function togglePgmAudio() {
+  const btn = document.getElementById('btnAudio');
+  if (!audioEnabled) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx) audioCtx = new AC({ sampleRate: 48000 });
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    audioEnabled = true;
+    audioSeq = 0;
+    nextAudioTime = audioCtx.currentTime + 0.08;
+    btn.textContent = '🔊 Audio: ON';
+    btn.classList.add('on');
+    pumpAudio();
+  } else {
+    audioEnabled = false;
+    btn.textContent = '🔇 Audio: OFF';
+    btn.classList.remove('on');
+  }
+}
+
+async function pumpAudio() {
+  if (!audioEnabled || audioPolling) return;
+  audioPolling = true;
+  try {
+    while (audioEnabled) {
+      const r = await fetch('/api/audio?since=' + audioSeq, { cache: 'no-store' });
+      if (!r.ok) { await new Promise(res => setTimeout(res, 60)); continue; }
+      const seqHdr = parseInt(r.headers.get('X-Audio-Seq') || '0', 10);
+      if (seqHdr > 0) audioSeq = seqHdr;
+      const buf = await r.arrayBuffer();
+      if (buf.byteLength >= 4 && audioCtx) {
+        const i16 = new Int16Array(buf);
+        const frames = Math.floor(i16.length / 2);
+        const ab = audioCtx.createBuffer(2, frames, 48000);
+        const chL = ab.getChannelData(0);
+        const chR = ab.getChannelData(1);
+        for (let i = 0; i < frames; i++) {
+          chL[i] = i16[i * 2] / 32768.0;
+          chR[i] = i16[i * 2 + 1] / 32768.0;
+        }
+        const now = audioCtx.currentTime;
+        if (nextAudioTime < now + 0.01 || nextAudioTime > now + 0.30) {
+          nextAudioTime = now + 0.08;
+        }
+        const src = audioCtx.createBufferSource();
+        src.buffer = ab;
+        src.connect(audioCtx.destination);
+        src.start(nextAudioTime);
+        nextAudioTime += frames / 48000.0;
+      }
+      await new Promise(res => setTimeout(res, 35));
+    }
+  } catch (e) {
+    if (audioEnabled) setTimeout(pumpAudio, 250);
+  } finally {
+    audioPolling = false;
+  }
+}
+
+setMode(mode);
+pollState();
+setInterval(pollState, 350);
+setInterval(() => {
+  if (mode === 'switcher' && document.getElementById('chkPreview').checked) {
+    document.getElementById('pgmImg').src = '/api/pgm.jpg?t=' + Date.now();
+  }
+}, 250);
+</script>
+</body>
+</html>";
+    }
+}
+

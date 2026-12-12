@@ -3989,6 +3989,202 @@ namespace DecklinkSwitcher
             return null;
         }
 
+        internal string BuildWebRemoteStateJson()
+        {
+            int? activeNumber = GetActiveSourceNumber();
+            string activeName = TxtPgmActiveSource?.Text ?? ActiveInputName ?? "Unknown";
+            var sourcesList = new System.Collections.Generic.List<object>();
+
+            if (SwitcherPanel != null)
+            {
+                for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+                {
+                    if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                    if (fe == TileSystemAudio || fe == TileMicrophone) continue;
+
+                    int num = i + 1;
+                    string name = $"Source {num}";
+                    bool isAvailable = true;
+
+                    if (fe.DataContext is DeckLinkInputViewModel dl)
+                    {
+                        name = dl.DisplayName;
+                        isAvailable = dl.Device != null && dl.Device.HasValidSignal;
+                    }
+                    else if (fe.DataContext is ScreenInputViewModel scr)
+                    {
+                        name = scr.DisplayName;
+                    }
+                    else if (fe.DataContext is WebcamInputViewModel cam)
+                    {
+                        name = cam.DisplayName;
+                        isAvailable = cam.Source != null && cam.Source.IsRunning;
+                    }
+                    else if (fe == TileMedia) { name = "Local Video"; isAvailable = _mediaSource != null && _mediaSource.HasActiveMedia; }
+                    else if (fe == TileColorBars) { name = "Color Bars"; }
+                    else if (fe == TileMatte) { name = "Matte"; }
+                    else if (fe == TileYouTube) { name = "YouTube Live"; isAvailable = _youtubeSource != null && _youtubeSource.IsStreaming; }
+                    else if (fe == TileHtmlSource) { name = "HTML / Web"; isAvailable = _htmlSource != null && _htmlSource.IsRunning; }
+                    else if (fe == TileNdi) { name = "NDI Source"; isAvailable = _ndiSource != null && _ndiSource.IsStreaming; }
+                    else if (fe == TileSrt) { name = "SRT Input"; isAvailable = _srtSource != null && _srtSource.IsStreaming; }
+                    else if (fe == TileComposite) { name = "Multi-Box"; }
+                    else if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
+                    {
+                        var comp = _extraCompositeScenes.FirstOrDefault(s => string.Equals(s.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                        if (comp != null)
+                        {
+                            name = comp.Config.Name;
+                        }
+                        else
+                        {
+                            var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => string.Equals(x.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                            if (extra == null) continue;
+                            name = extra.Config.Name;
+                            isAvailable = extra.Config.Kind switch
+                            {
+                                "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
+                                "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
+                                "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                                "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
+                                "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
+                                _ => true
+                            };
+                        }
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    sourcesList.Add(new
+                    {
+                        number = num,
+                        name,
+                        isActive = activeNumber.HasValue && activeNumber.Value == num,
+                        isAvailable
+                    });
+                }
+            }
+
+            var payload = new
+            {
+                activeNumber,
+                activeName,
+                audioL = _webRemoteServer?.AudioLevelL ?? 0,
+                audioR = _webRemoteServer?.AudioLevelR ?? 0,
+                sources = sourcesList,
+                overlays = new
+                {
+                    html = IsHtmlOverlayEnabled,
+                    ndi = IsNdiOverlayEnabled,
+                    logo = IsLogoOverlayEnabled
+                },
+                outputs = new
+                {
+                    recording = LclRecorder?.IsRecording == true,
+                    stream1 = YtStreamer?.IsStreaming == true,
+                    stream2 = YtStreamer2?.IsStreaming == true,
+                    fb = FbStreamer?.IsStreaming == true,
+                    ndi = NdiOut?.IsRunning == true,
+                    srt = SrtOut?.IsStreaming == true
+                }
+            };
+            return System.Text.Json.JsonSerializer.Serialize(payload);
+        }
+
+        private void BtnWebRemote_Click(object sender, RoutedEventArgs e)
+        {
+            if (_webRemoteServer != null && _webRemoteServer.IsRunning)
+                StopWebRemote();
+            else
+                StartWebRemote();
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenWebRemote_Click(object sender, RoutedEventArgs e)
+        {
+            if (_webRemoteServer == null || !_webRemoteServer.IsRunning) return;
+            string url = $"http://localhost:{_webRemoteServer.Port}/";
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+
+        private void StartWebRemote()
+        {
+            int port = 8088;
+            if (TxtWebRemotePort != null && int.TryParse(TxtWebRemotePort.Text.Trim(), out int parsed))
+                port = Math.Clamp(parsed, 1024, 65535);
+
+            try
+            {
+                _webRemoteServer?.Dispose();
+                _webRemoteServer = new WebRemoteServer
+                {
+                    OnLog = Log,
+                    GetStateJson = () => Dispatcher.Invoke(BuildWebRemoteStateJson),
+                    SwitchSourceByNumber = num => Dispatcher.Invoke(() => SwitchToSourceByNumber(num)),
+                    ToggleOverlay = target => Dispatcher.BeginInvoke(() =>
+                    {
+                        switch (target.ToLowerInvariant())
+                        {
+                            case "html":
+                                BtnToggleHtmlOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "ndi":
+                                BtnToggleNdiOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "logo":
+                                BtnToggleLogo?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                        }
+                    })
+                };
+                _webRemoteServer.Start(port);
+                ActiveWebRemoteServer = _webRemoteServer;
+
+                var urls = WebRemoteServer.GetLanUrls(_webRemoteServer.Port);
+                if (TxtWebRemoteUrl != null) TxtWebRemoteUrl.Text = string.Join("  |  ", urls);
+                if (TxtWebRemoteStatus != null)
+                {
+                    TxtWebRemoteStatus.Text = " • LIVE";
+                    TxtWebRemoteStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x4a, 0xde, 0x80));
+                }
+                if (BtnWebRemote != null)
+                {
+                    BtnWebRemote.Content = "STOP REMOTE";
+                    BtnWebRemote.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xc6, 0x28, 0x28));
+                    BtnWebRemote.Foreground = System.Windows.Media.Brushes.White;
+                }
+                if (BtnOpenWebRemote != null) BtnOpenWebRemote.IsEnabled = true;
+            }
+            catch (Exception ex)
+            {
+                Log($"[WebRemote] Failed to start on port {port}: {ex.Message}");
+                if (TxtWebRemoteUrl != null) TxtWebRemoteUrl.Text = $"Error: {ex.Message}";
+                StopWebRemote();
+            }
+        }
+
+        private void StopWebRemote()
+        {
+            ActiveWebRemoteServer = null;
+            try { _webRemoteServer?.Dispose(); } catch { }
+            _webRemoteServer = null;
+            if (TxtWebRemoteStatus != null)
+            {
+                TxtWebRemoteStatus.Text = " • STOPPED";
+                TxtWebRemoteStatus.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextDim");
+            }
+            if (BtnWebRemote != null)
+            {
+                BtnWebRemote.Content = "START REMOTE";
+                BtnWebRemote.SetResourceReference(System.Windows.Controls.Button.BackgroundProperty, "SourceButtonBg");
+                BtnWebRemote.SetResourceReference(System.Windows.Controls.Button.ForegroundProperty, "SourceButtonText");
+            }
+            if (BtnOpenWebRemote != null) BtnOpenWebRemote.IsEnabled = false;
+            if (TxtWebRemoteUrl != null && !TxtWebRemoteUrl.Text.StartsWith("Error:", StringComparison.Ordinal))
+                TxtWebRemoteUrl.Text = "Start remote to view LAN URL";
+        }
+
         internal bool SwitchToSourceByNumber(int oneBasedNumber)
         {
             if (SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
