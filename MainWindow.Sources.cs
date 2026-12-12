@@ -755,6 +755,7 @@ namespace DecklinkSwitcher
                 SwitcherPanel.Children.Add(border);
             }
 
+            UpdateSourceNumbers();
             return scene;
         }
 
@@ -767,6 +768,7 @@ namespace DecklinkSwitcher
             _extraCompositeScenes.Remove(scene);
             SwitcherPanel.Children.Remove(scene.TileBorder);
             SyncCompositeSourceFlags();
+            UpdateSourceNumbers();
 
             UpdatePgmActiveSourceLabel();
             SaveCurrentSettings();
@@ -2739,6 +2741,7 @@ namespace DecklinkSwitcher
             extra.TileBorder = tile;
             SwitcherPanel.Children.Add(tile);
             UpdateProgramSourceFlags();
+            UpdateSourceNumbers();
             return extra;
         }
 
@@ -2751,6 +2754,7 @@ namespace DecklinkSwitcher
             }
             lock (_extraSourcesLock) _extraSources.Remove(extra);
             SwitcherPanel.Children.Remove(extra.TileBorder);
+            UpdateSourceNumbers();
             try { extra.MediaSeekTimer?.Stop(); } catch { }
             try { extra.HtmlSource?.Dispose(); } catch { }
             try { extra.CallReturnPub?.Dispose(); } catch { }
@@ -3572,6 +3576,7 @@ namespace DecklinkSwitcher
                             {
                                 SwitcherPanel.Children.RemoveAt(oldIndex);
                                 SwitcherPanel.Children.Insert(i, _draggedTile);
+                                UpdateSourceNumbers();
                             }
                             break;
                         }
@@ -3672,10 +3677,71 @@ namespace DecklinkSwitcher
                         SwitcherPanel.Children.Add(el);
                     }
                 }
+                UpdateSourceNumbers();
             }
             catch (Exception ex)
             {
                 Log("ApplySavedSourceOrder error: " + ex.Message);
+            }
+        }
+
+        private void UpdateSourceNumbers()
+        {
+            if (SwitcherPanel == null) return;
+            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            {
+                var child = SwitcherPanel.Children[i];
+                var border = child as System.Windows.Controls.Border;
+                if (border == null && child is DependencyObject dobj && System.Windows.Media.VisualTreeHelper.GetChildrenCount(dobj) > 0)
+                {
+                    border = System.Windows.Media.VisualTreeHelper.GetChild(dobj, 0) as System.Windows.Controls.Border;
+                }
+                if (border == null) continue;
+
+                string numText = (i + 1).ToString();
+                if (border.Child is System.Windows.Controls.Grid existingHost && Equals(existingHost.Tag, "SourceNumHost"))
+                {
+                    foreach (var c in existingHost.Children)
+                    {
+                        if (c is System.Windows.Controls.Border b && Equals(b.Tag, "SourceNumBadge") && b.Child is System.Windows.Controls.TextBlock tb)
+                        {
+                            tb.Text = numText;
+                            break;
+                        }
+                    }
+                    continue;
+                }
+
+                var inner = border.Child;
+                border.Child = null;
+                var host = new System.Windows.Controls.Grid { Tag = "SourceNumHost" };
+                if (inner != null) host.Children.Add(inner);
+
+                var badgeText = new System.Windows.Controls.TextBlock
+                {
+                    Text = numText,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253)),
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var badge = new System.Windows.Controls.Border
+                {
+                    Tag = "SourceNumBadge",
+                    Child = badgeText,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 15, 23, 42)),
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(-2, -2, 0, 0),
+                    IsHitTestVisible = false
+                };
+                host.Children.Add(badge);
+                border.Child = host;
             }
         }
 
