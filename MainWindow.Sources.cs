@@ -57,6 +57,7 @@ namespace DecklinkSwitcher
             public System.Windows.Controls.Border? ColorSwatch { get; set; }
             public System.Windows.Controls.Button? StartStopButton { get; set; }
             public bool IsRunning { get; set; }
+            public volatile bool IsChromaEditorOpen;
 
             public DynamicExtraSource(ExtraSourceConfig config)
             {
@@ -115,6 +116,14 @@ namespace DecklinkSwitcher
                         if (l.Enabled && match(l.SourceKey))
                             return true;
                     }
+                }
+            }
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind == "ChromaKey" &&
+                    (match(extra.Config.ChromaFgSource) || match(extra.Config.ChromaBgSource)))
+                {
+                    return true;
                 }
             }
             return false;
@@ -207,6 +216,9 @@ namespace DecklinkSwitcher
 
             bool isSysAudioActive = (StateSystemAudio == AudioState.ON) || (StateSystemAudio == AudioState.AFV && _activeSourceType == 4);
             applySourceButtonStyle(BtnSystemAudio, isSysAudioActive);
+
+            bool isMicActive = _mainMicInput != null && (!DynamicMicStates.TryGetValue("MainMic", out var micSt) || micSt == AudioState.ON);
+            if (BtnMicrophone != null) applySourceButtonStyle(BtnMicrophone, isMicActive);
 
             ApplyOutputButtonStyle(BtnRecord, LclRecorder?.IsRecording == true, "STOP RECORDING", "START RECORDING");
             ApplyOutputButtonStyle(BtnStream, YtStreamer?.IsStreaming == true, "STOP STREAM", "START STREAM");
@@ -945,6 +957,24 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddChromaKey_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_chroma_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "ChromaKey",
+                Name = NextExtraSourceName("Chroma Key"),
+                ChromaFgSource = "",
+                ChromaBgSource = "Color Bars",
+                ChromaKeyHex = "#00B140",
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SyncCompositeSourceFlags();
+            SaveCurrentSettings();
+        }
+
         private void ActivateExtraSource(DynamicExtraSource extra)
         {
             if (_activeSourceType != 10 || _activeExtraSource != extra) BeginMixIfEnabled();
@@ -977,6 +1007,65 @@ namespace DecklinkSwitcher
             PushFullscreenPreviewFrame(LatestExtraSourceUyvy);
             UpdateProgramSourceFlags();
             Log($"Switched to {extra.Config.Name}");
+        }
+
+        private void RefreshChromaKeySingle(DynamicExtraSource extra, bool isPgm)
+        {
+            byte[]? fg = string.IsNullOrWhiteSpace(extra.Config.ChromaFgSource)
+                ? null
+                : ResolveCompositeSourceUyvy1080(extra.Config.ChromaFgSource);
+            byte[]? bg = (string.IsNullOrWhiteSpace(extra.Config.ChromaBgSource) ||
+                          string.Equals(extra.Config.ChromaBgSource, "Solid Color", StringComparison.OrdinalIgnoreCase))
+                ? null
+                : ResolveCompositeSourceUyvy1080(extra.Config.ChromaBgSource);
+
+            ChromaKeyProcessor.Composite(fg, bg, extra.Uyvy1080, extra.Preview480, extra.Config);
+            extra.HasFrame = true;
+
+            if (isPgm)
+            {
+                lock (_pgmLock)
+                {
+                    if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                        LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                    Buffer.BlockCopy(extra.Uyvy1080, 0, LatestExtraSourceUyvy, 0, extra.Uyvy1080.Length);
+                }
+            }
+
+            byte[] prevCopy = new byte[extra.Preview480.Length];
+            Buffer.BlockCopy(extra.Preview480, 0, prevCopy, 0, prevCopy.Length);
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prevCopy, 480 * 4, 0);
+                if (isPgm && _activeSourceType == 10 && _activeExtraSource == extra)
+                {
+                    WritePgmPreviewFrame(prevCopy);
+                }
+            });
+        }
+
+        private void RefreshAllChromaKeyThumbnails(ref int tick, bool force = false)
+        {
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind != "ChromaKey") continue;
+                if (_activeSourceType == 10 && _activeExtraSource == extra) continue;
+                if (extra.IsChromaEditorOpen || force)
+                {
+                    RefreshChromaKeySingle(extra, false);
+                }
+            }
+        }
+
+        private void RefreshAllChromaKeyEditorsOnly()
+        {
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind == "ChromaKey" && extra.IsChromaEditorOpen)
+                {
+                    RefreshChromaKeySingle(extra, false);
+                }
+            }
         }
 
         private void UpdateExtraMatteBuffers(DynamicExtraSource extra)
@@ -1138,13 +1227,16 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "Media" ? "🎬 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
                 Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 232, 255)),
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(26, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = "Double-click to rename"
@@ -2720,6 +2812,66 @@ namespace DecklinkSwitcher
                     statusTxt.Text = "Stopped";
                 };
             }
+            else if (cfg.Kind == "ChromaKey")
+            {
+                var infoTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(cfg.ChromaFgSource)
+                        ? "FG: (None) → BG: " + cfg.ChromaBgSource
+                        : $"{cfg.ChromaFgSource} → {cfg.ChromaBgSource}",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = infoTxt;
+                stack.Children.Add(infoTxt);
+
+                var btnKeySettings = new System.Windows.Controls.Button
+                {
+                    Content = "⚙ Chroma Key Settings",
+                    Height = 26,
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 101, 52)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                btnKeySettings.Click += (_, __) =>
+                {
+                    extra.IsChromaEditorOpen = true;
+                    try
+                    {
+                        var dlg = new ChromaKeyEditorWindow(
+                            cfg,
+                            BuildCompositeSourceList(),
+                            extra.PreviewBitmap,
+                            (nx, ny) => ChromaKeyProcessor.SampleUyvyColorHex(ResolveCompositeSourceUyvy1080(cfg.ChromaFgSource), nx, ny),
+                            () =>
+                            {
+                                infoTxt.Text = string.IsNullOrWhiteSpace(cfg.ChromaFgSource)
+                                    ? "FG: (None) → BG: " + cfg.ChromaBgSource
+                                    : $"{cfg.ChromaFgSource} → {cfg.ChromaBgSource}";
+                                SyncCompositeSourceFlags();
+                                RefreshChromaKeySingle(extra, _activeSourceType == 10 && _activeExtraSource == extra);
+                                SaveCurrentSettings();
+                            })
+                        {
+                            Owner = this
+                        };
+                        dlg.ShowDialog();
+                    }
+                    finally
+                    {
+                        extra.IsChromaEditorOpen = false;
+                    }
+                };
+                stack.Children.Add(btnKeySettings);
+                RefreshChromaKeySingle(extra, false);
+            }
 
             // Cut / Switch button
             var btnCut = new System.Windows.Controls.Button
@@ -3223,17 +3375,18 @@ namespace DecklinkSwitcher
                     string[] tokens = webcamName.Split(new[] { ' ', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
                     foreach (var token in tokens)
                     {
-                        if (token.Length >= 3 && !token.Equals("camera", StringComparison.OrdinalIgnoreCase))
+                        if (token.Length >= 3 &&
+                            !token.Equals("camera", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("usb", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("usb2.0", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("audio", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("device", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("webcam", StringComparison.OrdinalIgnoreCase))
                         {
                             bestMatch = mics.FirstOrDefault(d => d.DeviceNumber >= 0 && d.Name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
                             if (bestMatch != null) break;
                         }
                     }
-                }
-
-                if (bestMatch == null)
-                {
-                    bestMatch = mics.FirstOrDefault(d => d.DeviceNumber >= 0 && d.Name.IndexOf("USB", StringComparison.OrdinalIgnoreCase) >= 0);
                 }
 
                 if (bestMatch != null)
@@ -3452,6 +3605,7 @@ namespace DecklinkSwitcher
             if (fe == TileColorBars) return "TileColorBars";
             if (fe == TileMatte) return "TileMatte";
             if (fe == TileSystemAudio) return "TileSystemAudio";
+            if (fe == TileMicrophone) return "TileMicrophone";
 
             if (fe.DataContext is DeckLinkInputViewModel dl) return "DeckLink:" + dl.DisplayName;
             if (fe.DataContext is ScreenInputViewModel scr) return "Screen:" + scr.DisplayName;
@@ -3723,7 +3877,7 @@ namespace DecklinkSwitcher
                 {
                     Text = numText,
                     Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253)),
-                    FontSize = 11,
+                    FontSize = 15,
                     FontWeight = FontWeights.Bold,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -3735,8 +3889,8 @@ namespace DecklinkSwitcher
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 15, 23, 42)),
                     BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(5, 1, 5, 1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(7, 2, 7, 2),
                     HorizontalAlignment = HorizontalAlignment.Left,
                     VerticalAlignment = VerticalAlignment.Top,
                     Margin = new Thickness(-2, -2, 0, 0),
@@ -4520,10 +4674,20 @@ namespace DecklinkSwitcher
                             {
                                 RefreshCompositeFrame(true);
                             }
+                            else if (_activeSourceType == 10 && _activeExtraSource?.Config.Kind == "ChromaKey")
+                            {
+                                RefreshChromaKeySingle(_activeExtraSource, true);
+                                RefreshAllChromaKeyThumbnails(ref compositeThumbTick);
+                            }
                             else
                             {
                                 // Keep _latestPgmFrame fresh for streaming loop
                                 UpdatePgmPreviewSynthetic();
+                                if (++compositeThumbTick >= 6)
+                                {
+                                    compositeThumbTick = 0;
+                                    RefreshAllChromaKeyThumbnails(ref compositeThumbTick, force: true);
+                                }
                             }
 
                             if (_activeOutput != null)
@@ -4608,6 +4772,11 @@ namespace DecklinkSwitcher
                         {
                             compositeThumbTick = 0;
                             RefreshCompositeFrame(false);
+                            RefreshAllChromaKeyThumbnails(ref compositeThumbTick, force: true);
+                        }
+                        else
+                        {
+                            RefreshAllChromaKeyEditorsOnly();
                         }
                         nextFrameTick += frameIntervalTicks;
                         if (Stopwatch.GetTimestamp() - nextFrameTick > Stopwatch.Frequency * 0.5)

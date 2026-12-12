@@ -52,6 +52,9 @@ namespace DecklinkSwitcher
         public double AudioLevelSystemAudio { get; set; } = 1.0;
         public AudioState AudioStateSystemAudio { get; set; } = AudioState.AFV;
         public string SelectedSystemAudioDevice { get; set; } = "";
+        public double AudioLevelMic { get; set; } = 1.0;
+        public AudioState AudioStateMic { get; set; } = AudioState.ON;
+        public string SelectedMicDevice { get; set; } = "";
         
         public string YouTubeSourceUrl { get; set; } = "";
         public double AudioLevelYouTube { get; set; } = 1.0;
@@ -208,6 +211,19 @@ namespace DecklinkSwitcher
         public int SrtLatencyMs { get; set; } = 200;
         public string SrtStreamId { get; set; } = "";
         public string SrtPassphrase { get; set; } = "";
+
+        // Chroma Key settings (when Kind == "ChromaKey")
+        public string ChromaFgSource { get; set; } = "";
+        public string ChromaBgSource { get; set; } = "Color Bars";
+        public string ChromaBgHex { get; set; } = "#0000FF";
+        public string ChromaKeyHex { get; set; } = "#00B140";
+        public double ChromaSimilarity { get; set; } = 0.28;
+        public double ChromaSmoothness { get; set; } = 0.10;
+        public double ChromaSpill { get; set; } = 0.65;
+        public double ChromaCropLeft { get; set; } = 0.0;
+        public double ChromaCropRight { get; set; } = 0.0;
+        public double ChromaCropTop { get; set; } = 0.0;
+        public double ChromaCropBottom { get; set; } = 0.0;
     }
 
     public class TickerItemConfig

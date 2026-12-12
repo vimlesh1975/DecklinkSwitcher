@@ -210,6 +210,99 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private bool _isRefreshingMicList = false;
+
+        private void SldMicAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            DynamicMicLevels["MainMic"] = (float)e.NewValue;
+            if (IsLoaded) SaveCurrentSettings();
+        }
+
+        private void CmbAudioStateMic_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            DynamicMicStates["MainMic"] = (CmbAudioStateMic.SelectedIndex == 1) ? AudioState.OFF : AudioState.ON;
+            UpdateProgramSourceFlags();
+            SaveCurrentSettings();
+        }
+
+        private void BtnMicrophone_Click(object sender, RoutedEventArgs e)
+        {
+            if (CmbAudioStateMic.SelectedIndex == 0)
+                CmbAudioStateMic.SelectedIndex = 1; // ON -> OFF
+            else
+                CmbAudioStateMic.SelectedIndex = 0; // OFF -> ON
+        }
+
+        private void CmbMicDevice_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbMicDevice == null) return;
+            string? currentId = (CmbMicDevice.SelectedItem as MicDeviceInfo)?.DeviceId;
+            int currentNum = (CmbMicDevice.SelectedItem as MicDeviceInfo)?.DeviceNumber ?? -1;
+
+            _isRefreshingMicList = true;
+            try
+            {
+                var devices = LocalAudioInput.GetDevices();
+                CmbMicDevice.ItemsSource = devices;
+                int idx = -1;
+                if (currentNum >= 0 && !string.IsNullOrEmpty(currentId))
+                    idx = devices.FindIndex(d => d.DeviceId == currentId);
+                CmbMicDevice.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+            finally
+            {
+                _isRefreshingMicList = false;
+            }
+        }
+
+        private void CmbMicDevice_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isRefreshingMicList) return;
+            var mdi = CmbMicDevice.SelectedItem as MicDeviceInfo;
+            string? devId = (mdi != null && mdi.DeviceNumber >= 0) ? mdi.DeviceId : null;
+            StartSelectedMic(devId);
+            SaveCurrentSettings();
+        }
+
+        internal void StartSelectedMic(string? deviceId)
+        {
+            try
+            {
+                _mainMicInput?.Dispose();
+                _mainMicInput = null;
+            }
+            catch { }
+
+            if (AudioBarMicL != null) AudioBarMicL.Value = 0;
+            if (AudioBarMicR != null) AudioBarMicR.Value = 0;
+
+            if (!string.IsNullOrEmpty(deviceId))
+            {
+                try
+                {
+                    var input = new LocalAudioInput(deviceId, "MainMic");
+                    input.OnAudioLevelArrived = (l, r) =>
+                    {
+                        Application.Current.Dispatcher.BeginInvoke(() =>
+                        {
+                            float gain = DynamicMicLevels.TryGetValue("MainMic", out var g) ? g : 1.0f;
+                            if (AudioBarMicL != null) AudioBarMicL.Value = Math.Min(100, l * gain);
+                            if (AudioBarMicR != null) AudioBarMicR.Value = Math.Min(100, r * gain);
+                        });
+                    };
+                    input.Start();
+                    _mainMicInput = input;
+                }
+                catch (Exception ex)
+                {
+                    Log($"Failed to start Microphone '{deviceId}': {ex.Message}");
+                }
+            }
+
+            UpdateProgramSourceFlags();
+        }
+
         private System.Windows.Controls.StackPanel CreateMicPanel(MicDeviceInfo device, string key, double initialLevel, AudioState initialState)
         {
             var pnl = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Vertical, VerticalAlignment = System.Windows.VerticalAlignment.Center };
@@ -468,7 +561,7 @@ namespace DecklinkSwitcher
 
             foreach (var kvp in AudioFifos)
             {
-                if (kvp.Key.StartsWith("Mic_", StringComparison.Ordinal))
+                if (kvp.Key == "MainMic" || kvp.Key.StartsWith("Mic_", StringComparison.Ordinal))
                 {
                     Log($"Audio diagnostic {kvp.Key}: {kvp.Value.GetDiagnostics()}");
                 }

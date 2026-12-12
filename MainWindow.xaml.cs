@@ -87,6 +87,7 @@ namespace DecklinkSwitcher
         public static AudioState StateSrt = AudioState.AFV;
         public static AudioState StateHtml = AudioState.AFV;
         private System.Collections.Generic.List<LocalAudioInput> _activeMics = new();
+        private LocalAudioInput? _mainMicInput;
         private CancellationTokenSource? _syntheticCts;
         public static YouTubeStreamer YtStreamer = new YouTubeStreamer();
         public static YouTubeStreamer YtStreamer2 = new YouTubeStreamer();
@@ -568,6 +569,11 @@ namespace DecklinkSwitcher
                         settings.AudioStateSystemAudio = (AudioState)CmbAudioStateSystemAudio.SelectedIndex;
                     if (CmbSystemAudioDevice != null && CmbSystemAudioDevice.SelectedItem is RenderDeviceInfo rdi)
                         settings.SelectedSystemAudioDevice = rdi.DeviceId;
+                    if (SldMicAudio != null) settings.AudioLevelMic = SldMicAudio.Value;
+                    if (CmbAudioStateMic != null && CmbAudioStateMic.SelectedIndex >= 0)
+                        settings.AudioStateMic = CmbAudioStateMic.SelectedIndex == 1 ? AudioState.OFF : AudioState.ON;
+                    if (CmbMicDevice != null && CmbMicDevice.SelectedItem is MicDeviceInfo mdi)
+                        settings.SelectedMicDevice = mdi.DeviceNumber < 0 ? "NONE" : (mdi.DeviceId ?? "");
                     
                     foreach (var input in DynamicInputs)
                     {
@@ -732,6 +738,8 @@ namespace DecklinkSwitcher
                 if (_htmlOverlaySource != null) _htmlOverlaySource.Dispose();
                 HtmlBrowserSource.ShutdownCef();
                 _systemAudioSource?.Dispose();
+                try { _mainMicInput?.Dispose(); } catch { }
+                foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
                 SystemAudioPlayer.Shutdown();
                 try { timeEndPeriod(1); } catch { }
                 Log("Resources released.");
@@ -1136,34 +1144,43 @@ namespace DecklinkSwitcher
                 }
 
                 _activeMics.Clear();
-                foreach (var device in micDevices)
+                if (CmbMicDevice != null)
                 {
-                    if (device.DeviceNumber < 0) continue; // Skip 'None'
-                    if (linkedMicDeviceIds.Contains(device.DeviceId)) continue; // Managed directly on Webcam tile
-                    string key = "Mic_" + device.DeviceNumber;
-                    
-                    double level = 1.0;
-                    if (settings.MicLevels.ContainsKey(key)) level = settings.MicLevels[key];
-                    AudioState state = AudioState.ON;
-                    if (settings.MicStates.ContainsKey(key)) state = settings.MicStates[key];
-                    
-                    DynamicMicLevels[key] = (float)level;
-                    DynamicMicStates[key] = state;
-                    
-                    var pnl = CreateMicPanel(device, key, level, state);
-                    var wrapper = new System.Windows.Controls.Border();
-                    wrapper.Tag = key;
-                    wrapper.SetResourceReference(System.Windows.FrameworkElement.StyleProperty, "MixerPanel");
-                    wrapper.Child = pnl;
-                    SwitcherPanel.Children.Add(wrapper);
-                    
-                    var input = new LocalAudioInput(device.DeviceId, key);
-                    var barL = (System.Windows.Controls.ProgressBar)pnl.FindName("BarL_" + device.DeviceNumber);
-                    var barR = (System.Windows.Controls.ProgressBar)pnl.FindName("BarR_" + device.DeviceNumber);
-                    input.OnAudioLevelArrived = (l, r) => { Application.Current.Dispatcher.BeginInvoke(() => { if (barL != null) barL.Value = l; if (barR != null) barR.Value = r; }); };
-                    input.Start();
-                    _activeMics.Add(input);
+                    _isRefreshingMicList = true;
+                    try
+                    {
+                        CmbMicDevice.ItemsSource = micDevices;
+                        int micIdx = -1;
+                        if (string.Equals(settings.SelectedMicDevice, "NONE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            micIdx = 0;
+                        }
+                        else if (!string.IsNullOrEmpty(settings.SelectedMicDevice))
+                        {
+                            micIdx = micDevices.FindIndex(d => d.DeviceNumber >= 0 && d.DeviceId == settings.SelectedMicDevice);
+                        }
+                        else
+                        {
+                            micIdx = micDevices.FindIndex(d => d.DeviceNumber >= 0 && !linkedMicDeviceIds.Contains(d.DeviceId));
+                        }
+                        CmbMicDevice.SelectedIndex = micIdx >= 0 ? micIdx : 0;
+                    }
+                    finally
+                    {
+                        _isRefreshingMicList = false;
+                    }
                 }
+
+                double micLevel = settings.AudioLevelMic;
+                AudioState micState = settings.AudioStateMic == AudioState.OFF ? AudioState.OFF : AudioState.ON;
+                DynamicMicLevels["MainMic"] = (float)micLevel;
+                DynamicMicStates["MainMic"] = micState;
+                if (SldMicAudio != null) SldMicAudio.Value = micLevel;
+                if (CmbAudioStateMic != null) CmbAudioStateMic.SelectedIndex = micState == AudioState.OFF ? 1 : 0;
+
+                var initMic = CmbMicDevice?.SelectedItem as MicDeviceInfo;
+                string? initMicDevId = (initMic != null && initMic.DeviceNumber >= 0) ? initMic.DeviceId : null;
+                StartSelectedMic(initMicDevId);
                 
                 if (TxtStreamServerUrl != null) TxtStreamServerUrl.Text = string.IsNullOrWhiteSpace(settings.YouTubeServerUrl) ? "rtmp://a.rtmp.youtube.com/live2/" : settings.YouTubeServerUrl;
                 TxtStreamKey.Text = settings.YouTubeStreamKey;
