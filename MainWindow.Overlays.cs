@@ -1137,15 +1137,6 @@ namespace DecklinkSwitcher
             }
 
             bmp.WritePixels(new Int32Rect(0, 0, 480, 270), toDraw, 480 * 4, 0);
-            if (_webRemoteServer != null && _webRemoteServer.IsRunning)
-            {
-                long nowTicks = Environment.TickCount64;
-                if (nowTicks - _lastWebRemoteFrameTick >= 120)
-                {
-                    _lastWebRemoteFrameTick = nowTicks;
-                    _webRemoteServer.UpdatePgmFrame(toDraw);
-                }
-            }
         }
 
         private System.Windows.Media.Imaging.RenderTargetBitmap? _webRemoteRenderBmp;
@@ -1156,8 +1147,17 @@ namespace DecklinkSwitcher
             if (PgmPreviewGrid == null) return null;
             _webRemoteRenderBmp ??= new System.Windows.Media.Imaging.RenderTargetBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
             _webRemoteCompositeBuffer ??= new byte[480 * 270 * 4];
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                var vb = new System.Windows.Media.VisualBrush(PgmPreviewGrid)
+                {
+                    Stretch = System.Windows.Media.Stretch.Fill
+                };
+                dc.DrawRectangle(vb, null, new Rect(0, 0, 480, 270));
+            }
             _webRemoteRenderBmp.Clear();
-            _webRemoteRenderBmp.Render(PgmPreviewGrid);
+            _webRemoteRenderBmp.Render(dv);
             _webRemoteRenderBmp.CopyPixels(_webRemoteCompositeBuffer, 480 * 4, 0);
             return _webRemoteCompositeBuffer;
         }
