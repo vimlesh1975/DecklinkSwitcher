@@ -99,6 +99,9 @@ namespace DecklinkSwitcher
         public long LastMediaTimeMs { get; set; } = 0;
         public float LastMediaPosition { get; set; } = 0f;
         public string LastActiveSourceId { get; set; } = "";
+        public System.Collections.Generic.List<string> MediaPlaylist { get; set; } = new();
+        public int MediaPlaylistIndex { get; set; } = 0;
+        public bool MediaPlaylistAutoAdvance { get; set; } = true;
         public bool LogoOverlayEnabled { get; set; } = false;
         public string LogoPositionPreset { get; set; } = "Top-Right";
         public double LogoSizePercent { get; set; } = 15.0;

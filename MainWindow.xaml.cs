@@ -222,6 +222,7 @@ namespace DecklinkSwitcher
             try
             {
                 _mediaSource = new VlcMediaSource();
+                _mediaSource.OnMediaEnded += HandleMediaEnded;
                 _mediaSource.OnVideoAndAudioArrived = (vBuf, w, h, rb, aBuf, aCount) => {
                     if (vBuf != IntPtr.Zero && (_activeSourceType == 3 || IsSourceUsedInComposite("Media")))
                     {
@@ -636,6 +637,9 @@ namespace DecklinkSwitcher
                     if (SldLogoY != null) settings.LogoYPercent = SldLogoY.Value;
                     settings.LogoSequenceFps = LogoSequenceFps;
                     settings.LastMediaFile = _lastMediaFile ?? "";
+                    settings.MediaPlaylist = new System.Collections.Generic.List<string>(_mediaPlaylist);
+                    settings.MediaPlaylistIndex = _mediaPlaylistIndex;
+                    settings.MediaPlaylistAutoAdvance = _mediaPlaylistAutoAdvance;
                     if (ChkLoopMedia != null) settings.MediaLoop = ChkLoopMedia.IsChecked == true;
                     if (_mediaSource == null || !_mediaSource.HasActiveMedia)
                     {
@@ -1395,6 +1399,18 @@ namespace DecklinkSwitcher
                     SetLogoOverlayActiveState(settings.LogoOverlayEnabled && CurrentLogoOverlay != null);
 
                     if (ChkLoopMedia != null) ChkLoopMedia.IsChecked = settings.MediaLoop;
+                    _mediaPlaylist.Clear();
+                    if (settings.MediaPlaylist != null)
+                    {
+                        foreach (var p in settings.MediaPlaylist)
+                            if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) _mediaPlaylist.Add(p);
+                    }
+                    _mediaPlaylistAutoAdvance = settings.MediaPlaylistAutoAdvance;
+                    _mediaPlaylistIndex = (_mediaPlaylist.Count > 0)
+                        ? Math.Clamp(settings.MediaPlaylistIndex, 0, _mediaPlaylist.Count - 1)
+                        : 0;
+                    UpdateMediaPlaylistUi();
+
                     if (!string.IsNullOrWhiteSpace(settings.LastMediaFile) && File.Exists(settings.LastMediaFile))
                     {
                         _lastMediaFile = settings.LastMediaFile;
@@ -1408,13 +1424,13 @@ namespace DecklinkSwitcher
                         {
                             _isMediaPaused = false;
                             UpdateMediaPauseButton();
-                            _mediaSource?.Play(_lastMediaFile, settings.MediaLoop, resumeMs);
+                            _mediaSource?.Play(_lastMediaFile, ShouldLoopSingleClip(), resumeMs);
                         }
                         else
                         {
                             _isMediaPaused = true;
                             UpdateMediaPauseButton();
-                            _mediaSource?.Cue(_lastMediaFile, settings.MediaLoop, resumeMs);
+                            _mediaSource?.Cue(_lastMediaFile, ShouldLoopSingleClip(), resumeMs);
                         }
                     }
 

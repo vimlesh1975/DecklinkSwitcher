@@ -100,6 +100,17 @@ namespace DecklinkSwitcher
                 }
             }
 
+            public int PendingMilliseconds
+            {
+                get
+                {
+                    lock (_lock)
+                    {
+                        return (int)(_count * 1000.0 / 96000.0);
+                    }
+                }
+            }
+
             public string GetDiagnostics()
             {
                 lock (_lock)
@@ -130,6 +141,11 @@ namespace DecklinkSwitcher
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AudioFifo> AudioFifos = new();
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> MixerSampleDemand = new();
         
+        public static int GetAudioFifoPendingMs(string sourceName)
+        {
+            return AudioFifos.TryGetValue(sourceName, out var fifo) ? fifo.PendingMilliseconds : 0;
+        }
+
         public static void PushAudioPacket(string name, short[] packet)
         {
             var q = AudioFifos.GetOrAdd(name, _ => new AudioFifo());

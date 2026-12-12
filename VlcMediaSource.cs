@@ -26,6 +26,7 @@ namespace DecklinkSwitcher
         public Action<IntPtr, int, int, int, IntPtr, uint> OnVideoAndAudioArrived;
         public Action<byte[]> OnPreviewBufferUpdated;
         public Action<double, double> OnAudioLevelArrived;
+        public event Action? OnMediaEnded;
         
         public float AudioLevel { get; set; } = 1.0f;
 
@@ -48,7 +49,7 @@ namespace DecklinkSwitcher
             _previewBuffer = Marshal.AllocCoTaskMem(480 * 270 * 4); // BGRA
 
             Core.Initialize();
-            _libVlc = new LibVLC();
+            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=0", "--avcodec-fast", "--swscale-mode=0", "--file-caching=1000");
             _mediaPlayer = new MediaPlayer(_libVlc);
             
             _audioFormatPtr = Marshal.AllocCoTaskMem(4);
@@ -70,7 +71,9 @@ namespace DecklinkSwitcher
             _flushAudioCb = new LibVLCSharp.Shared.MediaPlayer.LibVLCAudioFlushCb(FlushAudio);
             _drainAudioCb = new LibVLCSharp.Shared.MediaPlayer.LibVLCAudioDrainCb(DrainAudio);
             _mediaPlayer.SetAudioCallbacks(_playAudioCb, _pauseAudioCb, _resumeAudioCb, _flushAudioCb, _drainAudioCb);
-            _mediaPlayer.EndReached += (_, __) => { IsPaused = true; ClearBufferedAudio(); };
+            _mediaPlayer.EndReached += (_, __) => { IsPaused = true; ClearBufferedAudio(); OnMediaEnded?.Invoke(); };
+            _mediaPlayer.Buffering += (_, e) => { if (e.Cache < 100f) MainWindow.Log($"[Media] Buffering: {e.Cache:F0}%"); };
+            _mediaPlayer.EncounteredError += (_, __) => MainWindow.Log("[Media] LibVLC encountered playback error");
             StartAudioPacer();
         }
 
@@ -89,16 +92,22 @@ namespace DecklinkSwitcher
                         int sleepMs = 5;
                         while (_pacedAudioQueue.TryPeek(out var item))
                         {
-                            long delayUs = item.Pts - libvlc_clock();
-                            if (delayUs > 15_000)
+                            if (DecklinkSwitcher.MainWindow.GetAudioFifoPendingMs("Media") >= 80)
                             {
-                                sleepMs = Math.Clamp((int)(delayUs / 1000) - 5, 2, 15);
+                                sleepMs = 10;
+                                break;
+                            }
+
+                            long delayUs = item.Pts - libvlc_clock();
+                            if (delayUs > 80_000 && _pacedAudioQueue.Count < 8)
+                            {
+                                sleepMs = Math.Clamp((int)((delayUs - 60_000) / 1000), 2, 15);
                                 break;
                             }
 
                             if (_pacedAudioQueue.TryDequeue(out var ready))
                             {
-                                if (delayUs >= -250_000 && !IsPaused && !_pauseOnNextFrame)
+                                if (!IsPaused && !_pauseOnNextFrame)
                                 {
                                     DecklinkSwitcher.MainWindow.PushAudioPacket("Media", ready.Samples);
                                     int maxL = 0, maxR = 0;
@@ -133,6 +142,13 @@ namespace DecklinkSwitcher
              _mediaPlayer.State == VLCState.Buffering);
         public string DebugState => _mediaPlayer?.State.ToString() ?? "null";
 
+        private static bool IsImageFile(string filePath)
+        {
+            string ext = System.IO.Path.GetExtension(filePath).ToLowerInvariant();
+            return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp" ||
+                   ext == ".webp" || ext == ".gif" || ext == ".tif" || ext == ".tiff";
+        }
+
         public void Play(string filePath, bool loop, long startTimeMs = 0)
         {
             _pauseOnNextFrame = false;
@@ -146,11 +162,10 @@ namespace DecklinkSwitcher
                     string secStr = (startTimeMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
                     media.AddOption($":start-time={secStr}");
                 }
-                
-                string lowerPath = filePath.ToLower();
-                if (lowerPath.EndsWith(".jpg") || lowerPath.EndsWith(".jpeg") || lowerPath.EndsWith(".png") || lowerPath.EndsWith(".bmp"))
+
+                if (IsImageFile(filePath))
                 {
-                    media.AddOption(":image-duration=-1");
+                    media.AddOption(loop ? ":image-duration=-1" : ":image-duration=5");
                 }
                 
                 _mediaPlayer.Play(media);
@@ -170,11 +185,10 @@ namespace DecklinkSwitcher
                     string secStr = (startTimeMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
                     media.AddOption($":start-time={secStr}");
                 }
-                
-                string lowerPath = filePath.ToLower();
-                if (lowerPath.EndsWith(".jpg") || lowerPath.EndsWith(".jpeg") || lowerPath.EndsWith(".png") || lowerPath.EndsWith(".bmp"))
+
+                if (IsImageFile(filePath))
                 {
-                    media.AddOption(":image-duration=-1");
+                    media.AddOption(loop ? ":image-duration=-1" : ":image-duration=5");
                 }
                 
                 _mediaPlayer.Play(media);
@@ -282,7 +296,23 @@ namespace DecklinkSwitcher
             int totalSamples = (int)count * 2;
             short[] arr = new short[totalSamples];
             Marshal.Copy(samples, arr, 0, totalSamples);
-            _pacedAudioQueue.Enqueue((pts, arr));
+
+            const int chunkSamples = 3840; // 40ms stereo @ 48kHz
+            if (totalSamples <= chunkSamples)
+            {
+                _pacedAudioQueue.Enqueue((pts, arr));
+            }
+            else
+            {
+                for (int offset = 0; offset < totalSamples; offset += chunkSamples)
+                {
+                    int len = Math.Min(chunkSamples, totalSamples - offset);
+                    short[] slice = new short[len];
+                    Array.Copy(arr, offset, slice, 0, len);
+                    long slicePts = pts + (long)((offset / 2.0) * 1_000_000.0 / 48000.0);
+                    _pacedAudioQueue.Enqueue((slicePts, slice));
+                }
+            }
         }
 
         private void PauseAudio(IntPtr data, long pts) => ClearBufferedAudio();

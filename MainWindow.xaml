@@ -652,7 +652,15 @@
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarMediaL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
                             <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
-                                <Image Name="PreviewMedia" Stretch="Uniform" Height="100" Width="158" MouseDown="PreviewMedia_MouseDown" Cursor="Hand"/>
+                                <Grid Width="158" Height="100">
+                                    <Image Name="PreviewMedia" Stretch="Uniform" Height="100" Width="158" MouseDown="PreviewMedia_MouseDown" Cursor="Hand"/>
+                                    <Border Name="BdrMediaClipLabel" Background="#B00F172A" CornerRadius="3" Padding="4,1" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <TextBlock Name="TxtMediaClipLabel" Text="1/1" FontSize="9.5" FontWeight="Bold" Foreground="#93C5FD"/>
+                                    </Border>
+                                    <Border Name="BdrMediaRemaining" Background="#C00F172A" CornerRadius="3" Padding="5,1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <TextBlock Name="TxtMediaRemaining" Text="-00:00" FontSize="10.5" FontWeight="Bold" FontFamily="Consolas" Foreground="#E2E8F0"/>
+                                    </Border>
+                                </Grid>
                             </Border>
                             <ProgressBar Name="AudioBarMediaR" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="8,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
                             <StackPanel Orientation="Vertical" VerticalAlignment="Center" Width="32">
@@ -671,10 +679,22 @@
                             <Button Name="BtnSelectMedia" Grid.Column="0" Content="Select File" FontSize="11" FontWeight="SemiBold" Height="26" Click="BtnSelectMedia_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Cursor="Hand"/>
                             <Button Name="BtnStopMedia" Grid.Column="2" Content="Stop" FontSize="11" FontWeight="Bold" Height="26" Width="60" Click="BtnStopMedia_Click" Background="#c62828" Foreground="White" Cursor="Hand"/>
                         </Grid>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
                             <Button Name="BtnCueMedia" Content="Cue" FontSize="11" Height="26" Width="64" Padding="4,2" Click="BtnCueMedia_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,6,0" Cursor="Hand"/>
                             <Button Name="BtnPauseMedia" Content="Pause" FontSize="11" FontWeight="SemiBold" Height="26" Width="114" Padding="4,2" Click="BtnPauseMedia_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Cursor="Hand"/>
                         </StackPanel>
+                        <Grid Margin="0,0,0,8" Width="184">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="32"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="32"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Name="BtnMediaPrev" Grid.Column="0" Content="⏮" FontSize="11" Height="24" Click="BtnMediaPrev_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Cursor="Hand" ToolTip="Previous clip in playlist"/>
+                            <Button Name="BtnMediaPlaylist" Grid.Column="2" Content="Playlist (0)" FontSize="11" FontWeight="SemiBold" Height="24" Click="BtnMediaPlaylist_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Cursor="Hand" ToolTip="Manage Clip Player Playlist"/>
+                            <Button Name="BtnMediaNext" Grid.Column="4" Content="⏭" FontSize="11" Height="24" Click="BtnMediaNext_Click" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Cursor="Hand" ToolTip="Next clip in playlist"/>
+                        </Grid>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
                             <CheckBox Name="ChkLoopMedia" Content="Loop" VerticalAlignment="Center" Foreground="{DynamicResource TextDim}" Margin="0,0,10,0"/>
                             <Slider Name="SldMediaSeek" Width="140" Minimum="0" Maximum="1" LargeChange="0.1" SmallChange="0.01" 

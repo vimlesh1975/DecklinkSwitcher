@@ -3466,6 +3466,117 @@ namespace DecklinkSwitcher
         }
 
         private string _lastMediaFile = "";
+        private readonly System.Collections.Generic.List<string> _mediaPlaylist = new();
+        private int _mediaPlaylistIndex = 0;
+        private bool _mediaPlaylistAutoAdvance = true;
+        private MediaPlaylistWindow? _mediaPlaylistWindow;
+
+        private bool ShouldLoopSingleClip() =>
+            (ChkLoopMedia?.IsChecked == true) && _mediaPlaylist.Count <= 1;
+
+        private void UpdateMediaPlaylistUi()
+        {
+            if (BtnMediaPlaylist != null)
+                BtnMediaPlaylist.Content = $"Playlist ({_mediaPlaylist.Count})";
+
+            if (BdrMediaClipLabel != null && TxtMediaClipLabel != null)
+            {
+                if (_mediaPlaylist.Count > 1 && _mediaPlaylistIndex >= 0 && _mediaPlaylistIndex < _mediaPlaylist.Count)
+                {
+                    TxtMediaClipLabel.Text = $"{_mediaPlaylistIndex + 1}/{_mediaPlaylist.Count}";
+                    BdrMediaClipLabel.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    BdrMediaClipLabel.Visibility = Visibility.Collapsed;
+                }
+            }
+            _mediaPlaylistWindow?.RefreshList();
+        }
+
+        private void PlayOrCuePlaylistIndex(int index, bool play)
+        {
+            if (_mediaPlaylist.Count == 0 || index < 0 || index >= _mediaPlaylist.Count) return;
+            _mediaPlaylistIndex = index;
+            _lastMediaFile = _mediaPlaylist[index];
+            if (_mediaSource != null)
+            {
+                if (play)
+                {
+                    _isMediaPaused = false;
+                    UpdateMediaPauseButton();
+                    _mediaSource.Play(_lastMediaFile, ShouldLoopSingleClip());
+                }
+                else
+                {
+                    _isMediaPaused = true;
+                    UpdateMediaPauseButton();
+                    _mediaSource.Cue(_lastMediaFile, ShouldLoopSingleClip());
+                }
+            }
+            UpdateMediaPlaylistUi();
+            SaveCurrentSettings();
+        }
+
+        internal void HandleMediaEnded()
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_mediaPlaylist.Count <= 1 || !_mediaPlaylistAutoAdvance)
+                {
+                    UpdateMediaPauseButton();
+                    return;
+                }
+
+                int next = _mediaPlaylistIndex + 1;
+                if (next >= _mediaPlaylist.Count)
+                {
+                    if (ChkLoopMedia?.IsChecked == true)
+                        next = 0;
+                    else
+                    {
+                        _isMediaPaused = true;
+                        UpdateMediaPauseButton();
+                        return;
+                    }
+                }
+                PlayOrCuePlaylistIndex(next, true);
+            });
+        }
+
+        private void BtnMediaPlaylist_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mediaPlaylistWindow != null && _mediaPlaylistWindow.IsVisible)
+            {
+                _mediaPlaylistWindow.Activate();
+                return;
+            }
+            _mediaPlaylistWindow = new MediaPlaylistWindow(
+                this,
+                _mediaPlaylist,
+                () => _mediaPlaylistIndex,
+                PlayOrCuePlaylistIndex,
+                () => _mediaPlaylistAutoAdvance,
+                v => { _mediaPlaylistAutoAdvance = v; SaveCurrentSettings(); },
+                () => { UpdateMediaPlaylistUi(); SaveCurrentSettings(); });
+            _mediaPlaylistWindow.Closed += (_, _) => _mediaPlaylistWindow = null;
+            _mediaPlaylistWindow.Show();
+        }
+
+        private void BtnMediaPrev_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mediaPlaylist.Count == 0) return;
+            int prev = _mediaPlaylistIndex - 1;
+            if (prev < 0) prev = _mediaPlaylist.Count - 1;
+            PlayOrCuePlaylistIndex(prev, !_isMediaPaused);
+        }
+
+        private void BtnMediaNext_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mediaPlaylist.Count == 0) return;
+            int next = (_mediaPlaylistIndex + 1) % _mediaPlaylist.Count;
+            PlayOrCuePlaylistIndex(next, !_isMediaPaused);
+        }
 
         private bool _isMediaPaused = false;
 
@@ -3488,15 +3599,25 @@ namespace DecklinkSwitcher
         private void BtnSelectMedia_Click(object sender, RoutedEventArgs e)
         {
             Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
-            dlg.Filter = "Video and Image Files|*.mp4;*.mkv;*.avi;*.mov;*.jpg;*.jpeg;*.png;*.bmp|All Files|*.*";
+            dlg.Filter = "All Files (*.*)|*.*|Video and Image Files|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.mxf;*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif";
             if (dlg.ShowDialog() == true)
             {
                 if (_mediaSource != null)
                 {
                     _lastMediaFile = dlg.FileName;
+                    if (_mediaPlaylist.Count == 0)
+                    {
+                        _mediaPlaylist.Add(dlg.FileName);
+                        _mediaPlaylistIndex = 0;
+                    }
+                    else if (_mediaPlaylistIndex >= 0 && _mediaPlaylistIndex < _mediaPlaylist.Count)
+                    {
+                        _mediaPlaylist[_mediaPlaylistIndex] = dlg.FileName;
+                    }
                     _isMediaPaused = false;
                     UpdateMediaPauseButton();
-                    _mediaSource.Play(dlg.FileName, ChkLoopMedia.IsChecked == true);
+                    _mediaSource.Play(dlg.FileName, ShouldLoopSingleClip());
+                    UpdateMediaPlaylistUi();
                     SaveCurrentSettings();
                 }
                 else
@@ -3512,7 +3633,7 @@ namespace DecklinkSwitcher
             {
                 _isMediaPaused = true;
                 UpdateMediaPauseButton();
-                _mediaSource.Cue(_lastMediaFile, ChkLoopMedia.IsChecked == true);
+                _mediaSource.Cue(_lastMediaFile, ShouldLoopSingleClip());
             }
             else
             {
@@ -3575,6 +3696,27 @@ namespace DecklinkSwitcher
                 if (pos >= 0 && pos <= 1)
                 {
                     SldMediaSeek.Value = pos;
+                }
+            }
+
+            if (BdrMediaRemaining != null && TxtMediaRemaining != null)
+            {
+                if (_mediaSource != null && _mediaSource.HasActiveMedia && _mediaSource.Length > 0)
+                {
+                    long remMs = Math.Max(0, _mediaSource.Length - Math.Max(0, _mediaSource.Time));
+                    var ts = TimeSpan.FromMilliseconds(remMs);
+                    TxtMediaRemaining.Text = ts.TotalHours >= 1
+                        ? $"-{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+                        : $"-{ts.Minutes:D2}:{ts.Seconds:D2}";
+                    TxtMediaRemaining.Foreground = new System.Windows.Media.SolidColorBrush(
+                        remMs <= 5000 ? System.Windows.Media.Color.FromRgb(0xef, 0x44, 0x44)
+                        : remMs <= 10000 ? System.Windows.Media.Color.FromRgb(0xfa, 0xcc, 0x15)
+                        : System.Windows.Media.Color.FromRgb(0xe2, 0xe8, 0xf0));
+                    BdrMediaRemaining.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    BdrMediaRemaining.Visibility = Visibility.Collapsed;
                 }
             }
         }
