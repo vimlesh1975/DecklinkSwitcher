@@ -11,11 +11,51 @@ namespace DecklinkSwitcher;
 /// </summary>
 public partial class App : System.Windows.Application
 {
+    internal static SplashWindow? StartupSplash { get; private set; }
+
     public App()
     {
         this.DispatcherUnhandledException += (s, e) => {
             File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "decklinkswitcher_log.txt"), "CRASH: " + e.Exception.ToString() + "\n");
         };
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        StartupSplash = new SplashWindow();
+        StartupSplash.Show();
+        StartupSplash.SetStatus("Loading UI & media engines...");
+
+        var mainWindow = new MainWindow
+        {
+            Opacity = 0,
+            ShowInTaskbar = false
+        };
+        Application.Current.MainWindow = mainWindow;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        mainWindow.Show();
+    }
+
+    internal static void CloseStartupSplash()
+    {
+        try
+        {
+            if (StartupSplash != null)
+            {
+                StartupSplash.Close();
+                StartupSplash = null;
+            }
+        }
+        catch { }
+        if (Current?.MainWindow is MainWindow mw)
+        {
+            mw.Opacity = 1;
+            mw.ShowInTaskbar = true;
+            mw.Activate();
+        }
     }
     
     public void SetTheme(bool isDark)

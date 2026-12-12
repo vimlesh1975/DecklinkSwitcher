@@ -816,6 +816,7 @@ namespace DecklinkSwitcher
                 devices.Add(new DeckLinkDeviceInfo { DisplayName = "None", Index = -1 });
 
                 Log("Discovering devices in background...");
+                App.StartupSplash?.SetStatus("Discovering DeckLink, audio & webcam devices...");
                 int physicalCount = 0;
                 var micDevices = new System.Collections.Generic.List<MicDeviceInfo>();
                 var webcamDevices = new System.Collections.Generic.List<WebcamDeviceInfo>();
@@ -1496,6 +1497,7 @@ namespace DecklinkSwitcher
             finally
             {
                 _isLoadingSettings = false;
+                App.CloseStartupSplash();
             }
 
             _ = AutoStartSavedSourcesAsync();
