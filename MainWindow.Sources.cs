@@ -251,7 +251,13 @@ namespace DecklinkSwitcher
                 11 => "SRT Input",
                 _ => ActiveInputName
             };
+            int? srcNum = GetActiveSourceNumber();
             TxtPgmActiveSource.Text = string.IsNullOrWhiteSpace(pgmName) ? "Unknown" : pgmName;
+            if (TxtPgmSourceNumber != null)
+            {
+                TxtPgmSourceNumber.Text = srcNum.HasValue ? srcNum.Value.ToString() : "";
+                TxtPgmSourceNumber.Visibility = srcNum.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             if (TxtPgmMultiBoxSources != null)
             {
@@ -3899,6 +3905,36 @@ namespace DecklinkSwitcher
                 host.Children.Add(badge);
                 border.Child = host;
             }
+            UpdatePgmActiveSourceLabel();
+        }
+
+        private int? GetActiveSourceNumber()
+        {
+            if (SwitcherPanel == null) return null;
+            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            {
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                bool match = _activeSourceType switch
+                {
+                    0 => fe.DataContext is DeckLinkInputViewModel dl && dl.Device == _activeInput,
+                    1 => fe == TileColorBars,
+                    2 => fe == TileMatte,
+                    3 => fe == TileMedia,
+                    4 => fe.DataContext is ScreenInputViewModel scr && scr == _activeScreen,
+                    5 => fe.DataContext is WebcamInputViewModel cam && cam == _activeWebcam,
+                    6 => fe == TileYouTube,
+                    7 => fe == TileHtmlSource,
+                    8 => fe == TileNdi,
+                    9 => _activeCompositeSceneId == null
+                        ? fe == TileComposite
+                        : (fe.Tag is string cid && string.Equals(cid, _activeCompositeSceneId, StringComparison.OrdinalIgnoreCase)),
+                    10 => _activeExtraSource != null && fe.Tag is string eid && string.Equals(eid, _activeExtraSource.Config.Id, StringComparison.OrdinalIgnoreCase),
+                    11 => fe == TileSrt,
+                    _ => false
+                };
+                if (match) return i + 1;
+            }
+            return null;
         }
 
         internal bool SwitchToSourceByNumber(int oneBasedNumber)
