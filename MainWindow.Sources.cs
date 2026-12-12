@@ -735,6 +735,7 @@ namespace DecklinkSwitcher
                 () => scene.Config.BackgroundHex,
                 hex => scene.Config.BackgroundHex = hex);
             delBtn.Click += (_, _) => RemoveDynamicCompositeScene(scene);
+            border.Tag = cfg.Id;
 
             _extraCompositeScenes.Add(scene);
 
@@ -2737,6 +2738,7 @@ namespace DecklinkSwitcher
             extra.CutButton = btnCut;
             stack.Children.Add(btnCut);
 
+            tile.Tag = cfg.Id;
             tile.Child = stack;
             extra.TileBorder = tile;
             SwitcherPanel.Children.Add(tile);
