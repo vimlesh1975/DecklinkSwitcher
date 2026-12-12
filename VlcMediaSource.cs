@@ -29,6 +29,7 @@ namespace DecklinkSwitcher
         public event Action? OnMediaEnded;
         
         public float AudioLevel { get; set; } = 1.0f;
+        public string AudioChannelName { get; set; } = "Media";
 
         private IntPtr _previewBuffer;
         private IntPtr _audioFormatPtr;
@@ -92,7 +93,7 @@ namespace DecklinkSwitcher
                         int sleepMs = 5;
                         while (_pacedAudioQueue.TryPeek(out var item))
                         {
-                            if (DecklinkSwitcher.MainWindow.GetAudioFifoPendingMs("Media") >= 80)
+                            if (DecklinkSwitcher.MainWindow.GetAudioFifoPendingMs(AudioChannelName) >= 80)
                             {
                                 sleepMs = 10;
                                 break;
@@ -109,7 +110,7 @@ namespace DecklinkSwitcher
                             {
                                 if (!IsPaused && !_pauseOnNextFrame)
                                 {
-                                    DecklinkSwitcher.MainWindow.PushAudioPacket("Media", ready.Samples);
+                                    DecklinkSwitcher.MainWindow.PushAudioPacket(AudioChannelName, ready.Samples);
                                     int maxL = 0, maxR = 0;
                                     for (int i = 0; i < ready.Samples.Length; i += 2)
                                     {
@@ -219,7 +220,7 @@ namespace DecklinkSwitcher
         {
             while (_pacedAudioQueue.TryDequeue(out _)) { }
             OnAudioLevelArrived?.Invoke(0, 0);
-            DecklinkSwitcher.MainWindow.ClearAudioFifo("Media");
+            DecklinkSwitcher.MainWindow.ClearAudioFifo(AudioChannelName);
         }
 
         public float Position

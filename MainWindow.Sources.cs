@@ -2476,7 +2476,7 @@ namespace DecklinkSwitcher
             }
             else if (cfg.Kind == "Media")
             {
-                var mediaSrc = new VlcMediaSource();
+                var mediaSrc = new VlcMediaSource { AudioChannelName = cfg.Id };
                 extra.MediaSrc = mediaSrc;
 
                 // Audio L/R meters + gain slider row (matches original Media tile)
