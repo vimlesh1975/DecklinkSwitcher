@@ -125,6 +125,13 @@ namespace DecklinkSwitcher
                 {
                     return true;
                 }
+                if (extra.Config.Kind == "Call" &&
+                    !string.IsNullOrWhiteSpace(extra.Config.CallReturnSource) &&
+                    !string.Equals(extra.Config.CallReturnSource, "PGM", StringComparison.OrdinalIgnoreCase) &&
+                    match(extra.Config.CallReturnSource))
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -2192,13 +2199,17 @@ namespace DecklinkSwitcher
                 };
                 stack.Children.Add(cmbAudio);
 
-                var retPub = new CallReturnPublisher(cfg.Id);
+                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+                var retPub = new CallReturnPublisher(cfg.Id)
+                {
+                    ReturnSourceKey = string.IsNullOrWhiteSpace(cfg.CallReturnSource) ? "PGM" : cfg.CallReturnSource
+                };
                 extra.CallReturnPub = retPub;
                 bool returnFeedEnabled = true;
 
                 var btnReturn = new System.Windows.Controls.Button
                 {
-                    Content = "📡 Return Feed: ON (PGM + Mix-Minus)",
+                    Content = $"📡 Return Feed: ON ({retPub.ReturnSourceKey} + Mix-Minus)",
                     Height = 22,
                     Margin = new Thickness(0, 0, 0, 4),
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192)),
@@ -2211,24 +2222,26 @@ namespace DecklinkSwitcher
                 };
                 retPub.OnStatusChanged += retSt => Dispatcher.BeginInvoke(() =>
                 {
+                    string srcLbl = string.IsNullOrWhiteSpace(cfg.CallReturnSource) ? "PGM" : cfg.CallReturnSource;
                     if (!returnFeedEnabled)
                         btnReturn.Content = "📡 Return Feed: OFF";
                     else if (retSt == "RET LIVE")
-                        btnReturn.Content = "📡 Return: LIVE (PGM + Mix-Minus)";
+                        btnReturn.Content = $"📡 Return: LIVE ({srcLbl} + Mix-Minus)";
                     else if (retSt == "RET ERR")
                         btnReturn.Content = "📡 Return: ERROR";
                     else if (retSt == "RET ON")
                         btnReturn.Content = "📡 Return: CONNECTING...";
                     else
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                        btnReturn.Content = $"📡 Return Feed: ON ({srcLbl} + Mix-Minus)";
                 });
                 btnReturn.Click += async (_, __) =>
                 {
                     returnFeedEnabled = !returnFeedEnabled;
+                    string srcLbl = string.IsNullOrWhiteSpace(cfg.CallReturnSource) ? "PGM" : cfg.CallReturnSource;
                     if (returnFeedEnabled)
                     {
                         btnReturn.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 101, 192));
-                        btnReturn.Content = "📡 Return Feed: ON (PGM + Mix-Minus)";
+                        btnReturn.Content = $"📡 Return Feed: ON ({srcLbl} + Mix-Minus)";
                         if (extra.IsRunning)
                         {
                             string retUrl = DeriveCallReturnPublishUrl(urlBox.Text.Trim());
@@ -2244,6 +2257,54 @@ namespace DecklinkSwitcher
                     }
                 };
                 stack.Children.Add(btnReturn);
+
+                var retSrcRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                retSrcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+                retSrcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var lblRetSrc = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Return Video:",
+                    FontSize = 10,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                var cmbReturnSource = new System.Windows.Controls.ComboBox
+                {
+                    Height = 22,
+                    FontSize = 10.5
+                };
+                Action populateReturnSources = () =>
+                {
+                    string cur = string.IsNullOrWhiteSpace(cfg.CallReturnSource) ? "PGM" : cfg.CallReturnSource;
+                    cmbReturnSource.Items.Clear();
+                    cmbReturnSource.Items.Add("PGM");
+                    foreach (var k in BuildCompositeSourceList())
+                    {
+                        if (!string.Equals(k, cfg.Name, StringComparison.OrdinalIgnoreCase))
+                            cmbReturnSource.Items.Add(k);
+                    }
+                    cmbReturnSource.SelectedItem = cur;
+                    if (cmbReturnSource.SelectedIndex < 0) cmbReturnSource.SelectedIndex = 0;
+                };
+                populateReturnSources();
+                cmbReturnSource.DropDownOpened += (_, __) => populateReturnSources();
+                cmbReturnSource.SelectionChanged += (_, __) =>
+                {
+                    if (cmbReturnSource.SelectedItem == null) return;
+                    string chosen = cmbReturnSource.SelectedItem.ToString() ?? "PGM";
+                    cfg.CallReturnSource = chosen;
+                    retPub.ReturnSourceKey = chosen;
+                    SyncCompositeSourceFlags();
+                    if (returnFeedEnabled)
+                        btnReturn.Content = $"📡 Return Feed: ON ({chosen} + Mix-Minus)";
+                    SaveCurrentSettings();
+                };
+                System.Windows.Controls.Grid.SetColumn(lblRetSrc, 0);
+                System.Windows.Controls.Grid.SetColumn(cmbReturnSource, 1);
+                retSrcRow.Children.Add(lblRetSrc);
+                retSrcRow.Children.Add(cmbReturnSource);
+                stack.Children.Add(retSrcRow);
 
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {

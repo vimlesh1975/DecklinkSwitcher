@@ -220,6 +220,7 @@ namespace DecklinkSwitcher
         public int SrtLatencyMs { get; set; } = 200;
         public string SrtStreamId { get; set; } = "";
         public string SrtPassphrase { get; set; } = "";
+        public string CallReturnSource { get; set; } = "PGM";
 
         // Media settings (when Kind == "Media")
         public bool MediaLoop { get; set; } = true;

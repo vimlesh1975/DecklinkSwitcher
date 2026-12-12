@@ -29,9 +29,44 @@ namespace DecklinkSwitcher
         private static volatile bool _hasPgm640;
         private static long _lastUyvyConvertTick;
 
+        public static Func<string, byte[]?>? ResolveCustomReturnUyvy1080 { get; set; }
+
         public static bool HasAnyActivePublisher() => !_publishers.IsEmpty;
 
-        public static unsafe void UpdatePgmCompositedUyvy1080(byte[] uyvy1080)
+        private static unsafe void ConvertUyvy1080ToBgra640(byte[] uyvy1080, byte[] dst640)
+        {
+            fixed (byte* pSrc = uyvy1080)
+            fixed (byte* pDst = dst640)
+            {
+                const int srcStride = 1920 * 2;
+                int dstIdx = 0;
+                for (int dy = 0; dy < 360; dy++)
+                {
+                    byte* row = pSrc + (dy * 3) * srcStride;
+                    for (int dx = 0; dx < 640; dx++)
+                    {
+                        int sx = dx * 3;
+                        int pairBase = (sx & ~1) * 2;
+                        int u = row[pairBase] - 128;
+                        int v = row[pairBase + 2] - 128;
+                        int y = ((sx & 1) == 0 ? row[pairBase + 1] : row[pairBase + 3]) - 16;
+                        if (y < 0) y = 0;
+
+                        int c = 298 * y;
+                        int r = (c + 409 * v + 128) >> 8;
+                        int g = (c - 100 * u - 208 * v + 128) >> 8;
+                        int b = (c + 516 * u + 128) >> 8;
+
+                        pDst[dstIdx++] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                        pDst[dstIdx++] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                        pDst[dstIdx++] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                        pDst[dstIdx++] = 255;
+                    }
+                }
+            }
+        }
+
+        public static void UpdatePgmCompositedUyvy1080(byte[] uyvy1080)
         {
             if (_publishers.IsEmpty || uyvy1080 == null || uyvy1080.Length < 1920 * 1080 * 2) return;
             long now = Environment.TickCount64;
@@ -40,35 +75,7 @@ namespace DecklinkSwitcher
 
             lock (_frame640Lock)
             {
-                fixed (byte* pSrc = uyvy1080)
-                fixed (byte* pDst = _latestPgm640)
-                {
-                    const int srcStride = 1920 * 2;
-                    int dstIdx = 0;
-                    for (int dy = 0; dy < 360; dy++)
-                    {
-                        byte* row = pSrc + (dy * 3) * srcStride;
-                        for (int dx = 0; dx < 640; dx++)
-                        {
-                            int sx = dx * 3;
-                            int pairBase = (sx & ~1) * 2;
-                            int u = row[pairBase] - 128;
-                            int v = row[pairBase + 2] - 128;
-                            int y = ((sx & 1) == 0 ? row[pairBase + 1] : row[pairBase + 3]) - 16;
-                            if (y < 0) y = 0;
-
-                            int c = 298 * y;
-                            int r = (c + 409 * v + 128) >> 8;
-                            int g = (c - 100 * u - 208 * v + 128) >> 8;
-                            int b = (c + 516 * u + 128) >> 8;
-
-                            pDst[dstIdx++] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
-                            pDst[dstIdx++] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
-                            pDst[dstIdx++] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
-                            pDst[dstIdx++] = 255;
-                        }
-                    }
-                }
+                ConvertUyvy1080ToBgra640(uyvy1080, _latestPgm640);
                 _hasPgm640 = true;
             }
         }
@@ -143,6 +150,39 @@ namespace DecklinkSwitcher
 
             using var ms = new MemoryStream(65536);
             byte[] local640 = new byte[targetW * targetH * 4];
+            byte[] custom640 = new byte[targetW * targetH * 4];
+            var tickCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            string EncodeBgra640ToJpegBase64(byte[]? bgra640)
+            {
+                if (bgra640 != null)
+                {
+                    var rect = new Rectangle(0, 0, targetW, targetH);
+                    var bd = dstBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                    try
+                    {
+                        Marshal.Copy(bgra640, 0, bd.Scan0, bgra640.Length);
+                    }
+                    finally
+                    {
+                        dstBmp.UnlockBits(bd);
+                    }
+                }
+                else
+                {
+                    using var g = Graphics.FromImage(dstBmp);
+                    g.Clear(Color.FromArgb(18, 22, 30));
+                }
+
+                ms.Position = 0;
+                ms.SetLength(0);
+                if (jpegCodec != null)
+                    dstBmp.Save(ms, jpegCodec, encParams);
+                else
+                    dstBmp.Save(ms, ImageFormat.Jpeg);
+
+                return Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
+            }
 
             while (!ct.IsCancellationRequested && _running)
             {
@@ -154,51 +194,45 @@ namespace DecklinkSwitcher
                         continue;
                     }
 
-                    bool gotFrame = false;
-                    if (_hasPgm640)
-                    {
-                        lock (_frame640Lock)
-                        {
-                            Buffer.BlockCopy(_latestPgm640, 0, local640, 0, local640.Length);
-                            gotFrame = true;
-                        }
-                    }
-
-                    if (gotFrame)
-                    {
-                        var rect = new Rectangle(0, 0, targetW, targetH);
-                        var bd = dstBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-                        try
-                        {
-                            Marshal.Copy(local640, 0, bd.Scan0, local640.Length);
-                        }
-                        finally
-                        {
-                            dstBmp.UnlockBits(bd);
-                        }
-                    }
-                    else
-                    {
-                        using var g = Graphics.FromImage(dstBmp);
-                        g.Clear(Color.FromArgb(18, 22, 30));
-                    }
-
-                    ms.Position = 0;
-                    ms.SetLength(0);
-                    if (jpegCodec != null)
-                        dstBmp.Save(ms, jpegCodec, encParams);
-                    else
-                        dstBmp.Save(ms, ImageFormat.Jpeg);
-
-                    string b64 = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
+                    tickCache.Clear();
 
                     foreach (var kvp in _publishers)
                     {
                         var pub = kvp.Value;
-                        if (pub.IsReady)
+                        if (!pub.IsReady) continue;
+
+                        string srcKey = string.IsNullOrWhiteSpace(pub.ReturnSourceKey) ? "PGM" : pub.ReturnSourceKey;
+                        if (!tickCache.TryGetValue(srcKey, out string? b64))
                         {
-                            pub.PushVideoBase64(b64);
+                            if (string.Equals(srcKey, "PGM", StringComparison.OrdinalIgnoreCase))
+                            {
+                                bool gotFrame = false;
+                                if (_hasPgm640)
+                                {
+                                    lock (_frame640Lock)
+                                    {
+                                        Buffer.BlockCopy(_latestPgm640, 0, local640, 0, local640.Length);
+                                        gotFrame = true;
+                                    }
+                                }
+                                b64 = EncodeBgra640ToJpegBase64(gotFrame ? local640 : null);
+                            }
+                            else
+                            {
+                                byte[]? customUyvy = ResolveCustomReturnUyvy1080?.Invoke(srcKey);
+                                if (customUyvy != null && customUyvy.Length >= 1920 * 1080 * 2)
+                                {
+                                    ConvertUyvy1080ToBgra640(customUyvy, custom640);
+                                    b64 = EncodeBgra640ToJpegBase64(custom640);
+                                }
+                                else
+                                {
+                                    b64 = EncodeBgra640ToJpegBase64(null);
+                                }
+                            }
+                            tickCache[srcKey] = b64;
                         }
+                        pub.PushVideoBase64(b64);
                     }
 
                     await Task.Delay(33, ct); // ~30 fps
@@ -343,6 +377,7 @@ namespace DecklinkSwitcher
     internal sealed class CallReturnPublisher : IDisposable
     {
         private readonly string _callId;
+        public volatile string ReturnSourceKey = "PGM";
         private ChromiumWebBrowser? _browser;
         private volatile bool _isDisposed;
         private volatile bool _isRunning;
