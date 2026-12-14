@@ -1468,6 +1468,7 @@ namespace DecklinkSwitcher
                 var ctrlRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
                 ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
                 var btnStart = new System.Windows.Controls.Button
                 {
@@ -1879,8 +1880,7 @@ namespace DecklinkSwitcher
                 var cmbAudio = new System.Windows.Controls.ComboBox
                 {
                     Height = 24,
-                    FontSize = 11,
-                    Margin = new Thickness(0, 0, 0, 4)
+                    FontSize = 11
                 };
                 cmbAudio.Items.Add("AFV");
                 cmbAudio.Items.Add("ON");
@@ -1895,7 +1895,7 @@ namespace DecklinkSwitcher
                         SaveCurrentSettings();
                     }
                 };
-                stack.Children.Add(cmbAudio);
+                stack.Children.Add(WrapAudioWithPfl(cmbAudio, cfg.Id, 24, new Thickness(0, 0, 0, 4)));
 
                 var statusTxt = new System.Windows.Controls.TextBlock
                 {
@@ -2183,7 +2183,7 @@ namespace DecklinkSwitcher
                 ctrlRow.Children.Add(btnStop);
                 stack.Children.Add(ctrlRow);
 
-                var cmbAudio = new System.Windows.Controls.ComboBox { Height = 24, FontSize = 11, Margin = new Thickness(0, 0, 0, 4) };
+                var cmbAudio = new System.Windows.Controls.ComboBox { Height = 24, FontSize = 11 };
                 cmbAudio.Items.Add("AFV");
                 cmbAudio.Items.Add("ON");
                 cmbAudio.Items.Add("OFF");
@@ -2197,7 +2197,7 @@ namespace DecklinkSwitcher
                         SaveCurrentSettings();
                     }
                 };
-                stack.Children.Add(cmbAudio);
+                stack.Children.Add(WrapAudioWithPfl(cmbAudio, cfg.Id, 24, new Thickness(0, 0, 0, 4)));
 
                 CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
                 var retPub = new CallReturnPublisher(cfg.Id)
@@ -2491,6 +2491,7 @@ namespace DecklinkSwitcher
                 var ctrlRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
                 ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
                 var btnStart = new System.Windows.Controls.Button
                 {
@@ -2577,10 +2578,14 @@ namespace DecklinkSwitcher
                     }
                 };
 
+                var btnPflNdi = CreatePflToggleButton(cfg.Id, 24);
+                btnPflNdi.Margin = new Thickness(4, 0, 0, 0);
                 System.Windows.Controls.Grid.SetColumn(btnStart, 0);
                 System.Windows.Controls.Grid.SetColumn(cmbAudio, 1);
+                System.Windows.Controls.Grid.SetColumn(btnPflNdi, 2);
                 ctrlRow.Children.Add(btnStart);
                 ctrlRow.Children.Add(cmbAudio);
+                ctrlRow.Children.Add(btnPflNdi);
                 stack.Children.Add(ctrlRow);
                 stack.Children.Add(statusTxt);
             }
@@ -2989,12 +2994,11 @@ namespace DecklinkSwitcher
                 extra.MediaSeekTimer = seekTimer;
                 seekTimer.Start();
 
-                // Row 4: Audio State ComboBox (AFV / ON / OFF)
+                // Row 4: Audio State ComboBox (AFV / ON / OFF) + PFL
                 var cmbAudio = new System.Windows.Controls.ComboBox
                 {
                     Height = 24,
-                    FontSize = 11,
-                    Margin = new Thickness(0, 0, 0, 4)
+                    FontSize = 11
                 };
                 cmbAudio.Items.Add("AFV");
                 cmbAudio.Items.Add("ON");
@@ -3009,7 +3013,7 @@ namespace DecklinkSwitcher
                         SaveCurrentSettings();
                     }
                 };
-                stack.Children.Add(cmbAudio);
+                stack.Children.Add(WrapAudioWithPfl(cmbAudio, cfg.Id, 24, new Thickness(0, 0, 0, 4)));
                 stack.Children.Add(statusTxt);
 
                 cfg.MediaPlaylist ??= new System.Collections.Generic.List<string>();
@@ -3328,8 +3332,41 @@ namespace DecklinkSwitcher
             return extra;
         }
 
+        private System.Windows.Controls.Primitives.ToggleButton CreatePflToggleButton(string channelKey, double height = 24)
+        {
+            var tb = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = "PFL",
+                Tag = channelKey,
+                Width = 42,
+                Height = height,
+                IsChecked = ActivePflChannels.ContainsKey(channelKey),
+                ToolTip = "Pre-Fader Listen (Monitor locally without affecting PGM)"
+            };
+            if (TryFindResource("PflToggleStyle") is Style pflStyle)
+                tb.Style = pflStyle;
+            tb.Checked += BtnPfl_Changed;
+            tb.Unchecked += BtnPfl_Changed;
+            return tb;
+        }
+
+        private System.Windows.Controls.Grid WrapAudioWithPfl(System.Windows.Controls.ComboBox cmbAudio, string channelKey, double height = 24, Thickness? margin = null)
+        {
+            var row = new System.Windows.Controls.Grid { Margin = margin ?? new Thickness(0) };
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+            row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+            System.Windows.Controls.Grid.SetColumn(cmbAudio, 0);
+            var btnPfl = CreatePflToggleButton(channelKey, height);
+            System.Windows.Controls.Grid.SetColumn(btnPfl, 2);
+            row.Children.Add(cmbAudio);
+            row.Children.Add(btnPfl);
+            return row;
+        }
+
         private void RemoveDynamicExtraSource(DynamicExtraSource extra)
         {
+            SetChannelPfl(extra.Config.Id, false);
             if (_activeSourceType == 10 && _activeExtraSource == extra)
             {
                 _activeExtraSource = null;

@@ -31,11 +31,19 @@
                         </StackPanel>
                     </StackPanel>
                     <Button Content="{Binding DisplayName}" Command="{Binding SelectInputCmd}" FontSize="14" FontWeight="SemiBold" Height="36" Background="{Binding BgColor}" Foreground="{Binding FgColor}" Cursor="Hand"/>
-                    <ComboBox FontSize="12" Height="26" Margin="0,8,0,0" SelectedIndex="{Binding AudioStateIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="AFV"/>
-                        <ComboBoxItem Content="ON"/>
-                        <ComboBoxItem Content="OFF"/>
-                    </ComboBox>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" FontSize="12" Height="26" SelectedIndex="{Binding AudioStateIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="AFV"/>
+                            <ComboBoxItem Content="ON"/>
+                            <ComboBoxItem Content="OFF"/>
+                        </ComboBox>
+                        <ToggleButton Grid.Column="2" Content="PFL" Tag="{Binding DisplayName}" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                    </Grid>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -76,11 +84,19 @@
                         </StackPanel>
                     </StackPanel>
                     <Button Content="{Binding DisplayName}" ToolTip="{Binding DeviceName}" Command="{Binding SelectInputCmd}" FontSize="14" FontWeight="SemiBold" Height="36" Background="{Binding BgColor}" Foreground="{Binding FgColor}" Cursor="Hand"/>
-                    <ComboBox FontSize="12" Height="26" Margin="0,8,0,0" SelectedIndex="{Binding AudioStateIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="AFV"/>
-                        <ComboBoxItem Content="ON"/>
-                        <ComboBoxItem Content="OFF"/>
-                    </ComboBox>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" FontSize="12" Height="26" SelectedIndex="{Binding AudioStateIndex, Mode=TwoWay}">
+                            <ComboBoxItem Content="AFV"/>
+                            <ComboBoxItem Content="ON"/>
+                            <ComboBoxItem Content="OFF"/>
+                        </ComboBox>
+                        <ToggleButton Grid.Column="2" Content="PFL" Tag="{Binding DisplayName}" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                    </Grid>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -122,6 +138,36 @@
             </Setter>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+
+        <Style x:Key="PflToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Background" Value="#2a2f3d"/>
+            <Setter Property="Foreground" Value="#cbd5e1"/>
+            <Setter Property="BorderBrush" Value="#475569"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Name="PflBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="4,1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PflBorder" Property="BorderBrush" Value="#fbbf24"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="PflBorder" Property="Background" Value="#f59e0b"/>
+                                <Setter TargetName="PflBorder" Property="BorderBrush" Value="#fde68a"/>
+                                <Setter Property="Foreground" Value="#111827"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         
         <Style x:Key="MixerPanel" TargetType="Border">
@@ -700,11 +746,19 @@
                             <Slider Name="SldMediaSeek" Width="140" Minimum="0" Maximum="1" LargeChange="0.1" SmallChange="0.01" 
                                     Thumb.DragStarted="SldMediaSeek_DragStarted" Thumb.DragCompleted="SldMediaSeek_DragCompleted" ValueChanged="SldMediaSeek_ValueChanged"/>
                         </StackPanel>
-                        <ComboBox Name="CmbAudioStateMedia" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateMedia" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflMedia" Grid.Column="2" Content="PFL" Tag="Media" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -739,11 +793,19 @@
                                 </StackPanel>
                             </StackPanel>
                         </Expander>
-                        <ComboBox Name="CmbAudioStateYouTube" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateYouTube" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflYouTube" Grid.Column="2" Content="PFL" Tag="YouTube" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -816,11 +878,19 @@
                                 </StackPanel>
                             </StackPanel>
                         </Expander>
-                        <ComboBox Name="CmbAudioStateSrt" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateSrt" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflSrt" Grid.Column="2" Content="PFL" Tag="SRT" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -854,11 +924,19 @@
                                 </StackPanel>
                             </StackPanel>
                         </Expander>
-                        <ComboBox Name="CmbAudioStateNdi" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateNdi" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflNdi" Grid.Column="2" Content="PFL" Tag="NDI" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -917,11 +995,19 @@
                             </StackPanel>
                         </StackPanel>
                         <Button Name="BtnColorBars" Content="Color Bars" FontSize="14" FontWeight="SemiBold" Height="36" Click="BtnColorBars_Click" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Cursor="Hand"/>
-                        <ComboBox Name="CmbAudioStateColorBars" FontSize="12" Height="26" Margin="0,8,0,0" SelectionChanged="CmbAudioState_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateColorBars" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflColorBars" Grid.Column="2" Content="PFL" Tag="Color Bars" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
                 
@@ -976,11 +1062,19 @@
                             </StackPanel>
                         </StackPanel>
                         <Button Name="BtnSystemAudio" Content="System Audio" FontSize="14" FontWeight="SemiBold" Height="36" Click="BtnSystemAudio_Click" Background="{DynamicResource ButtonBg}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" Cursor="Hand"/>
-                        <ComboBox Name="CmbAudioStateSystemAudio" FontSize="12" Height="26" SelectionChanged="CmbAudioStateSystemAudio_SelectionChanged">
-                            <ComboBoxItem Content="AFV"/>
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateSystemAudio" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioStateSystemAudio_SelectionChanged">
+                                <ComboBoxItem Content="AFV"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflSystemAudio" Grid.Column="2" Content="PFL" Tag="System Audio" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
@@ -1002,10 +1096,18 @@
                             </StackPanel>
                         </StackPanel>
                         <Button Name="BtnMicrophone" Content="Microphone" FontSize="14" FontWeight="SemiBold" Height="36" Click="BtnMicrophone_Click" Background="{DynamicResource ButtonBg}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" Cursor="Hand"/>
-                        <ComboBox Name="CmbAudioStateMic" FontSize="12" Height="26" SelectionChanged="CmbAudioStateMic_SelectionChanged">
-                            <ComboBoxItem Content="ON"/>
-                            <ComboBoxItem Content="OFF"/>
-                        </ComboBox>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateMic" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioStateMic_SelectionChanged">
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflMic" Grid.Column="2" Content="PFL" Tag="MainMic" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
                     </StackPanel>
                 </Border>
 

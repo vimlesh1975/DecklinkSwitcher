@@ -9,10 +9,24 @@ namespace DecklinkSwitcher
         private static WaveOutEvent _waveOut;
         private static BufferedWaveProvider _bufferedWaveProvider;
         private static bool _isEnabled = false;
+        private static volatile bool _isPflActive = false;
 
         public static int BufferedMilliseconds => _bufferedWaveProvider == null
             ? 0
             : (int)(_bufferedWaveProvider.BufferedBytes * 1000.0 / _bufferedWaveProvider.WaveFormat.AverageBytesPerSecond);
+
+        public static bool IsPflActive
+        {
+            get => _isPflActive;
+            set
+            {
+                if (_isPflActive != value)
+                {
+                    _isPflActive = value;
+                    _bufferedWaveProvider?.ClearBuffer();
+                }
+            }
+        }
 
         public static bool IsEnabled
         {
@@ -20,7 +34,7 @@ namespace DecklinkSwitcher
             set
             {
                 _isEnabled = value;
-                if (!value && _waveOut != null)
+                if (!value && !_isPflActive && _waveOut != null)
                 {
                     _bufferedWaveProvider?.ClearBuffer();
                 }
@@ -41,7 +55,7 @@ namespace DecklinkSwitcher
 
         public static void WriteAudio(IntPtr buffer, uint sampleCount)
         {
-            if (!_isEnabled || _bufferedWaveProvider == null || buffer == IntPtr.Zero || sampleCount == 0) return;
+            if (_isPflActive || !_isEnabled || _bufferedWaveProvider == null || buffer == IntPtr.Zero || sampleCount == 0) return;
 
             if (!_hasLogged)
             {
@@ -58,11 +72,26 @@ namespace DecklinkSwitcher
 
         public static void WriteAudio(byte[] data, uint sampleCount)
         {
-            if (!_isEnabled || _bufferedWaveProvider == null || data == null || sampleCount == 0) return;
+            if (_isPflActive || !_isEnabled || _bufferedWaveProvider == null || data == null || sampleCount == 0) return;
 
             int byteCount = Math.Min(data.Length, checked((int)sampleCount * 4));
             _bufferedWaveProvider.AddSamples(data, 0, byteCount);
             
+            if (_waveOut != null && _waveOut.PlaybackState != PlaybackState.Playing)
+            {
+                _waveOut.Play();
+            }
+        }
+
+        public static void WritePflAudio(short[] pcmSamples, int sampleCount)
+        {
+            if (!_isPflActive || _bufferedWaveProvider == null || pcmSamples == null || sampleCount <= 0) return;
+
+            int count = Math.Min(pcmSamples.Length, sampleCount);
+            byte[] bytes = new byte[count * 2];
+            Buffer.BlockCopy(pcmSamples, 0, bytes, 0, bytes.Length);
+            _bufferedWaveProvider.AddSamples(bytes, 0, bytes.Length);
+
             if (_waveOut != null && _waveOut.PlaybackState != PlaybackState.Playing)
             {
                 _waveOut.Play();

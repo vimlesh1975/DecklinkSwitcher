@@ -26,6 +26,24 @@ namespace DecklinkSwitcher
         public static System.Collections.Concurrent.ConcurrentDictionary<string, float> DynamicMicLevels = new();
         public static System.Collections.Concurrent.ConcurrentDictionary<string, AudioState> DynamicMicStates = new();
         internal static volatile WebRemoteServer? ActiveWebRemoteServer;
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ActivePflChannels =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        public static void SetChannelPfl(string channelKey, bool enabled)
+        {
+            if (string.IsNullOrWhiteSpace(channelKey)) return;
+            if (enabled) ActivePflChannels[channelKey] = 1;
+            else ActivePflChannels.TryRemove(channelKey, out _);
+            SystemAudioPlayer.IsPflActive = !ActivePflChannels.IsEmpty;
+        }
+
+        private void BtnPfl_Changed(object sender, RoutedEventArgs e)
+        {
+            if (sender is System.Windows.Controls.Primitives.ToggleButton tb && tb.Tag is string key && !string.IsNullOrWhiteSpace(key))
+            {
+                SetChannelPfl(key, tb.IsChecked == true);
+            }
+        }
         
         private sealed class AudioFifo
         {
@@ -439,6 +457,9 @@ namespace DecklinkSwitcher
                 }
             }
 
+            bool pflActive = !ActivePflChannels.IsEmpty;
+            int[]? pflMixed = pflActive ? new int[totalSamples] : null;
+
             Action<string, float, AudioState, bool, bool> mixSource = (name, level, state, isLocalActive, isPrevActive) =>
             {
                 float afvGain;
@@ -457,17 +478,28 @@ namespace DecklinkSwitcher
                 }
 
                 bool shouldMix = afvGain > 0.0001f;
+                bool isPfl = pflMixed != null && ActivePflChannels.ContainsKey(name);
 
                 if (name == "Color Bars")
                 {
-                    if (!shouldMix) return;
+                    if (!shouldMix && !isPfl) return;
                     double amp = 3277.0 * afvGain;
                     for (int i = 0; i < totalSamples; i += 2)
                     {
-                        // Standard -20 dBFS level (approx 3277 amplitude), ignoring the UI slider
-                        short sample = (short)(Math.Sin(_syntheticAudioPhase) * amp);
-                        mixed[i] += sample;
-                        mixed[i+1] += sample;
+                        double sinVal = Math.Sin(_syntheticAudioPhase);
+                        if (shouldMix)
+                        {
+                            // Standard -20 dBFS level (approx 3277 amplitude), ignoring the UI slider
+                            short sample = (short)(sinVal * amp);
+                            mixed[i] += sample;
+                            mixed[i+1] += sample;
+                        }
+                        if (isPfl)
+                        {
+                            short pflSample = (short)(sinVal * 3277.0);
+                            pflMixed![i] += pflSample;
+                            pflMixed![i+1] += pflSample;
+                        }
                         _syntheticAudioPhase += 2.0 * Math.PI * 1000.0 / 48000.0;
                         if (_syntheticAudioPhase >= 2.0 * Math.PI) _syntheticAudioPhase -= 2.0 * Math.PI;
                     }
@@ -476,16 +508,29 @@ namespace DecklinkSwitcher
 
                 if (AudioFifos.TryGetValue(name, out var q))
                 {
-                    if (wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(name))
+                    bool needReturn = wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(name);
+                    if (needReturn || isPfl)
                     {
-                        int[] srcBuf = new int[totalSamples];
-                        q.MixInto(srcBuf, totalSamples, level);
-                        returnAudioBuffers ??= new System.Collections.Generic.Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
-                        returnAudioBuffers[name] = srcBuf;
+                        int[] rawBuf = new int[totalSamples];
+                        q.MixInto(rawBuf, totalSamples, 1.0f);
+                        if (needReturn)
+                        {
+                            int[] retBuf = new int[totalSamples];
+                            for (int i = 0; i < totalSamples; i++)
+                                retBuf[i] = (int)(rawBuf[i] * level);
+                            returnAudioBuffers ??= new System.Collections.Generic.Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+                            returnAudioBuffers[name] = retBuf;
+                        }
                         if (shouldMix)
                         {
+                            float gain = level * afvGain;
                             for (int i = 0; i < totalSamples; i++)
-                                mixed[i] += (int)(srcBuf[i] * afvGain);
+                                mixed[i] += (int)(rawBuf[i] * gain);
+                        }
+                        if (isPfl)
+                        {
+                            for (int i = 0; i < totalSamples; i++)
+                                pflMixed![i] += rawBuf[i];
                         }
                     }
                     else if (shouldMix)
@@ -571,15 +616,30 @@ namespace DecklinkSwitcher
                         int[]? contrib = null;
                         bool shouldMixCall = extra.AudioState == AudioState.ON ||
                             (extra.AudioState == AudioState.AFV && (extraActive || extraPrev));
-                        if (shouldMixCall && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
+                        bool isCallPfl = pflMixed != null && ActivePflChannels.ContainsKey(extra.Config.Id);
+                        if ((shouldMixCall || isCallPfl) && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
                         {
-                            float afvGain = extra.AudioState == AudioState.ON
-                                ? 1.0f
-                                : Math.Min(1.0f, (extraActive ? audioMixAlpha : 0.0f) + (extraPrev ? (1.0f - audioMixAlpha) : 0.0f));
-                            contrib = new int[totalSamples];
-                            callFifo.MixInto(contrib, totalSamples, (float)extra.AudioLevel * afvGain);
-                            for (int i = 0; i < totalSamples; i++)
-                                mixed[i] += contrib[i];
+                            int[] rawCall = new int[totalSamples];
+                            callFifo.MixInto(rawCall, totalSamples, 1.0f);
+                            if (shouldMixCall)
+                            {
+                                float afvGain = extra.AudioState == AudioState.ON
+                                    ? 1.0f
+                                    : Math.Min(1.0f, (extraActive ? audioMixAlpha : 0.0f) + (extraPrev ? (1.0f - audioMixAlpha) : 0.0f));
+                                float callGain = (float)extra.AudioLevel * afvGain;
+                                contrib = new int[totalSamples];
+                                for (int i = 0; i < totalSamples; i++)
+                                {
+                                    int c = (int)(rawCall[i] * callGain);
+                                    contrib[i] = c;
+                                    mixed[i] += c;
+                                }
+                            }
+                            if (isCallPfl)
+                            {
+                                for (int i = 0; i < totalSamples; i++)
+                                    pflMixed![i] += rawCall[i];
+                            }
                         }
                         else if (AudioFifos.TryGetValue(extra.Config.Id, out var drainFifo))
                         {
@@ -597,6 +657,19 @@ namespace DecklinkSwitcher
                             extraPrev);
                     }
                 }
+            }
+
+            if (pflMixed != null)
+            {
+                short[] pflPcm = new short[totalSamples];
+                for (int i = 0; i < totalSamples; i++)
+                {
+                    int s = pflMixed[i];
+                    if (s > 32767) s = 32767;
+                    else if (s < -32768) s = -32768;
+                    pflPcm[i] = (short)s;
+                }
+                SystemAudioPlayer.WritePflAudio(pflPcm, totalSamples);
             }
 
             LogAudioDiagnostics();
