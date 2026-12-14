@@ -529,6 +529,9 @@
                                                 <Viewbox Width="360" Height="202" Stretch="Uniform">
                                                     <Grid Name="PgmPreviewGrid" Width="480" Height="270" ClipToBounds="True" MouseLeftButtonDown="PgmPreviewGrid_MouseLeftButtonDown" Cursor="Hand" ToolTip="Double-click to toggle Fullscreen Preview (F11)">
                                                         <Image Name="PreviewOutput" Stretch="Uniform" Height="270" Width="480"/>
+                                                        <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewPipOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
                                                         <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
@@ -651,13 +654,15 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
@@ -717,17 +722,31 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="8" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="{Binding Text, ElementName=TxtScoreboardSummary}">
+                            <Border Grid.Column="8" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="6,5" ToolTip="{Binding Text, ElementName=TxtScoreboardSummary}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="SCOREBOARD" FontSize="11" FontWeight="Black" Foreground="#4ade80" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Grid.Column="0" Text="SCOREBOARD" FontSize="10.5" FontWeight="Black" Foreground="#4ade80" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <TextBlock Name="TxtScoreboardSummary" Text="HOME 0-0 AWAY" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenScoreboardEditor" Grid.Column="1" Content="Edit" Height="24" Padding="6,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenScoreboardEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Scoreboard &amp; Game Clock DSK Editor"/>
-                                    <Button Name="BtnToggleScoreboard" Grid.Column="2" Content="SCORE: OFF" Height="24" Padding="7,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleScoreboard_Click" Cursor="Hand"/>
+                                    <Button Name="BtnOpenScoreboardEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenScoreboardEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Scoreboard &amp; Game Clock DSK Editor"/>
+                                    <Button Name="BtnToggleScoreboard" Grid.Column="2" Content="SCORE: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleScoreboard_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="10" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="6,5" ToolTip="{Binding Text, ElementName=TxtPipSummary}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="PiP" FontSize="11" FontWeight="Black" Foreground="#c084fc" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Name="TxtPipSummary" Text="No source" Visibility="Collapsed"/>
+                                    <Button Name="BtnOpenPipEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenPipEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Quick PiP Overlay DSK Editor"/>
+                                    <Button Name="BtnTogglePip" Grid.Column="2" Content="PiP: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnTogglePip_Click" Cursor="Hand"/>
                                 </Grid>
                             </Border>
                         </Grid>

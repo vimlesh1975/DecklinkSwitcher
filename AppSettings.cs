@@ -195,6 +195,19 @@ namespace DecklinkSwitcher
         public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
         public string IsoRecordingDirectory { get; set; } = "";
 
+        public bool PipOverlayEnabled { get; set; } = false;
+        public string PipSource { get; set; } = "";
+        public double PipSizePercent { get; set; } = 28.0;
+        public double PipXPercent { get; set; } = 96.0;
+        public double PipYPercent { get; set; } = 94.0;
+        public double PipBorderPx { get; set; } = 3.0;
+        public string PipBorderColorHex { get; set; } = "#FFFFFF";
+        public double PipCropLeft { get; set; } = 0.0;
+        public double PipCropRight { get; set; } = 0.0;
+        public double PipCropTop { get; set; } = 0.0;
+        public double PipCropBottom { get; set; } = 0.0;
+        public double PipOpacityPercent { get; set; } = 100.0;
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();

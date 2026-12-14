@@ -769,6 +769,19 @@ namespace DecklinkSwitcher
                     settings.ScoreboardYPercent = ScoreboardYPercent;
                     settings.ScoreboardScalePercent = ScoreboardScalePercent;
                     settings.ScoreboardOpacityPercent = ScoreboardOpacityPercent;
+
+                    settings.PipOverlayEnabled = IsPipOverlayEnabled;
+                    settings.PipSource = PipSource;
+                    settings.PipSizePercent = PipSizePercent;
+                    settings.PipXPercent = PipXPercent;
+                    settings.PipYPercent = PipYPercent;
+                    settings.PipBorderPx = PipBorderPx;
+                    settings.PipBorderColorHex = PipBorderColorHex;
+                    settings.PipCropLeft = PipCropLeft;
+                    settings.PipCropRight = PipCropRight;
+                    settings.PipCropTop = PipCropTop;
+                    settings.PipCropBottom = PipCropBottom;
+                    settings.PipOpacityPercent = PipOpacityPercent;
                     settings.ClockTextColorHex = ClockTextColorHex;
 
                     settings.SourceOrder = SwitcherPanel.Children
@@ -1651,6 +1664,20 @@ namespace DecklinkSwitcher
                     ScoreboardOpacityPercent = Math.Clamp(settings.ScoreboardOpacityPercent > 0 ? settings.ScoreboardOpacityPercent : 92.0, 20.0, 100.0);
                     RefreshScoreboardOverlayContent(save: false);
                     SetScoreboardOverlayActiveState(settings.ScoreboardEnabled);
+
+                    PipSource = settings.PipSource ?? "";
+                    PipSizePercent = Math.Clamp(settings.PipSizePercent > 0 ? settings.PipSizePercent : 28.0, 12.0, 50.0);
+                    PipXPercent = Math.Clamp(settings.PipXPercent, 0.0, 100.0);
+                    PipYPercent = Math.Clamp(settings.PipYPercent, 0.0, 100.0);
+                    PipBorderPx = Math.Clamp(settings.PipBorderPx, 0.0, 12.0);
+                    PipBorderColorHex = string.IsNullOrWhiteSpace(settings.PipBorderColorHex) ? "#FFFFFF" : settings.PipBorderColorHex;
+                    PipCropLeft = Math.Clamp(settings.PipCropLeft, 0.0, 45.0);
+                    PipCropRight = Math.Clamp(settings.PipCropRight, 0.0, 45.0);
+                    PipCropTop = Math.Clamp(settings.PipCropTop, 0.0, 45.0);
+                    PipCropBottom = Math.Clamp(settings.PipCropBottom, 0.0, 45.0);
+                    PipOpacityPercent = Math.Clamp(settings.PipOpacityPercent > 0 ? settings.PipOpacityPercent : 100.0, 20.0, 100.0);
+                    RefreshPipOverlayContent(save: false);
+                    SetPipOverlayActiveState(settings.PipOverlayEnabled);
                 }
                 finally
                 {

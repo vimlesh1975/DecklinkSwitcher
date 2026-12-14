@@ -1435,6 +1435,11 @@ namespace DecklinkSwitcher
 
             ApplyMixTransitionUyvy(uyvyBuffer);
 
+            if (IsPipOverlayEnabled)
+            {
+                BlendPipOverlayUyvy(uyvyBuffer);
+            }
+
             if (IsNdiOverlayEnabled)
             {
                 var ndiOv = CurrentNdiOverlay;
@@ -1494,7 +1499,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -3061,6 +3066,7 @@ namespace DecklinkSwitcher
 
         private void TickLowerThirdAndScoreboard()
         {
+            UpdatePipPreviewElement();
             if (IsLowerThirdOverlayEnabled && LowerThirdAutoHideSeconds >= 1.0)
             {
                 double elapsed = (Stopwatch.GetTimestamp() - _lowerThirdShownTick) / (double)Stopwatch.Frequency;
@@ -3110,6 +3116,234 @@ namespace DecklinkSwitcher
             _scoreboardEditorWindow = new ScoreboardEditorWindow(this);
             _scoreboardEditorWindow.Closed += (_, __) => _scoreboardEditorWindow = null;
             _scoreboardEditorWindow.Show();
+        }
+
+        // ==================== QUICK PiP OVERLAY DSK ====================
+        public static volatile bool IsPipOverlayEnabled = false;
+        public static string PipSource = "";
+        public static double PipSizePercent = 28.0;
+        public static double PipXPercent = 96.0;
+        public static double PipYPercent = 94.0;
+        public static double PipBorderPx = 3.0;
+        public static string PipBorderColorHex = "#FFFFFF";
+        public static double PipCropLeft = 0.0;
+        public static double PipCropRight = 0.0;
+        public static double PipCropTop = 0.0;
+        public static double PipCropBottom = 0.0;
+        public static double PipOpacityPercent = 100.0;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpPipPreview;
+        private byte[]? _pipPreviewBgra;
+        private PipEditorWindow? _pipEditorWindow;
+
+        private static void RgbToYuvBt709(byte r, byte g, byte b, out byte y, out byte u, out byte v)
+        {
+            int yv = (int)Math.Round(16.0 + 0.1826 * r + 0.6142 * g + 0.0620 * b);
+            int uv = (int)Math.Round(128.0 - 0.1006 * r - 0.3386 * g + 0.4392 * b);
+            int vv = (int)Math.Round(128.0 + 0.4392 * r - 0.3989 * g - 0.0403 * b);
+            y = (byte)Math.Clamp(yv, 16, 235);
+            u = (byte)Math.Clamp(uv, 16, 240);
+            v = (byte)Math.Clamp(vv, 16, 240);
+        }
+
+        private static unsafe void BlendPipOverlayUyvy(byte* uyvyBuffer)
+        {
+            if (string.IsNullOrWhiteSpace(PipSource)) return;
+            byte[]? srcUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(PipSource);
+            if (srcUyvy == null || srcUyvy.Length < 1920 * 1080 * 2) return;
+
+            double sizePct = Math.Clamp(PipSizePercent, 12.0, 50.0) / 100.0;
+            int cropL = (int)Math.Round(1920 * Math.Clamp(PipCropLeft, 0.0, 45.0) / 100.0) & ~1;
+            int cropR = (int)Math.Round(1920 * Math.Clamp(PipCropRight, 0.0, 45.0) / 100.0) & ~1;
+            int cropT = (int)Math.Round(1080 * Math.Clamp(PipCropTop, 0.0, 45.0) / 100.0);
+            int cropB = (int)Math.Round(1080 * Math.Clamp(PipCropBottom, 0.0, 45.0) / 100.0);
+            int srcW = Math.Max(32, 1920 - cropL - cropR) & ~1;
+            int srcH = Math.Max(32, 1080 - cropT - cropB);
+
+            int dstH = Math.Clamp((int)Math.Round(1080 * sizePct), 64, 540);
+            int dstW = Math.Clamp((int)Math.Round(dstH * (srcW / (double)srcH)), 64, 960) & ~1;
+            int dstX = (int)Math.Round((1920 - dstW) * (Math.Clamp(PipXPercent, 0.0, 100.0) / 100.0)) & ~1;
+            int dstY = (int)Math.Round((1080 - dstH) * (Math.Clamp(PipYPercent, 0.0, 100.0) / 100.0));
+            dstX = Math.Clamp(dstX, 0, 1920 - dstW) & ~1;
+            dstY = Math.Clamp(dstY, 0, 1080 - dstH);
+
+            int border = (int)Math.Clamp(Math.Round(PipBorderPx), 0, 12);
+            var bCol = ParseMediaColor(PipBorderColorHex, System.Windows.Media.Colors.White);
+            RgbToYuvBt709(bCol.R, bCol.G, bCol.B, out byte brY, out byte brU, out byte brV);
+            int alpha = (int)Math.Clamp(Math.Round(256.0 * Math.Clamp(PipOpacityPercent, 20.0, 100.0) / 100.0), 1, 256);
+            int invAlpha = 256 - alpha;
+
+            fixed (byte* srcPtr = srcUyvy)
+            {
+                for (int y = 0; y < dstH; y++)
+                {
+                    int outY = dstY + y;
+                    byte* dstRow = uyvyBuffer + outY * 3840 + dstX * 2;
+                    bool isVertBorder = border > 0 && (y < border || y >= dstH - border);
+                    int sy = cropT + (y * srcH) / dstH;
+                    byte* srcRow = srcPtr + sy * 3840;
+
+                    for (int x = 0; x < dstW; x += 2)
+                    {
+                        bool isBorder = isVertBorder || (border > 0 && (x < border || x >= dstW - border));
+                        byte sU, sY0, sV, sY1;
+                        if (isBorder)
+                        {
+                            sU = brU; sY0 = brY; sV = brV; sY1 = brY;
+                        }
+                        else
+                        {
+                            int sx = (cropL + (x * srcW) / dstW) & ~1;
+                            int sOff = sx * 2;
+                            sU = srcRow[sOff];
+                            sY0 = srcRow[sOff + 1];
+                            sV = srcRow[sOff + 2];
+                            sY1 = srcRow[sOff + 3];
+                        }
+
+                        int dOff = x * 2;
+                        if (alpha >= 256)
+                        {
+                            dstRow[dOff] = sU;
+                            dstRow[dOff + 1] = sY0;
+                            dstRow[dOff + 2] = sV;
+                            dstRow[dOff + 3] = sY1;
+                        }
+                        else
+                        {
+                            dstRow[dOff] = (byte)((dstRow[dOff] * invAlpha + sU * alpha) >> 8);
+                            dstRow[dOff + 1] = (byte)((dstRow[dOff + 1] * invAlpha + sY0 * alpha) >> 8);
+                            dstRow[dOff + 2] = (byte)((dstRow[dOff + 2] * invAlpha + sV * alpha) >> 8);
+                            dstRow[dOff + 3] = (byte)((dstRow[dOff + 3] * invAlpha + sY1 * alpha) >> 8);
+                        }
+                    }
+                }
+            }
+        }
+
+        internal unsafe void UpdatePipPreviewElement()
+        {
+            if (PreviewPipOverlay == null) return;
+            if (!IsPipOverlayEnabled || string.IsNullOrWhiteSpace(PipSource))
+            {
+                PreviewPipOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            byte[]? srcUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(PipSource);
+            if (srcUyvy == null || srcUyvy.Length < 1920 * 1080 * 2)
+            {
+                PreviewPipOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            double sizePct = Math.Clamp(PipSizePercent, 12.0, 50.0) / 100.0;
+            int cropL = (int)Math.Round(1920 * Math.Clamp(PipCropLeft, 0.0, 45.0) / 100.0) & ~1;
+            int cropR = (int)Math.Round(1920 * Math.Clamp(PipCropRight, 0.0, 45.0) / 100.0) & ~1;
+            int cropT = (int)Math.Round(1080 * Math.Clamp(PipCropTop, 0.0, 45.0) / 100.0);
+            int cropB = (int)Math.Round(1080 * Math.Clamp(PipCropBottom, 0.0, 45.0) / 100.0);
+            int srcW = Math.Max(32, 1920 - cropL - cropR) & ~1;
+            int srcH = Math.Max(32, 1080 - cropT - cropB);
+
+            int pw = Math.Max(32, (int)Math.Round(270 * sizePct * (srcW / (double)srcH)) & ~1);
+            int ph = Math.Max(20, (int)Math.Round(270 * sizePct));
+            if (_bmpPipPreview == null || _bmpPipPreview.PixelWidth != pw || _bmpPipPreview.PixelHeight != ph)
+            {
+                _bmpPipPreview = new System.Windows.Media.Imaging.WriteableBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                _pipPreviewBgra = new byte[pw * ph * 4];
+                PreviewPipOverlay.Source = _bmpPipPreview;
+            }
+            var bgra = _pipPreviewBgra!;
+            int border = (int)Math.Clamp(Math.Round(PipBorderPx / 3.0), 0, 4);
+            var bCol = ParseMediaColor(PipBorderColorHex, System.Windows.Media.Colors.White);
+            byte opAlpha = (byte)Math.Clamp((int)Math.Round(255.0 * Math.Clamp(PipOpacityPercent, 20.0, 100.0) / 100.0), 40, 255);
+
+            fixed (byte* srcPtr = srcUyvy)
+            fixed (byte* dstPtr = bgra)
+            {
+                for (int y = 0; y < ph; y++)
+                {
+                    bool vBorder = border > 0 && (y < border || y >= ph - border);
+                    int sy = cropT + (y * srcH) / ph;
+                    byte* sRow = srcPtr + sy * 3840;
+                    byte* dRow = dstPtr + y * pw * 4;
+                    for (int x = 0; x < pw; x++)
+                    {
+                        int dOff = x * 4;
+                        if (vBorder || (border > 0 && (x < border || x >= pw - border)))
+                        {
+                            dRow[dOff] = bCol.B; dRow[dOff + 1] = bCol.G; dRow[dOff + 2] = bCol.R; dRow[dOff + 3] = opAlpha;
+                        }
+                        else
+                        {
+                            int sx = cropL + (x * srcW) / pw;
+                            int pairOff = (sx & ~1) * 2;
+                            int u = sRow[pairOff] - 128;
+                            int yv = ((sx & 1) == 0 ? sRow[pairOff + 1] : sRow[pairOff + 3]) - 16;
+                            int v = sRow[pairOff + 2] - 128;
+                            int c = (298 * yv) >> 8;
+                            dRow[dOff] = (byte)Math.Clamp(c + ((516 * u) >> 8), 0, 255);
+                            dRow[dOff + 1] = (byte)Math.Clamp(c - ((100 * u + 208 * v) >> 8), 0, 255);
+                            dRow[dOff + 2] = (byte)Math.Clamp(c + ((409 * v) >> 8), 0, 255);
+                            dRow[dOff + 3] = opAlpha;
+                        }
+                    }
+                }
+            }
+
+            _bmpPipPreview.WritePixels(new Int32Rect(0, 0, pw, ph), bgra, pw * 4, 0);
+            PreviewPipOverlay.Width = pw;
+            PreviewPipOverlay.Height = ph;
+            System.Windows.Controls.Canvas.SetLeft(PreviewPipOverlay, (480.0 - pw) * (Math.Clamp(PipXPercent, 0.0, 100.0) / 100.0));
+            System.Windows.Controls.Canvas.SetTop(PreviewPipOverlay, (270.0 - ph) * (Math.Clamp(PipYPercent, 0.0, 100.0) / 100.0));
+            PreviewPipOverlay.Visibility = Visibility.Visible;
+        }
+
+        internal void RefreshPipOverlayContent(bool save)
+        {
+            if (TxtPipSummary != null)
+                TxtPipSummary.Text = string.IsNullOrWhiteSpace(PipSource) ? "No source" : PipSource;
+            UpdatePipPreviewElement();
+            SyncCompositeSourceFlags();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void SetPipOverlayActiveState(bool enabled)
+        {
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+            IsPipOverlayEnabled = enabled;
+            if (enabled)
+                EnsureTickerPreviewTimer();
+            if (BtnTogglePip != null)
+            {
+                BtnTogglePip.Content = enabled ? "PiP: ON" : "PiP: OFF";
+                BtnTogglePip.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _pipEditorWindow?.RefreshToggleButton();
+            UpdatePipPreviewElement();
+            SyncCompositeSourceFlags();
+        }
+
+        private void BtnTogglePip_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsPipOverlayEnabled && string.IsNullOrWhiteSpace(PipSource))
+            {
+                var list = BuildCompositeSourceList();
+                if (list.Count > 0) PipSource = list[0];
+            }
+            SetPipOverlayActiveState(!IsPipOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenPipEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pipEditorWindow != null && _pipEditorWindow.IsVisible)
+            {
+                _pipEditorWindow.Activate();
+                return;
+            }
+            _pipEditorWindow = new PipEditorWindow(this, BuildCompositeSourceList());
+            _pipEditorWindow.Closed += (_, __) => _pipEditorWindow = null;
+            _pipEditorWindow.Show();
         }
     }
 }

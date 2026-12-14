@@ -133,6 +133,10 @@ namespace DecklinkSwitcher
                     return true;
                 }
             }
+            if (IsPipOverlayEnabled && !string.IsNullOrWhiteSpace(PipSource) && match(PipSource))
+            {
+                return true;
+            }
             return false;
         }
 
@@ -4695,7 +4699,8 @@ namespace DecklinkSwitcher
                     breaking = IsBreakingNewsEnabled,
                     clock = IsClockOverlayEnabled,
                     lower3rd = IsLowerThirdOverlayEnabled,
-                    scoreboard = IsScoreboardOverlayEnabled
+                    scoreboard = IsScoreboardOverlayEnabled,
+                    pip = IsPipOverlayEnabled
                 },
                 outputs = new
                 {
@@ -4777,6 +4782,9 @@ namespace DecklinkSwitcher
                                 break;
                             case "scoreboard":
                                 BtnToggleScoreboard?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "pip":
+                                BtnTogglePip?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
                     }),
