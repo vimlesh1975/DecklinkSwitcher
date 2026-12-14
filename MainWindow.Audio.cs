@@ -799,6 +799,15 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (ReplayEngine.IsBuffering)
+            {
+                byte[]? replayUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(ReplaySourceKey);
+                if (replayUyvy != null)
+                {
+                    ReplayEngine.PushSourceFrame(replayUyvy);
+                }
+            }
+
             if (ActiveWebRemoteServer is { IsRunning: true } wr)
             {
                 wr.PushPgmAudio(outBuffer, totalSamples, volL, volR);

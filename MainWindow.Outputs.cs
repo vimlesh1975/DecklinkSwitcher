@@ -146,6 +146,7 @@ namespace DecklinkSwitcher
             }
 
             UpdateFtbButtonState(toggleBlink: true);
+            UpdateReplayTelemetry();
         }
 
         private void UpdateStreamCardTelemetry(YouTubeStreamer streamer, System.Windows.Controls.TextBlock? statusBadge, System.Windows.Controls.TextBlock? telemetryText)
@@ -663,6 +664,132 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void UpdateReplayTelemetry()
+        {
+            if (TxtReplayStatus == null) return;
+            if (ReplayEngine.IsPlaying)
+            {
+                TxtReplayStatus.Text = ReplayEngine.IsPaused ? $"⏸ PAUSED {ReplayEngine.CurrentRate:0.##}×" : $"● REPLAY {ReplayEngine.CurrentRate:0.##}×";
+                TxtReplayStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248));
+            }
+            else if (ReplayEngine.IsBuffering)
+            {
+                TxtReplayStatus.Text = $"● REC {ReplayEngine.BufferedSeconds}s";
+                TxtReplayStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 204, 113));
+            }
+            else
+            {
+                TxtReplayStatus.Text = "● OFF";
+                TxtReplayStatus.Foreground = System.Windows.Media.Brushes.Gray;
+            }
+        }
+
+        private void CmbReplaySource_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbReplaySource == null) return;
+            string current = CmbReplaySource.SelectedItem?.ToString() ?? ReplaySourceKey;
+            CmbReplaySource.Items.Clear();
+            foreach (var s in BuildCompositeSourceList())
+            {
+                if (!string.IsNullOrWhiteSpace(s))
+                    CmbReplaySource.Items.Add(s);
+            }
+            CmbReplaySource.SelectedItem = current;
+            if (CmbReplaySource.SelectedIndex < 0 && CmbReplaySource.Items.Count > 0)
+                CmbReplaySource.SelectedIndex = 0;
+        }
+
+        private void CmbReplaySource_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CmbReplaySource?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s))
+                ReplaySourceKey = s;
+        }
+
+        private void BtnReplayBuffer_Click(object sender, RoutedEventArgs e)
+        {
+            if (ReplayEngine.IsBuffering)
+            {
+                ReplayEngine.StopBuffer();
+                ApplyOutputButtonStyle(BtnReplayBuffer, false, "STOP BUFFER", "ARM BUFFER");
+                if (CmbReplaySource != null) CmbReplaySource.IsEnabled = true;
+                TxtStatus.Text = "Instant Replay buffer stopped.";
+            }
+            else
+            {
+                if (CmbReplaySource?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s))
+                    ReplaySourceKey = s;
+                ReplayEngine.StartBuffer();
+                EnsureTelemetryTimer();
+                ApplyOutputButtonStyle(BtnReplayBuffer, true, "STOP BUFFER", "ARM BUFFER");
+                if (CmbReplaySource != null) CmbReplaySource.IsEnabled = false;
+                TxtStatus.Text = $"Instant Replay buffer armed on {ReplaySourceKey}.";
+            }
+            UpdateReplayTelemetry();
+        }
+
+        private void TriggerReplaySeconds(int secondsBack)
+        {
+            if (!ReplayEngine.IsBuffering && ReplayEngine.BufferedSeconds == 0)
+            {
+                TxtStatus.Text = "Arm Instant Replay buffer first!";
+                return;
+            }
+            if (ReplayEngine.TriggerReplay(secondsBack, ReplayEngine.CurrentRate))
+            {
+                ActivateReplayOnPgm();
+                EnsureTelemetryTimer();
+                UpdateReplayTelemetry();
+                TxtStatus.Text = $"Instant Replay: -{secondsBack}s @ {ReplayEngine.CurrentRate:0.##}×";
+            }
+            else
+            {
+                TxtStatus.Text = "Replay buffer needs at least 2 seconds of video.";
+            }
+        }
+
+        private void BtnReplay10_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(10);
+        private void BtnReplay20_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(20);
+        private void BtnReplay30_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(30);
+
+        private void SetReplaySpeedUi(float rate)
+        {
+            ReplayEngine.SetRate(rate);
+            var activeBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(3, 105, 161));
+            var inactiveBg = (System.Windows.Media.Brush)FindResource("ButtonAltBg");
+            if (BtnReplaySpeed100 != null) BtnReplaySpeed100.Background = Math.Abs(rate - 1.0f) < 0.05f ? activeBg : inactiveBg;
+            if (BtnReplaySpeed50 != null) BtnReplaySpeed50.Background = Math.Abs(rate - 0.5f) < 0.05f ? activeBg : inactiveBg;
+            if (BtnReplaySpeed25 != null) BtnReplaySpeed25.Background = Math.Abs(rate - 0.25f) < 0.05f ? activeBg : inactiveBg;
+            UpdateReplayTelemetry();
+        }
+
+        private void BtnReplaySpeed100_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(1.0f);
+        private void BtnReplaySpeed50_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(0.5f);
+        private void BtnReplaySpeed25_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(0.25f);
+
+        private void BtnReplayPause_Click(object sender, RoutedEventArgs e)
+        {
+            ReplayEngine.TogglePause();
+            UpdateReplayTelemetry();
+        }
+
+        private void BtnReplayStop_Click(object sender, RoutedEventArgs e)
+        {
+            ReplayEngine.StopReplay();
+            if (_activeSourceType == 12) RestorePreReplaySource();
+            UpdateReplayTelemetry();
+            TxtStatus.Text = "Instant Replay stopped — returned to live.";
+        }
+
+        private void ChkReplayAutoReturn_Changed(object sender, RoutedEventArgs e)
+        {
+            ReplayEngine.AutoReturnToLive = ChkReplayAutoReturn?.IsChecked == true;
+        }
+
+        private void ChkReplayLoop_Changed(object sender, RoutedEventArgs e)
+        {
+            ReplayEngine.LoopReplay = ChkReplayLoop?.IsChecked == true;
+        }
+
         private bool _isUpdatingSrtUrl = false;
 
         private string BuildSrtUrl()
@@ -984,6 +1111,7 @@ namespace DecklinkSwitcher
             else if (_activeSourceType == 7) seedUyvy = LatestHtmlSourceUyvy;
             else if (_activeSourceType == 6) seedUyvy = LatestYouTubeUyvy;
             else if (_activeSourceType == 11) seedUyvy = LatestSrtUyvy;
+            else if (_activeSourceType == 12) seedUyvy = LatestReplayUyvy;
             else if (_activeSourceType == 1 || _activeSourceType == 2) seedUyvy = BuildSyntheticUyvy1080(_activeSourceType);
 
             if (seedUyvy != null && seedUyvy.Length == 1920 * 1080 * 2)

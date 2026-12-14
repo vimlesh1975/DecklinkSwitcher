@@ -578,6 +578,16 @@ namespace DecklinkSwitcher
                             }
                         }
                     }
+                    else if (sourceType == 12) // Instant Replay direct 1080p UYVY
+                    {
+                        lock (MainWindow._pgmLock)
+                        {
+                            if (MainWindow.LatestReplayUyvy != null)
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestReplayUyvy, 0, outputBuffer, MainWindow.LatestReplayUyvy.Length);
+                            }
+                        }
+                    }
                     else if (sourceType == 8) // NDI source direct 1080p UYVY
                     {
                         lock (MainWindow._pgmLock)

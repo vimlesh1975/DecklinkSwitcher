@@ -108,6 +108,8 @@ namespace DecklinkSwitcher
         public static volatile string IsoRecordingAudioKey = "Follow Video Source";
         public static NdiSender NdiOut = new NdiSender();
         public static VirtualCamSender VirtualCamOut = new VirtualCamSender();
+        public static InstantReplayEngine ReplayEngine = new InstantReplayEngine();
+        public static volatile string ReplaySourceKey = "Input 1";
         public static SrtStreamer SrtOut = new SrtStreamer();
         
         // Latest PGM frame (BGRA 1920x1080 or 480x270) — updated by all PGM sources, read by streaming loop
@@ -116,6 +118,7 @@ namespace DecklinkSwitcher
         internal static byte[]? LatestYouTubeUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestSrtUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestHtmlSourceUyvy = new byte[1920 * 1080 * 2];
+        internal static byte[]? LatestReplayUyvy = new byte[1920 * 1080 * 2];
         internal static readonly object _pgmLock = new object();
         private static CancellationTokenSource? _streamLoopCts;
 
@@ -838,6 +841,7 @@ namespace DecklinkSwitcher
                 try { if (IsoRecorder.IsRecording) IsoRecorder.Stop(); } catch { }
                 try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
                 try { if (VirtualCamOut.IsRunning) VirtualCamOut.Stop(); } catch { }
+                try { ReplayEngine.Dispose(); } catch { }
                 try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
 
                 closingSplash.SetStatus("Releasing DeckLink, webcam & screen capture...");
@@ -1333,6 +1337,34 @@ namespace DecklinkSwitcher
                 NdiOut.OnLog = Log;
                 VirtualCamOut.OnLog = Log;
                 Task.Run(() => VirtualCamSender.EnsureFriendlyName());
+                ReplayEngine.OnLog = Log;
+                byte[]? replayPreviewBgra = null;
+                ReplayEngine.OnVideoFrame = (uyvy) =>
+                {
+                    if (uyvy == null || LatestReplayUyvy == null) return;
+                    lock (_pgmLock)
+                    {
+                        Buffer.BlockCopy(uyvy, 0, LatestReplayUyvy, 0, Math.Min(uyvy.Length, LatestReplayUyvy.Length));
+                    }
+                    if (_activeSourceType == 12)
+                    {
+                        replayPreviewBgra ??= new byte[480 * 270 * 4];
+                        ConvertUyvy1080ToBgra480(uyvy, replayPreviewBgra);
+                        var frameCopy = (byte[])replayPreviewBgra.Clone();
+                        Application.Current?.Dispatcher.BeginInvoke(() => WritePgmPreviewFrame(frameCopy));
+                    }
+                };
+                ReplayEngine.OnReplayEnded = () =>
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ReplayEngine.AutoReturnToLive && _activeSourceType == 12)
+                        {
+                            RestorePreReplaySource();
+                        }
+                        UpdateReplayTelemetry();
+                    });
+                };
                 SrtOut.OnLog = Log;
                 SrtOut.OnStateChanged = (isStreaming) => Application.Current.Dispatcher.BeginInvoke(() => UpdateSrtUiState(isStreaming));
                 TxtNdiName.Text = string.IsNullOrWhiteSpace(settings.NdiStreamName) ? "DeckLink Switcher - Program" : settings.NdiStreamName;
@@ -1442,6 +1474,12 @@ namespace DecklinkSwitcher
                     CmbIsoAudio_DropDownOpened(null, EventArgs.Empty);
                     CmbIsoAudio.SelectedItem = IsoRecordingAudioKey;
                     if (CmbIsoAudio.SelectedIndex < 0 && CmbIsoAudio.Items.Count > 0) CmbIsoAudio.SelectedIndex = 0;
+                }
+                if (CmbReplaySource != null)
+                {
+                    CmbReplaySource_DropDownOpened(null, EventArgs.Empty);
+                    CmbReplaySource.SelectedItem = ReplaySourceKey;
+                    if (CmbReplaySource.SelectedIndex < 0 && CmbReplaySource.Items.Count > 0) CmbReplaySource.SelectedIndex = 0;
                 }
 
                 if (TxtRecordingIntervalSec != null)
@@ -2055,6 +2093,7 @@ namespace DecklinkSwitcher
             try { DisposeExtraSources(); } catch { }
             try { NdiOut.Stop(); } catch { }
             try { VirtualCamOut.Stop(); } catch { }
+            try { ReplayEngine.Dispose(); } catch { }
             try { SrtOut.Stop(); } catch { }
             base.OnClosed(e);
         }

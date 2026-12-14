@@ -281,6 +281,7 @@ namespace DecklinkSwitcher
                     : (_extraCompositeScenes.FirstOrDefault(s => s.Config.Id == _activeCompositeSceneId)?.Config.Name ?? "Multi-Box"),
                 10 => _activeExtraSource?.Config.Name ?? "Extra Source",
                 11 => "SRT Input",
+                12 => $"Instant Replay ({ReplayEngine.CurrentRate:0.##}×)",
                 _ => ActiveInputName
             };
             int? srcNum = GetActiveSourceNumber();
@@ -3590,6 +3591,53 @@ namespace DecklinkSwitcher
             _ = AutoConnectNdiAsync();
         }
 
+        private int _preReplaySourceType = 0;
+        private string _preReplayInputName = "";
+        private DeckLinkDevice? _preReplayInput;
+        private ScreenInputViewModel? _preReplayScreen;
+        private WebcamInputViewModel? _preReplayWebcam;
+        private DynamicExtraSource? _preReplayExtra;
+        private string? _preReplayCompositeSceneId;
+
+        internal void ActivateReplayOnPgm()
+        {
+            if (_activeSourceType != 12)
+            {
+                _preReplaySourceType = _activeSourceType;
+                _preReplayInputName = ActiveInputName;
+                _preReplayInput = _activeInput;
+                _preReplayScreen = _activeScreen;
+                _preReplayWebcam = _activeWebcam;
+                _preReplayExtra = _activeExtraSource;
+                _preReplayCompositeSceneId = _activeCompositeSceneId;
+                BeginMixIfEnabled();
+            }
+            _activeSourceType = 12;
+            ActiveSourceType = 12;
+            ActiveInputName = "Instant Replay";
+            _activeScreen = null;
+            _activeWebcam = null;
+            _activeInput = null;
+            UpdateProgramSourceFlags();
+            UpdatePgmActiveSourceLabel();
+        }
+
+        internal void RestorePreReplaySource()
+        {
+            if (_activeSourceType != 12) return;
+            BeginMixIfEnabled();
+            _activeSourceType = _preReplaySourceType;
+            ActiveSourceType = _preReplaySourceType;
+            ActiveInputName = _preReplayInputName;
+            _activeInput = _preReplayInput;
+            _activeScreen = _preReplayScreen;
+            _activeWebcam = _preReplayWebcam;
+            _activeExtraSource = _preReplayExtra;
+            _activeCompositeSceneId = _preReplayCompositeSceneId;
+            UpdateProgramSourceFlags();
+            UpdatePgmActiveSourceLabel();
+        }
+
         // Scans for sources if needed and connects to the selected / last used one.
         private async Task AutoConnectNdiAsync()
         {
@@ -5477,7 +5525,7 @@ namespace DecklinkSwitcher
                     pixels[i+3] = 255; // A
                 }
             }
-            else if (_activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 10 || _activeSourceType == 11) // Media, Desktop, Webcam, YouTube, HTML, NDI, Extra Source, or SRT
+            else if (_activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12) // Media, Desktop, Webcam, YouTube, HTML, NDI, Extra Source, SRT, or Instant Replay
             {
                 // Handled continuously by streaming/capture callbacks
                 return;
@@ -5557,6 +5605,36 @@ namespace DecklinkSwitcher
         }
 
 
+
+        internal static unsafe void ConvertUyvy1080ToBgra480(byte[] uyvy, byte[] bgra480)
+        {
+            if (uyvy == null || bgra480 == null || uyvy.Length < 1920 * 1080 * 2 || bgra480.Length < 480 * 270 * 4) return;
+            fixed (byte* srcBase = uyvy)
+            fixed (byte* dstBase = bgra480)
+            {
+                for (int y = 0; y < 270; y++)
+                {
+                    byte* srcRow = srcBase + (y * 4) * (1920 * 2);
+                    byte* dstRow = dstBase + y * (480 * 4);
+                    for (int x = 0; x < 480; x++)
+                    {
+                        byte* p = srcRow + (x * 4) * 2;
+                        int u = p[0] - 128;
+                        int y0 = p[1] - 16;
+                        int v = p[2] - 128;
+                        int c = 298 * y0;
+                        int r = (c + 409 * v + 128) >> 8;
+                        int g = (c - 100 * u - 208 * v + 128) >> 8;
+                        int b = (c + 516 * u + 128) >> 8;
+                        int di = x * 4;
+                        dstRow[di] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                        dstRow[di + 1] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                        dstRow[di + 2] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
+                        dstRow[di + 3] = 255;
+                    }
+                }
+            }
+        }
 
         internal static unsafe void ConvertUyvy1080ToBgra1080(byte[] uyvy, byte[] bgra)
         {
@@ -6049,7 +6127,7 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11)
+                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12)
                         {
                             if (_activeSourceType == 9)
                             {
@@ -6094,6 +6172,13 @@ namespace DecklinkSwitcher
                                         lock (MainWindow._pgmLock)
                                         {
                                             uyvyBytes = (byte[])LatestSrtUyvy.Clone();
+                                        }
+                                    }
+                                    else if (_activeSourceType == 12 && LatestReplayUyvy != null)
+                                    {
+                                        lock (MainWindow._pgmLock)
+                                        {
+                                            uyvyBytes = (byte[])LatestReplayUyvy.Clone();
                                         }
                                     }
                                     else if (_activeSourceType == 8 && LatestNdiUyvy != null)
