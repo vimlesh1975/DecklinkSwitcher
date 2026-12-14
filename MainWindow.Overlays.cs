@@ -2403,7 +2403,7 @@ namespace DecklinkSwitcher
             {
                 BtnToggleBreaking.Content = enabled ? "BREAKING: ON" : "BREAKING: OFF";
                 BtnToggleBreaking.Background = new System.Windows.Media.SolidColorBrush(
-                    enabled ? System.Windows.Media.Color.FromRgb(220, 38, 38) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
             }
             _breakingEditorWindow?.RefreshToggleButton();
             UpdateBreakingNewsPreviewElement();

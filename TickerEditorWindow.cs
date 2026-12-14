@@ -339,7 +339,7 @@ namespace DecklinkSwitcher
             {
                 bool on = MainWindow.IsBreakingNewsEnabled;
                 _btnToggle.Content = on ? "BREAKING: ON" : "BREAKING: OFF";
-                _btnToggle.Background = new SolidColorBrush(on ? Color.FromRgb(220, 38, 38) : Color.FromRgb(66, 66, 66));
+                _btnToggle.Background = new SolidColorBrush(on ? Color.FromRgb(46, 125, 50) : Color.FromRgb(66, 66, 66));
             }
             else
             {
