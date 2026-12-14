@@ -157,6 +157,36 @@ namespace DecklinkSwitcher
         public string ClockBgColorHex { get; set; } = "#0F172A";
         public string ClockTextColorHex { get; set; } = "#FFFFFF";
 
+        public bool LowerThirdEnabled { get; set; } = false;
+        public string LowerThirdTitle { get; set; } = "John Doe";
+        public string LowerThirdSubtitle { get; set; } = "Guest Speaker";
+        public string LowerThirdAccentColorHex { get; set; } = "#2563EB";
+        public string LowerThirdBgColorHex { get; set; } = "#0F172A";
+        public string LowerThirdTextColorHex { get; set; } = "#FFFFFF";
+        public double LowerThirdXPercent { get; set; } = 4.0;
+        public double LowerThirdYPercent { get; set; } = 84.0;
+        public double LowerThirdScalePercent { get; set; } = 100.0;
+        public double LowerThirdOpacityPercent { get; set; } = 92.0;
+        public double LowerThirdAutoHideSeconds { get; set; } = 0.0;
+        public System.Collections.Generic.List<LowerThirdPresetConfig> LowerThirdPresets { get; set; } = new();
+
+        public bool ScoreboardEnabled { get; set; } = false;
+        public string ScoreboardTeamAName { get; set; } = "HOME";
+        public string ScoreboardTeamAColorHex { get; set; } = "#DC2626";
+        public int ScoreboardTeamAScore { get; set; } = 0;
+        public string ScoreboardTeamBName { get; set; } = "AWAY";
+        public string ScoreboardTeamBColorHex { get; set; } = "#2563EB";
+        public int ScoreboardTeamBScore { get; set; } = 0;
+        public string ScoreboardPeriod { get; set; } = "1ST";
+        public int ScoreboardClockSeconds { get; set; } = 600;
+        public int ScoreboardClockStartSeconds { get; set; } = 600;
+        public bool ScoreboardClockCountDown { get; set; } = true;
+        public bool ScoreboardShowClock { get; set; } = true;
+        public double ScoreboardXPercent { get; set; } = 4.0;
+        public double ScoreboardYPercent { get; set; } = 5.0;
+        public double ScoreboardScalePercent { get; set; } = 100.0;
+        public double ScoreboardOpacityPercent { get; set; } = 92.0;
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();
@@ -250,5 +280,11 @@ namespace DecklinkSwitcher
     {
         public bool IsSelected { get; set; } = true;
         public string Text { get; set; } = "";
+    }
+
+    public class LowerThirdPresetConfig
+    {
+        public string Title { get; set; } = "";
+        public string Subtitle { get; set; } = "";
     }
 }

@@ -1479,12 +1479,22 @@ namespace DecklinkSwitcher
                 BlendClockOverlayUyvy(uyvyBuffer);
             }
 
+            if (IsLowerThirdOverlayEnabled)
+            {
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+            }
+
+            if (IsScoreboardOverlayEnabled)
+            {
+                BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+            }
+
             ApplyFtbUyvy(uyvyBuffer);
         }
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -2003,6 +2013,7 @@ namespace DecklinkSwitcher
                 UpdateTickerPreviewElement();
                 UpdateBreakingNewsPreviewElement();
                 UpdateClockPreviewElement();
+                TickLowerThirdAndScoreboard();
             };
             _tickerPreviewTimer.Start();
         }
@@ -2700,6 +2711,393 @@ namespace DecklinkSwitcher
             _clockEditorWindow = new ClockEditorWindow(this);
             _clockEditorWindow.Closed += (_, __) => _clockEditorWindow = null;
             _clockEditorWindow.Show();
+        }
+
+        // ==================== LOWER THIRDS & SCOREBOARD DSK ====================
+        public static volatile bool IsLowerThirdOverlayEnabled = false;
+        public static string LowerThirdTitle = "John Doe";
+        public static string LowerThirdSubtitle = "Guest Speaker";
+        public static string LowerThirdAccentColorHex = "#2563EB";
+        public static string LowerThirdBgColorHex = "#0F172A";
+        public static string LowerThirdTextColorHex = "#FFFFFF";
+        public static double LowerThirdXPercent = 4.0;
+        public static double LowerThirdYPercent = 84.0;
+        public static double LowerThirdScalePercent = 100.0;
+        public static double LowerThirdOpacityPercent = 92.0;
+        public static double LowerThirdAutoHideSeconds = 0.0;
+        public static readonly System.Collections.Generic.List<LowerThirdPresetConfig> LowerThirdPresets = new();
+        private static volatile PreparedClockPill? _currentLowerThirdPill;
+        private static long _lowerThirdShownTick = 0;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpLowerThirdPreview;
+        private LowerThirdEditorWindow? _lowerThirdEditorWindow;
+
+        public static volatile bool IsScoreboardOverlayEnabled = false;
+        public static string ScoreboardTeamAName = "HOME";
+        public static string ScoreboardTeamAColorHex = "#DC2626";
+        public static int ScoreboardTeamAScore = 0;
+        public static string ScoreboardTeamBName = "AWAY";
+        public static string ScoreboardTeamBColorHex = "#2563EB";
+        public static int ScoreboardTeamBScore = 0;
+        public static string ScoreboardPeriod = "1ST";
+        public static int ScoreboardClockSeconds = 600;
+        public static int ScoreboardClockStartSeconds = 600;
+        public static bool ScoreboardClockCountDown = true;
+        public static bool ScoreboardShowClock = true;
+        public static double ScoreboardXPercent = 4.0;
+        public static double ScoreboardYPercent = 5.0;
+        public static double ScoreboardScalePercent = 100.0;
+        public static double ScoreboardOpacityPercent = 92.0;
+        public static volatile bool IsScoreboardClockRunning = false;
+        private static long _lastScoreboardClockTick = 0;
+        private static volatile PreparedClockPill? _currentScoreboardPill;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpScoreboardPreview;
+        private ScoreboardEditorWindow? _scoreboardEditorWindow;
+
+        public static string FormatScoreboardClock(int totalSeconds)
+        {
+            int s = Math.Max(0, totalSeconds);
+            return $"{s / 60:00}:{s % 60:00}";
+        }
+
+        private static PreparedClockPill RenderOverlayPill(int width, int height, Action<System.Windows.Media.DrawingContext> draw)
+        {
+            width = Math.Max(4, width + (width & 1));
+            height = Math.Max(4, height + (height & 1));
+            var pill = new PreparedClockPill
+            {
+                Width = width,
+                Height = height,
+                Y = new byte[width * height],
+                U = new byte[width * height],
+                V = new byte[width * height],
+                A = new byte[width * height]
+            };
+
+            var dv = new System.Windows.Media.DrawingVisual();
+            System.Windows.Media.TextOptions.SetTextRenderingMode(dv, System.Windows.Media.TextRenderingMode.Grayscale);
+            System.Windows.Media.TextOptions.SetTextFormattingMode(dv, System.Windows.Media.TextFormattingMode.Ideal);
+            using (var dc = dv.RenderOpen())
+            {
+                draw(dc);
+            }
+
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            byte[] pbgra = new byte[width * height * 4];
+            rtb.CopyPixels(pbgra, width * 4, 0);
+            ConvertPbgraToUyvyAlpha(pbgra, width, height, pill.Y, pill.U, pill.V, pill.A);
+            ApplyVerticalDeflickerPlanar(width, height, pill.Y, pill.U, pill.V, pill.A);
+
+            int pw = Math.Max(30, width / 2);
+            int ph = Math.Max(14, height / 2);
+            pill.PreviewWidth = pw;
+            pill.PreviewHeight = ph;
+            pill.PreviewBgra = new byte[pw * ph * 4];
+            var pDv = new System.Windows.Media.DrawingVisual();
+            System.Windows.Media.RenderOptions.SetBitmapScalingMode(pDv, System.Windows.Media.BitmapScalingMode.HighQuality);
+            using (var pdc = pDv.RenderOpen())
+            {
+                pdc.DrawImage(rtb, new Rect(0, 0, pw, ph));
+            }
+            var pRtb = new System.Windows.Media.Imaging.RenderTargetBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            pRtb.Render(pDv);
+            pRtb.CopyPixels(pill.PreviewBgra, pw * 4, 0);
+            return pill;
+        }
+
+        private static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, PreparedClockPill? pill, double xPct, double yPct)
+        {
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
+            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
+            BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+        }
+
+        private static void UpdatePillPreviewImage(
+            System.Windows.Controls.Image? img,
+            ref System.Windows.Media.Imaging.WriteableBitmap? bmp,
+            PreparedClockPill? pill,
+            bool enabled,
+            double xPct,
+            double yPct)
+        {
+            if (img == null) return;
+            if (!enabled || pill == null || pill.PreviewWidth <= 0 || pill.PreviewHeight <= 0)
+            {
+                img.Visibility = Visibility.Collapsed;
+                return;
+            }
+            int pw = pill.PreviewWidth;
+            int ph = pill.PreviewHeight;
+            if (bmp == null || bmp.PixelWidth != pw || bmp.PixelHeight != ph)
+            {
+                bmp = new System.Windows.Media.Imaging.WriteableBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                img.Source = bmp;
+            }
+            bmp.WritePixels(new Int32Rect(0, 0, pw, ph), pill.PreviewBgra, pw * 4, 0);
+            double dispW = pill.Width / 4.0;
+            double dispH = pill.Height / 4.0;
+            img.Width = dispW;
+            img.Height = dispH;
+            System.Windows.Controls.Canvas.SetLeft(img, (480.0 - dispW) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
+            System.Windows.Controls.Canvas.SetTop(img, (270.0 - dispH) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
+            img.Visibility = Visibility.Visible;
+        }
+
+        private void RebuildLowerThirdPill()
+        {
+            string title = string.IsNullOrWhiteSpace(LowerThirdTitle) ? " " : LowerThirdTitle.Trim();
+            string sub = LowerThirdSubtitle?.Trim() ?? "";
+            double scale = Math.Clamp(LowerThirdScalePercent, 60.0, 150.0) / 100.0;
+            byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * Math.Clamp(LowerThirdOpacityPercent, 20.0, 100.0) / 100.0), 40, 255);
+            var bgCol = ParseMediaColor(LowerThirdBgColorHex, System.Windows.Media.Color.FromRgb(15, 23, 42));
+            var accCol = ParseMediaColor(LowerThirdAccentColorHex, System.Windows.Media.Color.FromRgb(37, 99, 235));
+            var txtCol = ParseMediaColor(LowerThirdTextColorHex, System.Windows.Media.Colors.White);
+
+            var tfBold = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            var tfNorm = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+            var titleFmt = new System.Windows.Media.FormattedText(title, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 32.0 * scale,
+                new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, txtCol.R, txtCol.G, txtCol.B)), 1.0);
+            System.Windows.Media.FormattedText? subFmt = string.IsNullOrWhiteSpace(sub) ? null :
+                new System.Windows.Media.FormattedText(sub, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfNorm, 21.0 * scale,
+                    new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(230, txtCol.R, txtCol.G, txtCol.B)), 1.0);
+
+            int padX = (int)Math.Round(24 * scale);
+            int accentW = (int)Math.Round(8 * scale);
+            double textW = Math.Max(titleFmt.Width, subFmt?.Width ?? 0.0);
+            int w = Math.Clamp((int)Math.Ceiling(textW) + padX * 2 + accentW, (int)(320 * scale), 1200);
+            int h = Math.Clamp((int)Math.Ceiling(titleFmt.Height + (subFmt != null ? subFmt.Height + 6 * scale : 0) + 22 * scale), (int)(64 * scale), 240);
+
+            _currentLowerThirdPill = RenderOverlayPill(w, h, dc =>
+            {
+                var bgBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, bgCol.R, bgCol.G, bgCol.B));
+                var accBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)235), accCol.R, accCol.G, accCol.B));
+                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, w, h), 8 * scale, 8 * scale);
+                dc.DrawRoundedRectangle(accBrush, null, new Rect(0, 0, accentW, h), 4 * scale, 4 * scale);
+                double tx = accentW + padX * 0.7;
+                double ty = subFmt != null ? 10 * scale : (h - titleFmt.Height) * 0.5;
+                dc.DrawText(titleFmt, new System.Windows.Point(tx, ty));
+                if (subFmt != null)
+                    dc.DrawText(subFmt, new System.Windows.Point(tx, ty + titleFmt.Height + 2 * scale));
+            });
+        }
+
+        internal void RefreshLowerThirdOverlayContent(bool save)
+        {
+            RebuildLowerThirdPill();
+            if (TxtLowerThirdSummary != null)
+                TxtLowerThirdSummary.Text = string.IsNullOrWhiteSpace(LowerThirdTitle) ? "Empty" : LowerThirdTitle.Trim();
+            UpdatePillPreviewImage(PreviewLowerThirdOverlay, ref _bmpLowerThirdPreview, _currentLowerThirdPill, IsLowerThirdOverlayEnabled, LowerThirdXPercent, LowerThirdYPercent);
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void SetLowerThirdOverlayActiveState(bool enabled)
+        {
+            IsLowerThirdOverlayEnabled = enabled;
+            if (enabled)
+            {
+                _lowerThirdShownTick = Stopwatch.GetTimestamp();
+                if (_currentLowerThirdPill == null) RebuildLowerThirdPill();
+                EnsureTickerPreviewTimer();
+            }
+            if (BtnToggleLowerThird != null)
+            {
+                BtnToggleLowerThird.Content = enabled ? "L3RD: ON" : "L3RD: OFF";
+                BtnToggleLowerThird.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _lowerThirdEditorWindow?.RefreshToggleButton();
+            UpdatePillPreviewImage(PreviewLowerThirdOverlay, ref _bmpLowerThirdPreview, _currentLowerThirdPill, IsLowerThirdOverlayEnabled, LowerThirdXPercent, LowerThirdYPercent);
+        }
+
+        private void BtnToggleLowerThird_Click(object sender, RoutedEventArgs e)
+        {
+            SetLowerThirdOverlayActiveState(!IsLowerThirdOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenLowerThirdEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lowerThirdEditorWindow != null && _lowerThirdEditorWindow.IsVisible)
+            {
+                _lowerThirdEditorWindow.Activate();
+                return;
+            }
+            _lowerThirdEditorWindow = new LowerThirdEditorWindow(this);
+            _lowerThirdEditorWindow.Closed += (_, __) => _lowerThirdEditorWindow = null;
+            _lowerThirdEditorWindow.Show();
+        }
+
+        private void RebuildScoreboardPill()
+        {
+            double scale = Math.Clamp(ScoreboardScalePercent, 60.0, 150.0) / 100.0;
+            byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * Math.Clamp(ScoreboardOpacityPercent, 20.0, 100.0) / 100.0), 40, 255);
+            var colA = ParseMediaColor(ScoreboardTeamAColorHex, System.Windows.Media.Color.FromRgb(220, 38, 38));
+            var colB = ParseMediaColor(ScoreboardTeamBColorHex, System.Windows.Media.Color.FromRgb(37, 99, 235));
+
+            var tfBold = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal);
+            var tfSemi = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+
+            string nameA = string.IsNullOrWhiteSpace(ScoreboardTeamAName) ? "HOME" : ScoreboardTeamAName.Trim().ToUpperInvariant();
+            string nameB = string.IsNullOrWhiteSpace(ScoreboardTeamBName) ? "AWAY" : ScoreboardTeamBName.Trim().ToUpperInvariant();
+            string scA = ScoreboardTeamAScore.ToString();
+            string scB = ScoreboardTeamBScore.ToString();
+            string period = string.IsNullOrWhiteSpace(ScoreboardPeriod) ? "" : ScoreboardPeriod.Trim().ToUpperInvariant();
+            string clk = ScoreboardShowClock ? FormatScoreboardClock(ScoreboardClockSeconds) : "";
+
+            var fmtNameA = new System.Windows.Media.FormattedText(nameA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+            var fmtNameB = new System.Windows.Media.FormattedText(nameB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+            var fmtScA = new System.Windows.Media.FormattedText(scA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+            var fmtScB = new System.Windows.Media.FormattedText(scB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+            var fmtPer = string.IsNullOrEmpty(period) ? null : new System.Windows.Media.FormattedText(period, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfSemi, 20.0 * scale, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21)), 1.0);
+            var fmtClk = string.IsNullOrEmpty(clk) ? null : new System.Windows.Media.FormattedText(clk, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+
+            int pad = (int)Math.Round(16 * scale);
+            int scoreBoxW = (int)Math.Round(Math.Max(54 * scale, Math.Max(fmtScA.Width, fmtScB.Width) + 22 * scale));
+            int teamAW = (int)Math.Round(Math.Max(110 * scale, fmtNameA.Width + pad * 2));
+            int teamBW = (int)Math.Round(Math.Max(110 * scale, fmtNameB.Width + pad * 2));
+            int centerW = (fmtPer != null || fmtClk != null)
+                ? (int)Math.Round(Math.Max(80 * scale, (fmtPer?.Width ?? 0) + (fmtClk?.Width ?? 0) + (fmtPer != null && fmtClk != null ? 36 * scale : 24 * scale)))
+                : 0;
+            int totalW = teamAW + scoreBoxW * 2 + teamBW + centerW;
+            int h = (int)Math.Round(56 * scale);
+
+            _currentScoreboardPill = RenderOverlayPill(totalW, h, dc =>
+            {
+                var bA = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, colA.R, colA.G, colA.B));
+                var bB = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, colB.R, colB.G, colB.B));
+                var bScore = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)230), 15, 23, 42));
+                var bCenter = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, 30, 41, 59));
+
+                double x = 0;
+                dc.DrawRectangle(bA, null, new Rect(x, 0, teamAW, h));
+                dc.DrawText(fmtNameA, new System.Windows.Point(x + (teamAW - fmtNameA.Width) * 0.5, (h - fmtNameA.Height) * 0.5));
+                x += teamAW;
+
+                dc.DrawRectangle(bScore, null, new Rect(x, 0, scoreBoxW, h));
+                dc.DrawText(fmtScA, new System.Windows.Point(x + (scoreBoxW - fmtScA.Width) * 0.5, (h - fmtScA.Height) * 0.5));
+                x += scoreBoxW;
+
+                dc.DrawRectangle(bScore, null, new Rect(x, 0, scoreBoxW, h));
+                dc.DrawText(fmtScB, new System.Windows.Point(x + (scoreBoxW - fmtScB.Width) * 0.5, (h - fmtScB.Height) * 0.5));
+                x += scoreBoxW;
+
+                dc.DrawRectangle(bB, null, new Rect(x, 0, teamBW, h));
+                dc.DrawText(fmtNameB, new System.Windows.Point(x + (teamBW - fmtNameB.Width) * 0.5, (h - fmtNameB.Height) * 0.5));
+                x += teamBW;
+
+                if (centerW > 0)
+                {
+                    dc.DrawRectangle(bCenter, null, new Rect(x, 0, centerW, h));
+                    double cx = x + 12 * scale;
+                    if (fmtPer != null)
+                    {
+                        dc.DrawText(fmtPer, new System.Windows.Point(cx, (h - fmtPer.Height) * 0.5));
+                        cx += fmtPer.Width + 12 * scale;
+                    }
+                    if (fmtClk != null)
+                    {
+                        dc.DrawText(fmtClk, new System.Windows.Point(cx, (h - fmtClk.Height) * 0.5));
+                    }
+                }
+            });
+        }
+
+        internal void RefreshScoreboardOverlayContent(bool save)
+        {
+            RebuildScoreboardPill();
+            if (TxtScoreboardSummary != null)
+                TxtScoreboardSummary.Text = $"{ScoreboardTeamAName} {ScoreboardTeamAScore}-{ScoreboardTeamBScore} {ScoreboardTeamBName}";
+            UpdatePillPreviewImage(PreviewScoreboardOverlay, ref _bmpScoreboardPreview, _currentScoreboardPill, IsScoreboardOverlayEnabled, ScoreboardXPercent, ScoreboardYPercent);
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void SetScoreboardOverlayActiveState(bool enabled)
+        {
+            IsScoreboardOverlayEnabled = enabled;
+            if (enabled)
+            {
+                if (_currentScoreboardPill == null) RebuildScoreboardPill();
+                EnsureTickerPreviewTimer();
+            }
+            if (BtnToggleScoreboard != null)
+            {
+                BtnToggleScoreboard.Content = enabled ? "SCORE: ON" : "SCORE: OFF";
+                BtnToggleScoreboard.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _scoreboardEditorWindow?.RefreshToggleButton();
+            UpdatePillPreviewImage(PreviewScoreboardOverlay, ref _bmpScoreboardPreview, _currentScoreboardPill, IsScoreboardOverlayEnabled, ScoreboardXPercent, ScoreboardYPercent);
+        }
+
+        internal void ToggleScoreboardClockRunning()
+        {
+            IsScoreboardClockRunning = !IsScoreboardClockRunning;
+            if (IsScoreboardClockRunning)
+            {
+                _lastScoreboardClockTick = Stopwatch.GetTimestamp();
+                EnsureTickerPreviewTimer();
+            }
+        }
+
+        internal void ResetScoreboardClock()
+        {
+            IsScoreboardClockRunning = false;
+            ScoreboardClockSeconds = ScoreboardClockStartSeconds;
+            RefreshScoreboardOverlayContent(save: true);
+        }
+
+        private void TickLowerThirdAndScoreboard()
+        {
+            if (IsLowerThirdOverlayEnabled && LowerThirdAutoHideSeconds >= 1.0)
+            {
+                double elapsed = (Stopwatch.GetTimestamp() - _lowerThirdShownTick) / (double)Stopwatch.Frequency;
+                if (elapsed >= LowerThirdAutoHideSeconds)
+                {
+                    SetLowerThirdOverlayActiveState(false);
+                    SaveCurrentSettings();
+                }
+            }
+
+            if (IsScoreboardClockRunning)
+            {
+                long now = Stopwatch.GetTimestamp();
+                double elapsed = (now - _lastScoreboardClockTick) / (double)Stopwatch.Frequency;
+                if (elapsed >= 1.0)
+                {
+                    _lastScoreboardClockTick = now;
+                    if (ScoreboardClockCountDown)
+                    {
+                        if (ScoreboardClockSeconds > 0) ScoreboardClockSeconds--;
+                        if (ScoreboardClockSeconds <= 0) IsScoreboardClockRunning = false;
+                    }
+                    else
+                    {
+                        ScoreboardClockSeconds++;
+                    }
+                    RebuildScoreboardPill();
+                    UpdatePillPreviewImage(PreviewScoreboardOverlay, ref _bmpScoreboardPreview, _currentScoreboardPill, IsScoreboardOverlayEnabled, ScoreboardXPercent, ScoreboardYPercent);
+                    _scoreboardEditorWindow?.RefreshClockControls();
+                }
+            }
+        }
+
+        private void BtnToggleScoreboard_Click(object sender, RoutedEventArgs e)
+        {
+            SetScoreboardOverlayActiveState(!IsScoreboardOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenScoreboardEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_scoreboardEditorWindow != null && _scoreboardEditorWindow.IsVisible)
+            {
+                _scoreboardEditorWindow.Activate();
+                return;
+            }
+            _scoreboardEditorWindow = new ScoreboardEditorWindow(this);
+            _scoreboardEditorWindow.Closed += (_, __) => _scoreboardEditorWindow = null;
+            _scoreboardEditorWindow.Show();
         }
     }
 }

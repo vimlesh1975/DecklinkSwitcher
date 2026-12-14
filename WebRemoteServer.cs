@@ -418,6 +418,8 @@ namespace DecklinkSwitcher
       <button class=""ov-btn"" id=""ov_ticker"" onclick=""toggleOverlay('ticker')"">TICKER: OFF</button>
       <button class=""ov-btn"" id=""ov_breaking"" onclick=""toggleOverlay('breaking')"">BREAKING: OFF</button>
       <button class=""ov-btn"" id=""ov_clock"" onclick=""toggleOverlay('clock')"">CLOCK: OFF</button>
+      <button class=""ov-btn"" id=""ov_lower3rd"" onclick=""toggleOverlay('lower3rd')"">L3RD: OFF</button>
+      <button class=""ov-btn"" id=""ov_scoreboard"" onclick=""toggleOverlay('scoreboard')"">SCORE: OFF</button>
     </div>
     <div style=""display:flex;justify-content:flex-end;align-items:center;gap:8px;"">
       <button class=""reorg-btn"" id=""btnRearrange"" onclick=""toggleRearrange()"">⇅ Rearrange Sources</button>
@@ -570,7 +572,9 @@ function render() {
     ['ov_logo', 'LOGO', ov.logo],
     ['ov_ticker', 'TICKER', ov.ticker],
     ['ov_breaking', 'BREAKING', ov.breaking],
-    ['ov_clock', 'CLOCK', ov.clock]
+    ['ov_clock', 'CLOCK', ov.clock],
+    ['ov_lower3rd', 'L3RD', ov.lower3rd],
+    ['ov_scoreboard', 'SCORE', ov.scoreboard]
   ];
   for (const [id, label, on] of ovDefs) {
     const b = document.getElementById(id);

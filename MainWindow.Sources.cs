@@ -4661,7 +4661,9 @@ namespace DecklinkSwitcher
                     logo = IsLogoOverlayEnabled,
                     ticker = IsTickerOverlayEnabled,
                     breaking = IsBreakingNewsEnabled,
-                    clock = IsClockOverlayEnabled
+                    clock = IsClockOverlayEnabled,
+                    lower3rd = IsLowerThirdOverlayEnabled,
+                    scoreboard = IsScoreboardOverlayEnabled
                 },
                 outputs = new
                 {
@@ -4729,6 +4731,12 @@ namespace DecklinkSwitcher
                                 break;
                             case "clock":
                                 BtnToggleClock?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "lower3rd":
+                                BtnToggleLowerThird?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "scoreboard":
+                                BtnToggleScoreboard?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
                     })

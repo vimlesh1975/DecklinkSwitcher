@@ -725,6 +725,39 @@ namespace DecklinkSwitcher
                     settings.ClockBgColorHex = ClockBgColorHex;
                     settings.ClockTextColorHex = ClockTextColorHex;
 
+                    settings.LowerThirdEnabled = IsLowerThirdOverlayEnabled;
+                    settings.LowerThirdTitle = LowerThirdTitle;
+                    settings.LowerThirdSubtitle = LowerThirdSubtitle;
+                    settings.LowerThirdAccentColorHex = LowerThirdAccentColorHex;
+                    settings.LowerThirdBgColorHex = LowerThirdBgColorHex;
+                    settings.LowerThirdTextColorHex = LowerThirdTextColorHex;
+                    settings.LowerThirdXPercent = LowerThirdXPercent;
+                    settings.LowerThirdYPercent = LowerThirdYPercent;
+                    settings.LowerThirdScalePercent = LowerThirdScalePercent;
+                    settings.LowerThirdOpacityPercent = LowerThirdOpacityPercent;
+                    settings.LowerThirdAutoHideSeconds = LowerThirdAutoHideSeconds;
+                    settings.LowerThirdPresets = LowerThirdPresets
+                        .Select(p => new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" })
+                        .ToList();
+
+                    settings.ScoreboardEnabled = IsScoreboardOverlayEnabled;
+                    settings.ScoreboardTeamAName = ScoreboardTeamAName;
+                    settings.ScoreboardTeamAColorHex = ScoreboardTeamAColorHex;
+                    settings.ScoreboardTeamAScore = ScoreboardTeamAScore;
+                    settings.ScoreboardTeamBName = ScoreboardTeamBName;
+                    settings.ScoreboardTeamBColorHex = ScoreboardTeamBColorHex;
+                    settings.ScoreboardTeamBScore = ScoreboardTeamBScore;
+                    settings.ScoreboardPeriod = ScoreboardPeriod;
+                    settings.ScoreboardClockSeconds = ScoreboardClockSeconds;
+                    settings.ScoreboardClockStartSeconds = ScoreboardClockStartSeconds;
+                    settings.ScoreboardClockCountDown = ScoreboardClockCountDown;
+                    settings.ScoreboardShowClock = ScoreboardShowClock;
+                    settings.ScoreboardXPercent = ScoreboardXPercent;
+                    settings.ScoreboardYPercent = ScoreboardYPercent;
+                    settings.ScoreboardScalePercent = ScoreboardScalePercent;
+                    settings.ScoreboardOpacityPercent = ScoreboardOpacityPercent;
+                    settings.ClockTextColorHex = ClockTextColorHex;
+
                     settings.SourceOrder = SwitcherPanel.Children
                         .OfType<FrameworkElement>()
                         .Select(GetTileIdentifier)
@@ -1529,6 +1562,43 @@ namespace DecklinkSwitcher
                     ClockTextColorHex = string.IsNullOrWhiteSpace(settings.ClockTextColorHex) ? "#FFFFFF" : settings.ClockTextColorHex;
                     RefreshClockOverlayContent(save: false);
                     SetClockOverlayActiveState(settings.ClockEnabled);
+
+                    LowerThirdTitle = settings.LowerThirdTitle ?? "John Doe";
+                    LowerThirdSubtitle = settings.LowerThirdSubtitle ?? "Guest Speaker";
+                    LowerThirdAccentColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdAccentColorHex) ? "#2563EB" : settings.LowerThirdAccentColorHex;
+                    LowerThirdBgColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdBgColorHex) ? "#0F172A" : settings.LowerThirdBgColorHex;
+                    LowerThirdTextColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdTextColorHex) ? "#FFFFFF" : settings.LowerThirdTextColorHex;
+                    LowerThirdXPercent = Math.Clamp(settings.LowerThirdXPercent, 0.0, 100.0);
+                    LowerThirdYPercent = Math.Clamp(settings.LowerThirdYPercent, 0.0, 100.0);
+                    LowerThirdScalePercent = Math.Clamp(settings.LowerThirdScalePercent > 0 ? settings.LowerThirdScalePercent : 100.0, 60.0, 150.0);
+                    LowerThirdOpacityPercent = Math.Clamp(settings.LowerThirdOpacityPercent > 0 ? settings.LowerThirdOpacityPercent : 92.0, 20.0, 100.0);
+                    LowerThirdAutoHideSeconds = Math.Clamp(settings.LowerThirdAutoHideSeconds, 0.0, 30.0);
+                    LowerThirdPresets.Clear();
+                    if (settings.LowerThirdPresets != null)
+                    {
+                        foreach (var p in settings.LowerThirdPresets)
+                            LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" });
+                    }
+                    RefreshLowerThirdOverlayContent(save: false);
+                    SetLowerThirdOverlayActiveState(settings.LowerThirdEnabled);
+
+                    ScoreboardTeamAName = string.IsNullOrWhiteSpace(settings.ScoreboardTeamAName) ? "HOME" : settings.ScoreboardTeamAName;
+                    ScoreboardTeamAColorHex = string.IsNullOrWhiteSpace(settings.ScoreboardTeamAColorHex) ? "#DC2626" : settings.ScoreboardTeamAColorHex;
+                    ScoreboardTeamAScore = Math.Max(0, settings.ScoreboardTeamAScore);
+                    ScoreboardTeamBName = string.IsNullOrWhiteSpace(settings.ScoreboardTeamBName) ? "AWAY" : settings.ScoreboardTeamBName;
+                    ScoreboardTeamBColorHex = string.IsNullOrWhiteSpace(settings.ScoreboardTeamBColorHex) ? "#2563EB" : settings.ScoreboardTeamBColorHex;
+                    ScoreboardTeamBScore = Math.Max(0, settings.ScoreboardTeamBScore);
+                    ScoreboardPeriod = settings.ScoreboardPeriod ?? "1ST";
+                    ScoreboardClockStartSeconds = Math.Clamp(settings.ScoreboardClockStartSeconds, 0, 35999);
+                    ScoreboardClockSeconds = Math.Clamp(settings.ScoreboardClockSeconds, 0, 35999);
+                    ScoreboardClockCountDown = settings.ScoreboardClockCountDown;
+                    ScoreboardShowClock = settings.ScoreboardShowClock;
+                    ScoreboardXPercent = Math.Clamp(settings.ScoreboardXPercent, 0.0, 100.0);
+                    ScoreboardYPercent = Math.Clamp(settings.ScoreboardYPercent, 0.0, 100.0);
+                    ScoreboardScalePercent = Math.Clamp(settings.ScoreboardScalePercent > 0 ? settings.ScoreboardScalePercent : 100.0, 60.0, 150.0);
+                    ScoreboardOpacityPercent = Math.Clamp(settings.ScoreboardOpacityPercent > 0 ? settings.ScoreboardOpacityPercent : 92.0, 20.0, 100.0);
+                    RefreshScoreboardOverlayContent(save: false);
+                    SetScoreboardOverlayActiveState(settings.ScoreboardEnabled);
                 }
                 finally
                 {
