@@ -13,6 +13,7 @@ namespace DecklinkSwitcher
     public partial class MainWindow : Window
     {
         private DateTime? _recordStartUtc;
+        private DateTime? _isoRecordStartUtc;
         private DateTime? _streamStartUtc;
         private DateTime? _stream2StartUtc;
         private DateTime? _fbStartUtc;
@@ -47,6 +48,20 @@ namespace DecklinkSwitcher
                 UpdateRecordingModeUiState();
             }
             UpdateRecordCardTelemetry();
+
+            if (IsoRecorder.IsRecording)
+            {
+                _isoRecordStartUtc ??= DateTime.UtcNow;
+                var elapsed = DateTime.UtcNow - _isoRecordStartUtc.Value;
+                if (BtnIsoRecord != null) BtnIsoRecord.Content = $"■ STOP ISO  {elapsed:hh\\:mm\\:ss}";
+            }
+            else if (_isoRecordStartUtc.HasValue)
+            {
+                _isoRecordStartUtc = null;
+                ApplyOutputButtonStyle(BtnIsoRecord, false, "STOP ISO REC", "START ISO REC");
+                UpdateIsoUiLockedState();
+            }
+            UpdateIsoRecordCardTelemetry();
 
             if (YtStreamer.IsStreaming)
             {
@@ -143,6 +158,114 @@ namespace DecklinkSwitcher
                 activeState: "RECORDING", activeBadgeText: "● REC", connectingState: "STARTING",
                 connectingBadgeText: "● STARTING", connectingText: "Starting recorder...",
                 TxtRecordStatus, TxtRecordTelemetry);
+        }
+
+        private void UpdateIsoRecordCardTelemetry()
+        {
+            UpdateFfmpegCardTelemetry(
+                IsoRecorder.ConnectionState, IsoRecorder.CurrentFps, IsoRecorder.CurrentBitrateKbps, IsoRecorder.CurrentSpeed,
+                IsoRecorder.CurrentSizeText, IsoRecorder.LastError,
+                activeState: "RECORDING", activeBadgeText: "● ISO REC", connectingState: "STARTING",
+                connectingBadgeText: "● STARTING", connectingText: "Starting ISO recorder...",
+                TxtIsoRecordStatus, TxtIsoRecordTelemetry);
+        }
+
+        private void UpdateIsoUiLockedState()
+        {
+            bool rec = IsoRecorder.IsRecording;
+            if (CmbIsoSource != null) CmbIsoSource.IsEnabled = !rec;
+            if (CmbIsoAudio != null) CmbIsoAudio.IsEnabled = !rec;
+            if (CmbIsoProfile != null) CmbIsoProfile.IsEnabled = !rec;
+            if (TxtIsoDirectory != null) TxtIsoDirectory.IsEnabled = !rec;
+            if (BtnBrowseIsoDir != null) BtnBrowseIsoDir.IsEnabled = !rec;
+        }
+
+        private void CmbIsoSource_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbIsoSource == null) return;
+            string current = CmbIsoSource.SelectedItem?.ToString() ?? IsoRecordingSourceKey;
+            CmbIsoSource.Items.Clear();
+            foreach (var s in BuildCompositeSourceList())
+            {
+                if (!string.IsNullOrWhiteSpace(s))
+                    CmbIsoSource.Items.Add(s);
+            }
+            CmbIsoSource.SelectedItem = current;
+            if (CmbIsoSource.SelectedIndex < 0 && CmbIsoSource.Items.Count > 0)
+                CmbIsoSource.SelectedIndex = 0;
+        }
+
+        private void CmbIsoAudio_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbIsoAudio == null) return;
+            string current = CmbIsoAudio.SelectedItem?.ToString() ?? IsoRecordingAudioKey;
+            CmbIsoAudio.Items.Clear();
+            CmbIsoAudio.Items.Add("Follow Video Source");
+            CmbIsoAudio.Items.Add("PGM Audio");
+            CmbIsoAudio.Items.Add("Microphone");
+            CmbIsoAudio.Items.Add("System Audio");
+            CmbIsoAudio.Items.Add("None");
+            foreach (var s in BuildCompositeSourceList())
+            {
+                if (!string.IsNullOrWhiteSpace(s) &&
+                    !string.Equals(s, "Color Bars", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(s, "Matte", StringComparison.OrdinalIgnoreCase))
+                    CmbIsoAudio.Items.Add(s);
+            }
+            CmbIsoAudio.SelectedItem = current;
+            if (CmbIsoAudio.SelectedIndex < 0)
+                CmbIsoAudio.SelectedIndex = 0;
+        }
+
+        private void BtnBrowseIsoDir_Click(object sender, RoutedEventArgs e)
+        {
+            using var dlg = new System.Windows.Forms.FolderBrowserDialog();
+            if (System.IO.Directory.Exists(TxtIsoDirectory?.Text))
+                dlg.SelectedPath = TxtIsoDirectory.Text;
+            if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && TxtIsoDirectory != null)
+            {
+                TxtIsoDirectory.Text = dlg.SelectedPath;
+                SaveCurrentSettings();
+            }
+        }
+
+        private void BtnIsoRecord_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsoRecorder.IsRecording)
+            {
+                IsoRecorder.Stop();
+                _isoRecordStartUtc = null;
+                ApplyOutputButtonStyle(BtnIsoRecord, false, "STOP ISO REC", "START ISO REC");
+                UpdateIsoUiLockedState();
+                TxtStatus.Text = "ISO recording stopped.";
+            }
+            else if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition profile)
+            {
+                string dir = string.IsNullOrWhiteSpace(TxtIsoDirectory?.Text) ? TxtRecordingDirectory.Text : TxtIsoDirectory.Text.Trim();
+                if (string.IsNullOrWhiteSpace(dir)) { System.Windows.MessageBox.Show("Please enter an ISO recording directory."); return; }
+                if (!System.IO.Directory.Exists(dir))
+                {
+                    try { System.IO.Directory.CreateDirectory(dir); }
+                    catch { System.Windows.MessageBox.Show("Invalid ISO recording directory."); return; }
+                }
+
+                string src = CmbIsoSource?.SelectedItem?.ToString() ?? "Input 1";
+                string aud = CmbIsoAudio?.SelectedItem?.ToString() ?? "Follow Video Source";
+                IsoRecordingSourceKey = src;
+                IsoRecordingAudioKey = aud;
+                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+
+                string safeName = string.Concat(src.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_');
+                if (string.IsNullOrEmpty(safeName)) safeName = "Source";
+                SaveCurrentSettings();
+                UpdatePgmPreviewSynthetic();
+                IsoRecorder.Start(profile, dir, 1920, 1080, 25, intervalMode: false, intervalSeconds: 60, filePrefixOverride: $"ISO_{safeName}");
+                _isoRecordStartUtc = DateTime.UtcNow;
+                EnsureTelemetryTimer();
+                ApplyOutputButtonStyle(BtnIsoRecord, true, "■ STOP ISO  00:00:00", "START ISO REC");
+                UpdateIsoUiLockedState();
+                TxtStatus.Text = $"ISO recording started ({src})...";
+            }
         }
 
         private static void UpdateFfmpegCardTelemetry(

@@ -419,6 +419,11 @@ namespace DecklinkSwitcher
             System.Collections.Generic.HashSet<string>? wantedReturnAudioKeys = null;
             System.Collections.Generic.Dictionary<string, int[]>? returnAudioBuffers = null;
 
+            bool isoActive = IsoRecorder.IsRecording;
+            string isoVidKey = IsoRecordingSourceKey;
+            string isoAudPref = IsoRecordingAudioKey;
+            string? isoAudioChannelKey = null;
+
             static string ResolveReturnAudioChannelKey(string? uiKey, DynamicExtraSource[] extras)
             {
                 if (string.IsNullOrWhiteSpace(uiKey)) return "";
@@ -430,6 +435,21 @@ namespace DecklinkSwitcher
                 if (uiKey.StartsWith("Screen", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "System Audio", StringComparison.OrdinalIgnoreCase)) return "System Audio";
                 var matchExtra = extras.FirstOrDefault(x => string.Equals(x.Config.Name, uiKey, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Config.Id, uiKey, StringComparison.OrdinalIgnoreCase));
                 return matchExtra != null ? matchExtra.Config.Id : uiKey;
+            }
+
+            if (isoActive)
+            {
+                string audChoice = string.Equals(isoAudPref, "Follow Video Source", StringComparison.OrdinalIgnoreCase) ? isoVidKey : isoAudPref;
+                if (!string.Equals(audChoice, "None", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(audChoice, "PGM Audio", StringComparison.OrdinalIgnoreCase))
+                {
+                    isoAudioChannelKey = ResolveReturnAudioChannelKey(audChoice, extraSnapshot);
+                    if (!string.IsNullOrEmpty(isoAudioChannelKey))
+                    {
+                        wantedReturnAudioKeys ??= new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        wantedReturnAudioKeys.Add(isoAudioChannelKey);
+                    }
+                }
             }
 
             if (CallReturnBridge.HasAnyActivePublisher())
@@ -751,6 +771,33 @@ namespace DecklinkSwitcher
             
             int volL = (maxL * 100) / 32768;
             int volR = (maxR * 100) / 32768;
+
+            if (isoActive)
+            {
+                byte[] isoAudBytes = new byte[totalSamples * 2];
+                if (string.Equals(isoAudPref, "PGM Audio", StringComparison.OrdinalIgnoreCase))
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(outBuffer, isoAudBytes, 0, isoAudBytes.Length);
+                }
+                else if (!string.IsNullOrEmpty(isoAudioChannelKey) && returnAudioBuffers != null && returnAudioBuffers.TryGetValue(isoAudioChannelKey, out var isoBuf))
+                {
+                    short[] isoPcm = new short[totalSamples];
+                    for (int i = 0; i < totalSamples; i++)
+                    {
+                        int s = isoBuf[i];
+                        if (s > 32767) s = 32767;
+                        else if (s < -32768) s = -32768;
+                        isoPcm[i] = (short)s;
+                    }
+                    Buffer.BlockCopy(isoPcm, 0, isoAudBytes, 0, isoAudBytes.Length);
+                }
+
+                byte[]? isoUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(isoVidKey);
+                if (isoUyvy != null)
+                {
+                    IsoRecorder.PushFrame(isoAudBytes, isoUyvy);
+                }
+            }
 
             if (ActiveWebRemoteServer is { IsRunning: true } wr)
             {

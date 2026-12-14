@@ -1330,6 +1330,52 @@
                         </StackPanel>
                     </Border>
 
+                    <Border Background="{DynamicResource OutputCardRecordBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="ISO RECORDING" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" VerticalAlignment="Center"/>
+                                <TextBlock Name="TxtIsoRecordStatus" Text="● OFFLINE" FontSize="10.5" FontWeight="Bold" Foreground="#9CA3AF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Source:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbIsoSource" Grid.Column="2" Height="26" FontSize="11" DropDownOpened="CmbIsoSource_DropDownOpened"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Audio:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbIsoAudio" Grid.Column="2" Height="26" FontSize="11" DropDownOpened="CmbIsoAudio_DropDownOpened"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Profile:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbIsoProfile" Grid.Column="2" Height="26" FontSize="11" DisplayMemberPath="DisplayName"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Name="TxtIsoDirectory" Height="26" FontSize="11" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" ToolTip="ISO Recording Folder (defaults to main Recording Directory if blank)"/>
+                                <Button Name="BtnBrowseIsoDir" Grid.Column="1" Content="..." Width="30" Height="26" Margin="5,0,0,0" Background="#333333" Foreground="{DynamicResource TextPrimary}" Click="BtnBrowseIsoDir_Click" Cursor="Hand"/>
+                            </Grid>
+                            <Button Name="BtnIsoRecord" Content="START ISO REC" Height="32" FontSize="11.5" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnIsoRecord_Click" FontWeight="Black" Cursor="Hand"/>
+                            <TextBlock Name="TxtIsoRecordTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="NDI OUTPUT" FontSize="13" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" FontWeight="Black"/>

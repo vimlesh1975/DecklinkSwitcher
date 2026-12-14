@@ -101,6 +101,9 @@ namespace DecklinkSwitcher
         public static YouTubeStreamer YtStreamer2 = new YouTubeStreamer();
         public static YouTubeStreamer FbStreamer = new YouTubeStreamer();
         public static LocalRecorder LclRecorder = new LocalRecorder();
+        public static LocalRecorder IsoRecorder = new LocalRecorder();
+        public static volatile string IsoRecordingSourceKey = "Input 1";
+        public static volatile string IsoRecordingAudioKey = "Follow Video Source";
         public static NdiSender NdiOut = new NdiSender();
         public static SrtStreamer SrtOut = new SrtStreamer();
         
@@ -626,6 +629,10 @@ namespace DecklinkSwitcher
                     if (TxtFbStreamKey != null) settings.FacebookStreamKey = TxtFbStreamKey.Text.Trim();
                     settings.SelectedRecordingProfile = (CmbRecordingProfile.SelectedItem as RecordingProfileDefinition)?.DisplayName ?? "MP4 High Quality";
                     settings.RecordingDirectory = TxtRecordingDirectory.Text;
+                    if (CmbIsoSource?.SelectedItem != null) settings.IsoRecordingSource = CmbIsoSource.SelectedItem.ToString() ?? "Input 1";
+                    if (CmbIsoAudio?.SelectedItem != null) settings.IsoRecordingAudio = CmbIsoAudio.SelectedItem.ToString() ?? "Follow Video Source";
+                    if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition isoProf) settings.IsoRecordingProfile = isoProf.DisplayName;
+                    if (TxtIsoDirectory != null) settings.IsoRecordingDirectory = TxtIsoDirectory.Text.Trim();
                     if (CmbRecordingMode != null)
                         settings.RecordingMode = (CmbRecordingMode.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Infinite Record";
                     if (TxtRecordingIntervalSec != null && int.TryParse(TxtRecordingIntervalSec.Text.Trim(), out int recInt) && recInt > 0)
@@ -810,6 +817,7 @@ namespace DecklinkSwitcher
                 try { if (YtStreamer2.IsStreaming) YtStreamer2.Stop(); } catch { }
                 try { if (FbStreamer.IsStreaming) FbStreamer.Stop(); } catch { }
                 try { if (LclRecorder.IsRecording) LclRecorder.Stop(); } catch { }
+                try { if (IsoRecorder.IsRecording) IsoRecorder.Stop(); } catch { }
                 try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
                 try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
 
@@ -1296,6 +1304,7 @@ namespace DecklinkSwitcher
                 if (TxtFbStreamKey != null) TxtFbStreamKey.Text = settings.FacebookStreamKey ?? "";
                 FbStreamer.OnLog = Log;
                 LclRecorder.OnLog = Log;
+                IsoRecorder.OnLog = Log;
                 NdiOut.OnLog = Log;
                 SrtOut.OnLog = Log;
                 SrtOut.OnStateChanged = (isStreaming) => Application.Current.Dispatcher.BeginInvoke(() => UpdateSrtUiState(isStreaming));
@@ -1365,19 +1374,48 @@ namespace DecklinkSwitcher
                 foreach (var p in profiles)
                 {
                     CmbRecordingProfile.Items.Add(p);
+                    CmbIsoProfile?.Items.Add(p);
                     if (p.DisplayName == settings.SelectedRecordingProfile ||
                         p.FileNameSuffix == settings.SelectedRecordingProfile ||
                         (p.DisplayName == "XDCAM Sony Compatible" && settings.SelectedRecordingProfile == "xdcamhd422_sony_compatible"))
                     {
                         CmbRecordingProfile.SelectedItem = p;
                     }
+                    if (CmbIsoProfile != null && (p.DisplayName == settings.IsoRecordingProfile || p.FileNameSuffix == settings.IsoRecordingProfile))
+                    {
+                        CmbIsoProfile.SelectedItem = p;
+                    }
                 }
                 if (CmbRecordingProfile.SelectedIndex == -1 && CmbRecordingProfile.Items.Count > 0)
                 {
                     CmbRecordingProfile.SelectedIndex = 0;
                 }
+                if (CmbIsoProfile != null && CmbIsoProfile.SelectedIndex == -1 && CmbIsoProfile.Items.Count > 0)
+                {
+                    CmbIsoProfile.SelectedIndex = 0;
+                }
                 
                 TxtRecordingDirectory.Text = settings.RecordingDirectory;
+                if (TxtIsoDirectory != null)
+                {
+                    TxtIsoDirectory.Text = string.IsNullOrWhiteSpace(settings.IsoRecordingDirectory)
+                        ? settings.RecordingDirectory
+                        : settings.IsoRecordingDirectory;
+                }
+                IsoRecordingSourceKey = string.IsNullOrWhiteSpace(settings.IsoRecordingSource) ? "Input 1" : settings.IsoRecordingSource;
+                IsoRecordingAudioKey = string.IsNullOrWhiteSpace(settings.IsoRecordingAudio) ? "Follow Video Source" : settings.IsoRecordingAudio;
+                if (CmbIsoSource != null)
+                {
+                    CmbIsoSource_DropDownOpened(null, EventArgs.Empty);
+                    CmbIsoSource.SelectedItem = IsoRecordingSourceKey;
+                    if (CmbIsoSource.SelectedIndex < 0 && CmbIsoSource.Items.Count > 0) CmbIsoSource.SelectedIndex = 0;
+                }
+                if (CmbIsoAudio != null)
+                {
+                    CmbIsoAudio_DropDownOpened(null, EventArgs.Empty);
+                    CmbIsoAudio.SelectedItem = IsoRecordingAudioKey;
+                    if (CmbIsoAudio.SelectedIndex < 0 && CmbIsoAudio.Items.Count > 0) CmbIsoAudio.SelectedIndex = 0;
+                }
 
                 if (TxtRecordingIntervalSec != null)
                 {

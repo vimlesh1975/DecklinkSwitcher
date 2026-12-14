@@ -189,6 +189,11 @@ namespace DecklinkSwitcher
         public double ScoreboardScalePercent { get; set; } = 100.0;
         public double ScoreboardOpacityPercent { get; set; } = 92.0;
 
+        public string IsoRecordingSource { get; set; } = "Input 1";
+        public string IsoRecordingAudio { get; set; } = "Follow Video Source";
+        public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
+        public string IsoRecordingDirectory { get; set; } = "";
+
         public System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers { get; set; } = new();
         public string CompositeBackgroundHex { get; set; } = "#000000";
         public System.Collections.Generic.List<CompositeSceneConfig> ExtraCompositeScenes { get; set; } = new();

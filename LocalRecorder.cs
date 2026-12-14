@@ -68,7 +68,7 @@ namespace DecklinkSwitcher
             };
         }
 
-        public void Start(RecordingProfileDefinition profile, string outputDirectory, int width, int height, double fps, bool intervalMode = false, int intervalSeconds = 60)
+        public void Start(RecordingProfileDefinition profile, string outputDirectory, int width, int height, double fps, bool intervalMode = false, int intervalSeconds = 60, string? filePrefixOverride = null)
         {
             if (IsRecording) return;
             
@@ -107,13 +107,16 @@ namespace DecklinkSwitcher
             
             string ffmpegPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
 
+            string basePrefix = string.IsNullOrWhiteSpace(filePrefixOverride)
+                ? profile.FileNameSuffix
+                : $"{filePrefixOverride}_{profile.FileNameSuffix}";
             string outputOptions = profile.OutputOptions;
             string outputTargetArgs;
             string logTarget;
             if (intervalMode)
             {
                 int safeInterval = Math.Max(1, intervalSeconds);
-                string pattern = Path.Combine(outputDirectory, $"{profile.FileNameSuffix}_%d%m%Y_%H%M%S{profile.ContainerExtension}");
+                string pattern = Path.Combine(outputDirectory, $"{basePrefix}_%d%m%Y_%H%M%S{profile.ContainerExtension}");
                 logTarget = pattern;
                 string keyframeArg = profile.UseDualMonoAudio ? "" : $"-force_key_frames \"expr:gte(t,n_forced*{safeInterval})\" ";
                 string segOptsArg = "";
@@ -127,7 +130,7 @@ namespace DecklinkSwitcher
             else
             {
                 string timestamp = DateTime.Now.ToString("ddMMyyyy_HHmmss");
-                string fileName = $"{profile.FileNameSuffix}_{timestamp}{profile.ContainerExtension}";
+                string fileName = $"{basePrefix}_{timestamp}{profile.ContainerExtension}";
                 string outputPath = Path.Combine(outputDirectory, fileName);
                 logTarget = outputPath;
                 outputTargetArgs = $"\"{outputPath}\"";
