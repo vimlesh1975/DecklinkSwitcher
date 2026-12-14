@@ -11,11 +11,17 @@
    - Under **OUT**, choose your **DeckLink Output** device (or run in **Software Mode** if no hardware output is selected or if a DeckLink driver version mismatches). Output video format is fixed to **`1080i50`**.
    - Under **IN1 / IN2 / IN3**, map your physical DeckLink input devices and select each input's **Video Format** (e.g., `Auto (Detect)`, `1080i50`, `1080p25`, `720p50`, `PAL`).
 3. Click **Apply Settings & Start** (if auto-start is not enabled) to activate the inputs and source panel. Your previously active PGM source, tile order, and local media state/position are restored automatically.
-4. Click any **Source Tile** (or its preview thumbnail), or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked, to switch it to **Program (PGM)**. Offline or no-signal sources are protected and cannot be cut to PGM.
+4. Click any **Source Tile** (or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked):
+   - When **`Preview (PVW) Bus Mode`** is checked (default), clicking a source cues it to the green **PREVIEW (PVW)** monitor; press **`TAKE`**, **`AUTO`**, **`Spacebar`**, or double-click PVW to transition **PVW → PGM**.
+   - Uncheck **`Preview (PVW) Bus Mode`** to switch sources directly to **Program (PGM)** on click. Offline or no-signal sources are protected and cannot be cut to PGM.
 
 ---
 
-## 3. Program (PGM) & Transitions
+## 3. Preview (PVW), Program (PGM) & Transitions
+- **Dual PVW | PGM Monitors (`360×202`)**:
+  - **PREVIEW (PVW)** (green border) shows the cued next source and its `#` number, with green tally on the cued tile.
+  - **PROGRAM (PGM)** (red border) shows the live composited output with all active DSKs/overlays, L/R peak meters, and Master `VOL` fader.
+  - **`TAKE`** performs an instant Cut from PVW → PGM; **`AUTO`** (or **`Spacebar`**) runs the currently selected transition (`Cut`, `Mix`, `Wipe`, `Box Out`, or `Stinger`). Both perform a broadcast A/B flip-flop, moving the previous PGM source into PVW.
 - **Transition Selector** (below PGM preview, beside the duration box `0.1s` – `10.0s`):
   - **`Cut`**: Instant switch to the selected source.
   - **`Mix`**: Smooth cross-dissolve video transition + synchronized **AFV audio crossfade**.
@@ -91,12 +97,17 @@ Click **Edit Layout...** on any Multi-Box tile to open the visual layout editor.
 ---
 
 ## 7. Overlays (Downstream Keyers)
-All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream, Record, NDI, and SRT:
-- **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.) and looping video files, with X/Y position, scale, and opacity controls.
-- **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts (e.g., StreamElements/OBS browser URLs) with opacity control.
-- **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
-- **Ticker Overlay (`TICKER: ON/OFF` & `Edit Ticker...`)**: Built-in horizontal scrolling ticker bar rendered cleanly onto all outputs. Click **`Edit Ticker...`** to open the **Ticker Editor** window with a DataGrid (per-row **Select** checkbox, inline text editing, **`+ Add Row`**, **`▲ Up` / `▼ Down`**, **`✕`** remove), **Bar / Text** colors, **Speed** (`40–360 px/s`), **Font Size** (`20–60 px`), **Pos Y** (`0–100%`), and **Opacity** (`20–100%`).
-- **Breaking News Overlay (`BREAKING: ON/OFF` & `Edit Breaking...`)**: Built-in broadcast Breaking News lower-third banner with a customizable left **Badge** pill and smooth left-to-right wipe reveal cycling through checked headlines. Click **`Edit Breaking...`** to open the **Breaking News Editor** window with a DataGrid, **Badge** label & color, **Bar / Text** colors, **Hold** duration (`2–20 s`), **Font Size**, **Pos Y**, and **Opacity**.
+All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream, Record, NDI, SRT, and Web Remote:
+- **Tabbed CG & Logo Overlays (Left of PVW/PGM)**: Switch between **NDI CG**, **HTML CG**, and **LOGO** (default tab):
+  - **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.), animated videos/GIFs (`Logo...`), and PNG image sequences (`Seq...`), with Position Presets, `Seq FPS`, Size, Opacity, and X/Y controls.
+  - **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts with opacity control.
+  - **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
+- **Full-Width Single-Row DSK Bar (Below PVW/PGM)**: Five separated bordered DSK boxes, each with an **`Edit`** button and green **`ON/OFF`** toggle:
+  - **TICKER**: Built-in horizontal scrolling ticker bar (`Edit` opens DataGrid editor, Bar/Text colors, Speed `40–360 px/s`, Font Size `20–60 px`, Pos Y, Opacity).
+  - **BREAKING NEWS**: Broadcast wipe banner cycling through checked headlines (`Edit` opens DataGrid editor, Badge label & color, Bar/Text colors, Hold `2–20 s`, Font Size, Pos Y, Opacity).
+  - **CLOCK**: Cycling Time / Date / Day pill (`Edit` configures custom formats, Hold duration, Font Size, Pos X/Y, Opacity).
+  - **LOWER THIRD**: Speaker/guest lower-third DSK (`Edit` opens presets list with `+ Add`, `Save`, `▲`/`▼`, `✕`, live Title & Subtitle, Accent/Bg/Text colors, Bottom-Left/Center/Right presets, Scale, Opacity, and **Auto-Hide** `Off` or `1–30s`).
+  - **SCOREBOARD**: Sports scoreboard & game clock DSK (`Edit` opens Team A/B names & colors, `-1 / +1 / +2 / +3` score buttons, Swap Sides, Reset `0–0`, Period/Half label, Game Clock `MM:SS` Start/Pause/Reset/Count Down/Show, Bg/Text colors, position presets, Scale, and Opacity).
 
 ---
 
@@ -108,19 +119,22 @@ Each audio-capable source has an audio state selector:
 
 Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM** slider to balance levels while monitoring the L/R peak meters.
 
+- **`PFL` (Pre-Fader Listen)**: Toggle the amber **`PFL`** button next to any channel's `AFV/ON/OFF` selector to solo that channel's pre-fader unity audio to your PC speakers/headphones without affecting PGM output (even if the PGM Speaker Monitor checkbox is off). Turn off all `PFL` buttons to return to normal monitoring.
+
 ---
 
 ## 9. Web Remote & Camera Tally
 Located in the **WEB REMOTE & TALLY** panel directly above **OUTPUTS**:
 1. Set the **Port** (default `25000`) and click **START REMOTE**.
 2. Click **Open** (or open the displayed LAN URL on a phone, tablet, or another PC on the same network).
-3. **Switcher Tab**: View the live composited PGM preview (including all overlays), monitor live 48 kHz stereo PGM audio + L/R meters, check stream/record status badges, toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
+3. **Switcher Tab**: View the sticky live composited PGM preview (stays pinned at the top while scrolling on mobile), monitor live 48 kHz stereo PGM audio + L/R meters, click output badges (`REC`, `ISO`, `YT1`, `YT2`, `FB`, `NDI`, `SRT`) to start or stop outputs (active outputs prompt for confirmation), toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`, `L3RD`, `SCORE`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
 4. **Tally Tab**: Displays a full-screen **ON AIR** (red) or **STANDBY** (dark) camera operator tally indicator synced to the live switcher.
 
 ---
 
 ## 10. Outputs (Stream, Record, NDI, SRT)
 - **Local Recording (`START RECORDING`)**: Records the 1080p composited PGM video + mixed audio to disk (supports MP4, TS, ProRes, XDCAM HD422, and **XDCAM Sony Compatible** `.mxf` with 2 discrete 24-bit 48 kHz mono `pcm_s24le` audio tracks, in Infinite or Interval mode). Uses `Stopwatch`-paced CFR delivery and shows a live status badge (`● OFFLINE` / `● STARTING` / `● REC` / `● ERROR`) and `fps • kbps • speed • file size` readout.
+- **ISO Recording (`START ISO REC`)**: Located right below **RECORDING PROFILES**. Select any individual **Source**, **Audio** (`Follow Video Source`, `PGM Audio`, `Microphone`, `System Audio`, `None`, or any source), **Profile**, and **Directory** to record a clean, un-switched `ISO_<SourceName>_...` file simultaneously alongside PGM recording.
 - **YouTube Streaming 1 & 2 (`START STREAM` / `START STREAM 2`)**: Two independent RTMP stream outputs, each with its own **Server URL** (default `rtmp://a.rtmp.youtube.com/live2/`), **Stream Key**, elapsed timer, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live FFmpeg telemetry (`fps • kbps • speed`). Uses `Stopwatch`-paced CFR delivery (`4500k` / `9000k` VBV) for smooth, buffer-free YouTube ingest.
 - **Facebook Streaming (`START FB STREAM`)**: Dedicated Facebook Live RTMPS output (**Server URL** default `rtmps://live-api-s.facebook.com:443/rtmp/`, **Stream Key**), with the same live status badge, elapsed timer, and FFmpeg `fps • kbps • speed` telemetry.
 - **NDI Output (`START NDI`)**: Publishes the composited PGM feed as an NDI source on your local network.
