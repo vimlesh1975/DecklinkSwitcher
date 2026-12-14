@@ -30,6 +30,9 @@
 - **Fullscreen Preview**:
   - Click **`⛶ Fullscreen`**, **double-click** the PGM preview box, or press **`F11`** to send a crisp `1920×1080` program feed (including all overlays) to a secondary monitor (or the current display if only one monitor is connected).
   - Press **`ESC`**, **`F11`**, **double-click** the fullscreen window, or click **`✕ Exit Fullscreen`** to exit.
+- **ATEM-Style Multiviewer (`☷ Multiview` / `F12`)**:
+  - Click **`☷ Multiview`** (or press **`F12`**) to open a dedicated Multiviewer (borderless fullscreen on a secondary monitor if connected, or resizable window on single-display setups; double-click toggles fullscreen, `ESC`/`F12` closes).
+  - Displays output status badges, live clock, large **PREVIEW (PVW)** (green border, double-click for `TAKE`) & **PROGRAM (PGM)** (red border, all overlays + L/R meters), and a clickable numbered source grid with Red/Green tally borders (`Spacebar` triggers `AUTO`).
 - **● ON AIR (PGM) Indicator & Source Numbers** (below **LOGO OVERLAY**): Shows the currently active Program source name alongside a large source number digit on the right (matching the large source number badge `1`, `2`, ... on each tile). When a **Multi-Box** scene is on air, it also lists the enabled box sources underneath (`Boxes: ...`). Below the card, check **`1–0 Number Key Source Shortcuts`** to switch sources `1–10` using keyboard number keys.
 
 ---
@@ -102,12 +105,13 @@ All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream
   - **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.), animated videos/GIFs (`Logo...`), and PNG image sequences (`Seq...`), with Position Presets, `Seq FPS`, Size, Opacity, and X/Y controls.
   - **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts with opacity control.
   - **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
-- **Full-Width Single-Row DSK Bar (Below PVW/PGM)**: Five separated bordered DSK boxes, each with an **`Edit`** button and green **`ON/OFF`** toggle:
+- **Full-Width Single-Row DSK Bar (Below PVW/PGM)**: Six separated bordered DSK boxes, each with an **`Edit`** button and green **`ON/OFF`** toggle:
   - **TICKER**: Built-in horizontal scrolling ticker bar (`Edit` opens DataGrid editor, Bar/Text colors, Speed `40–360 px/s`, Font Size `20–60 px`, Pos Y, Opacity).
   - **BREAKING NEWS**: Broadcast wipe banner cycling through checked headlines (`Edit` opens DataGrid editor, Badge label & color, Bar/Text colors, Hold `2–20 s`, Font Size, Pos Y, Opacity).
   - **CLOCK**: Cycling Time / Date / Day pill (`Edit` configures custom formats, Hold duration, Font Size, Pos X/Y, Opacity).
   - **LOWER THIRD**: Speaker/guest lower-third DSK (`Edit` opens presets list with `+ Add`, `Save`, `▲`/`▼`, `✕`, live Title & Subtitle, Accent/Bg/Text colors, Bottom-Left/Center/Right presets, Scale, Opacity, and **Auto-Hide** `Off` or `1–30s`).
   - **SCOREBOARD**: Sports scoreboard & game clock DSK (`Edit` opens Team A/B names & colors, `-1 / +1 / +2 / +3` score buttons, Swap Sides, Reset `0–0`, Period/Half label, Game Clock `MM:SS` Start/Pause/Reset/Count Down/Show, Bg/Text colors, position presets, Scale, and Opacity).
+  - **PiP**: Quick Picture-in-Picture corner overlay (`Edit` selects any live source, corner presets `Bottom-Right` / `Bottom-Left` / `Top-Right` / `Top-Left`, Size `12–50%`, Pos X/Y, Opacity `20–100%`, Border `0–10px` + Color, and in-place Crop `L / R / T / B` `0–45%`).
 
 ---
 
@@ -127,7 +131,7 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 Located in the **WEB REMOTE & TALLY** panel directly above **OUTPUTS**:
 1. Set the **Port** (default `25000`) and click **START REMOTE**.
 2. Click **Open** (or open the displayed LAN URL on a phone, tablet, or another PC on the same network).
-3. **Switcher Tab**: View the sticky live composited PGM preview (stays pinned at the top while scrolling on mobile), monitor live 48 kHz stereo PGM audio + L/R meters, click output badges (`REC`, `ISO`, `YT1`, `YT2`, `FB`, `NDI`, `SRT`) to start or stop outputs (active outputs prompt for confirmation), toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`, `L3RD`, `SCORE`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
+3. **Switcher Tab**: View the sticky live composited PGM preview (stays pinned at the top while scrolling on mobile), monitor live 48 kHz stereo PGM audio + L/R meters, click output badges (`REC`, `ISO`, `YT1`, `YT2`, `FB`, `NDI`, `SRT`) to start or stop outputs (active outputs prompt for confirmation), toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`, `L3RD`, `SCORE`, `PiP`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
 4. **Tally Tab**: Displays a full-screen **ON AIR** (red) or **STANDBY** (dark) camera operator tally indicator synced to the live switcher.
 
 ---
