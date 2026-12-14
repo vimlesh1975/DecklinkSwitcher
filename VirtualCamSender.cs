@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace DecklinkSwitcher
 {
@@ -13,6 +14,9 @@ namespace DecklinkSwitcher
     public class VirtualCamSender : IDisposable
     {
         private const string SharedMemoryName = "OBSVirtualCamVideo";
+        public const string DefaultFriendlyName = "DeckLink Switcher Virtual Camera";
+        private const string VideoCaptureCategoryClsid = "{860BB310-5D01-11D0-BD3B-00A0C911CE86}";
+        private const string VirtualCamClsid = "{A3FCE0F5-3493-419F-958A-ABA1250EC20B}";
         private const uint QueueStateInvalid = 0;
         private const uint QueueStateStarting = 1;
         private const uint QueueStateReady = 2;
@@ -43,6 +47,7 @@ namespace DecklinkSwitcher
 
                 try
                 {
+                    EnsureFriendlyName(DefaultFriendlyName);
                     _width = width;
                     _height = height;
 
@@ -79,7 +84,7 @@ namespace DecklinkSwitcher
                     _view.Write(8, QueueStateReady);
 
                     _isRunning = true;
-                    OnLog?.Invoke($"[VirtualCam] Started ({width}x{height} @ {fps}fps NV12 -> OBS Virtual Camera)");
+                    OnLog?.Invoke($"[VirtualCam] Started ({width}x{height} @ {fps}fps NV12 -> {DefaultFriendlyName})");
                     return true;
                 }
                 catch (Exception ex)
@@ -213,6 +218,28 @@ namespace DecklinkSwitcher
             _view = null;
             try { _mmf?.Dispose(); } catch { }
             _mmf = null;
+        }
+
+        public static void EnsureFriendlyName(string friendlyName = DefaultFriendlyName)
+        {
+            foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                    using (var instKey = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VideoCaptureCategoryClsid}\Instance\{VirtualCamClsid}", writable: true))
+                    {
+                        if (instKey != null && !string.Equals(instKey.GetValue("FriendlyName") as string, friendlyName, StringComparison.Ordinal))
+                            instKey.SetValue("FriendlyName", friendlyName, RegistryValueKind.String);
+                    }
+                    using (var clsidKey = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}", writable: true))
+                    {
+                        if (clsidKey != null && !string.Equals(clsidKey.GetValue(null) as string, friendlyName, StringComparison.Ordinal))
+                            clsidKey.SetValue(null, friendlyName, RegistryValueKind.String);
+                    }
+                }
+                catch { }
+            }
         }
 
         private static int Align32(int size) => (size + 31) & ~31;

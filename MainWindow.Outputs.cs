@@ -654,7 +654,7 @@ namespace DecklinkSwitcher
                         TxtVirtualCamStatus.Text = "● LIVE";
                         TxtVirtualCamStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 204, 113));
                     }
-                    TxtStatus.Text = "Virtual Camera started (select \"OBS Virtual Camera\" in Zoom/Teams/Meet).";
+                    TxtStatus.Text = "Virtual Camera started (select \"DeckLink Switcher Virtual Camera\" in Zoom/Teams/Meet).";
                 }
                 else
                 {
