@@ -222,6 +222,10 @@ namespace DecklinkSwitcher
 
         public static void EnsureFriendlyName(string friendlyName = DefaultFriendlyName)
         {
+            string baseDir = AppContext.BaseDirectory;
+            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module64.dll"), RegistryView.Registry64);
+            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module32.dll"), RegistryView.Registry32);
+
             foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
             {
                 try
@@ -240,6 +244,29 @@ namespace DecklinkSwitcher
                 }
                 catch { }
             }
+        }
+
+        private static void EnsureModuleRegistered(string dllPath, RegistryView view)
+        {
+            if (!System.IO.File.Exists(dllPath)) return;
+            try
+            {
+                using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var inproc = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}\InprocServer32", writable: false);
+                string? currentPath = inproc?.GetValue(null) as string;
+                if (string.Equals(currentPath, dllPath, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "regsvr32.exe",
+                    Arguments = $"/s \"{dllPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                p?.WaitForExit(3000);
+            }
+            catch { }
         }
 
         private static int Align32(int size) => (size + 31) & ~31;

@@ -1332,6 +1332,7 @@ namespace DecklinkSwitcher
                 IsoRecorder.OnLog = Log;
                 NdiOut.OnLog = Log;
                 VirtualCamOut.OnLog = Log;
+                Task.Run(() => VirtualCamSender.EnsureFriendlyName());
                 SrtOut.OnLog = Log;
                 SrtOut.OnStateChanged = (isStreaming) => Application.Current.Dispatcher.BeginInvoke(() => UpdateSrtUiState(isStreaming));
                 TxtNdiName.Text = string.IsNullOrWhiteSpace(settings.NdiStreamName) ? "DeckLink Switcher - Program" : settings.NdiStreamName;
