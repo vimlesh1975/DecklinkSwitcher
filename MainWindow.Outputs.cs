@@ -786,6 +786,16 @@ namespace DecklinkSwitcher
             if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None)
                 return;
 
+            if (e.Key == System.Windows.Input.Key.Space && _isPvwModeEnabled)
+            {
+                e.Handled = true;
+                ExecutePvwTake(forceCut: false);
+                return;
+            }
+
+            if (ChkNumericShortcuts != null && ChkNumericShortcuts.IsChecked != true)
+                return;
+
             int sourceNum = e.Key switch
             {
                 System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1 => 1,

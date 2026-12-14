@@ -170,62 +170,82 @@ namespace DecklinkSwitcher
             string defaultBgHex = (defaultBrush as System.Windows.Media.SolidColorBrush)?.Color.ToString() ?? "#333344";
             string defaultFgHex = (defaultTextBrush as System.Windows.Media.SolidColorBrush)?.Color.ToString() ?? "#ffffff";
 
+            bool isPvw(int type, DeckLinkDevice? dev = null, ScreenInputViewModel? scr = null, WebcamInputViewModel? cam = null, string? compId = null, DynamicExtraSource? extra = null)
+            {
+                if (!_isPvwModeEnabled || _pvwSourceType != type) return false;
+                return type switch
+                {
+                    0 => _pvwInput == dev && dev != null,
+                    4 => _pvwScreen == scr,
+                    5 => _pvwWebcam == cam,
+                    9 => _pvwCompositeSceneId == compId,
+                    10 => _pvwExtraSource == extra,
+                    _ => true
+                };
+            }
+
             foreach (var input in DynamicInputs)
             {
                 bool isActive = _activeSourceType == 0 && input.Device == _activeInput && _activeInput != null;
+                bool pvw = !isActive && isPvw(0, dev: input.Device);
                 if (input.Device != null) input.Device.IsProgramSource = isActive;
-                input.BgColor = isActive ? "#d32f2f" : defaultBgHex;
-                input.FgColor = isActive ? "#ffffff" : defaultFgHex;
+                input.BgColor = isActive ? "#d32f2f" : (pvw ? "#15803d" : defaultBgHex);
+                input.FgColor = (isActive || pvw) ? "#ffffff" : defaultFgHex;
             }
 
             foreach (var scr in DynamicScreens)
             {
                 bool isActive = _activeSourceType == 4 && _activeScreen == scr;
-                scr.BgColor = isActive ? "#d32f2f" : defaultBgHex;
-                scr.FgColor = isActive ? "#ffffff" : defaultFgHex;
+                bool pvw = !isActive && isPvw(4, scr: scr);
+                scr.BgColor = isActive ? "#d32f2f" : (pvw ? "#15803d" : defaultBgHex);
+                scr.FgColor = (isActive || pvw) ? "#ffffff" : defaultFgHex;
             }
             foreach (var cam in DynamicWebcams)
             {
                 bool isActive = _activeSourceType == 5 && _activeWebcam == cam;
-                cam.BgColor = isActive ? "#d32f2f" : defaultBgHex;
-                cam.FgColor = isActive ? "#ffffff" : defaultFgHex;
+                bool pvw = !isActive && isPvw(5, cam: cam);
+                cam.BgColor = isActive ? "#d32f2f" : (pvw ? "#15803d" : defaultBgHex);
+                cam.FgColor = (isActive || pvw) ? "#ffffff" : defaultFgHex;
             }
 
             var activeBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xd3, 0x2f, 0x2f));
+            var pvwBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x15, 0x80, 0x3d));
             var activeTextBrush = System.Windows.Media.Brushes.White;
 
-            Action<System.Windows.Controls.Button?, bool> applySourceButtonStyle = (btn, isActive) =>
+            Action<System.Windows.Controls.Button?, bool, bool> applySourceButtonStyle = (btn, isActive, pvw) =>
             {
                 if (btn == null) return;
-                btn.Background = isActive ? activeBrush : defaultBrush;
-                btn.Foreground = isActive ? activeTextBrush : defaultTextBrush;
+                btn.Background = isActive ? activeBrush : (pvw ? pvwBrush : defaultBrush);
+                btn.Foreground = (isActive || pvw) ? activeTextBrush : defaultTextBrush;
             };
 
-            applySourceButtonStyle(BtnColorBars, _activeSourceType == 1);
-            applySourceButtonStyle(BtnMatte, _activeSourceType == 2);
-            applySourceButtonStyle(BtnMedia, _activeSourceType == 3);
-            applySourceButtonStyle(BtnYouTube, _activeSourceType == 6);
-            applySourceButtonStyle(BtnSrtSource, _activeSourceType == 11);
-            applySourceButtonStyle(BtnNdiSource, _activeSourceType == 8);
-            applySourceButtonStyle(BtnHtmlSource, _activeSourceType == 7);
-            applySourceButtonStyle(BtnComposite, _activeSourceType == 9 && _activeCompositeSceneId == null);
+            applySourceButtonStyle(BtnColorBars, _activeSourceType == 1, !(_activeSourceType == 1) && isPvw(1));
+            applySourceButtonStyle(BtnMatte, _activeSourceType == 2, !(_activeSourceType == 2) && isPvw(2));
+            applySourceButtonStyle(BtnMedia, _activeSourceType == 3, !(_activeSourceType == 3) && isPvw(3));
+            applySourceButtonStyle(BtnYouTube, _activeSourceType == 6, !(_activeSourceType == 6) && isPvw(6));
+            applySourceButtonStyle(BtnSrtSource, _activeSourceType == 11, !(_activeSourceType == 11) && isPvw(11));
+            applySourceButtonStyle(BtnNdiSource, _activeSourceType == 8, !(_activeSourceType == 8) && isPvw(8));
+            applySourceButtonStyle(BtnHtmlSource, _activeSourceType == 7, !(_activeSourceType == 7) && isPvw(7));
+            applySourceButtonStyle(BtnComposite, _activeSourceType == 9 && _activeCompositeSceneId == null, !(_activeSourceType == 9 && _activeCompositeSceneId == null) && isPvw(9, compId: null));
             foreach (var sc in _extraCompositeScenes)
             {
-                applySourceButtonStyle(sc.CutButton, _activeSourceType == 9 && _activeCompositeSceneId == sc.Config.Id);
+                bool activeSc = _activeSourceType == 9 && _activeCompositeSceneId == sc.Config.Id;
+                applySourceButtonStyle(sc.CutButton, activeSc, !activeSc && isPvw(9, compId: sc.Config.Id));
             }
             foreach (var extra in GetExtraSourcesSnapshot())
             {
-                applySourceButtonStyle(extra.CutButton, _activeSourceType == 10 && _activeExtraSource == extra);
+                bool activeEx = _activeSourceType == 10 && _activeExtraSource == extra;
+                applySourceButtonStyle(extra.CutButton, activeEx, !activeEx && isPvw(10, extra: extra));
             }
             SyncCompositeSourceFlags();
 
             UpdatePgmActiveSourceLabel();
 
             bool isSysAudioActive = (StateSystemAudio == AudioState.ON) || (StateSystemAudio == AudioState.AFV && _activeSourceType == 4);
-            applySourceButtonStyle(BtnSystemAudio, isSysAudioActive);
+            applySourceButtonStyle(BtnSystemAudio, isSysAudioActive, false);
 
             bool isMicActive = _mainMicInput != null && (!DynamicMicStates.TryGetValue("MainMic", out var micSt) || micSt == AudioState.ON);
-            if (BtnMicrophone != null) applySourceButtonStyle(BtnMicrophone, isMicActive);
+            if (BtnMicrophone != null) applySourceButtonStyle(BtnMicrophone, isMicActive, false);
 
             ApplyOutputButtonStyle(BtnRecord, LclRecorder?.IsRecording == true, "STOP RECORDING", "START RECORDING");
             ApplyOutputButtonStyle(BtnStream, YtStreamer?.IsStreaming == true, "STOP STREAM", "START STREAM");
@@ -309,6 +329,7 @@ namespace DecklinkSwitcher
 
         private void BtnColorBars_Click(object sender, RoutedEventArgs e)
         {
+            if (HandlePvwCueIfEnabled(1, "Color Bars")) return;
             if (_activeSourceType != 1) BeginMixIfEnabled();
             _activeSourceType = 1; ActiveSourceType = 1; ActiveInputName = "Color Bars";
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -323,6 +344,7 @@ namespace DecklinkSwitcher
 
         private void BtnMatte_Click(object sender, RoutedEventArgs e)
         {
+            if (HandlePvwCueIfEnabled(2, "Matte Color")) return;
             if (_activeSourceType != 2) BeginMixIfEnabled();
             _activeSourceType = 2; ActiveSourceType = 2; ActiveInputName = "Matte";
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -509,6 +531,7 @@ namespace DecklinkSwitcher
 
         private void BtnComposite_Click(object? sender, RoutedEventArgs? e)
         {
+            if (HandlePvwCueIfEnabled(9, "Multi-Box", compositeSceneId: null)) return;
             if (_activeSourceType != 9 || _activeCompositeSceneId != null) BeginMixIfEnabled();
             _activeCompositeSceneId = null;
             _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = "Multi-Box";
@@ -726,6 +749,7 @@ namespace DecklinkSwitcher
 
             Action activateScene = () =>
             {
+                if (HandlePvwCueIfEnabled(9, scene.Config.Name, compositeSceneId: scene.Config.Id)) return;
                 if (_activeSourceType != 9 || _activeCompositeSceneId != scene.Config.Id) BeginMixIfEnabled();
                 _activeCompositeSceneId = scene.Config.Id;
                 _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = scene.Config.Name;
@@ -1011,6 +1035,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable(extra.Config.Name, "Source is offline");
                 return;
             }
+            if (HandlePvwCueIfEnabled(10, extra.Config.Name, extraSource: extra)) return;
             if (_activeSourceType != 10 || _activeExtraSource != extra) BeginMixIfEnabled();
             _activeSourceType = 10;
             ActiveSourceType = 10;
@@ -3410,6 +3435,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable("Local Video", "No media loaded");
                 return;
             }
+            if (HandlePvwCueIfEnabled(3, "Local Video")) return;
             if (_activeSourceType != 3) BeginMixIfEnabled();
             _activeSourceType = 3; ActiveSourceType = 3; ActiveInputName = "Media"; Log("Switched to Local Video");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3424,6 +3450,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable("YouTube Live", "Not streaming");
                 return;
             }
+            if (HandlePvwCueIfEnabled(6, "YouTube Live")) return;
             if (_activeSourceType != 6) BeginMixIfEnabled();
             _activeSourceType = 6; ActiveSourceType = 6; ActiveInputName = "YouTube"; Log("Switched to YouTube Live");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3457,6 +3484,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable("SRT Source", "Not connected");
                 return;
             }
+            if (HandlePvwCueIfEnabled(11, "SRT Input")) return;
             if (_activeSourceType != 11) BeginMixIfEnabled();
             _activeSourceType = 11; ActiveSourceType = 11; ActiveInputName = "SRT"; Log("Switched to SRT Input");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3549,6 +3577,7 @@ namespace DecklinkSwitcher
                 _ = AutoConnectNdiAsync();
                 return;
             }
+            if (HandlePvwCueIfEnabled(8, "NDI Source")) return;
             if (_activeSourceType != 8) BeginMixIfEnabled();
             _activeSourceType = 8; ActiveSourceType = 8; ActiveInputName = "NDI"; Log("Switched to NDI Source");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3722,6 +3751,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable("HTML / Web", "Not loaded");
                 return;
             }
+            if (HandlePvwCueIfEnabled(7, "HTML / Web")) return;
             if (_activeSourceType != 7) BeginMixIfEnabled();
             _activeSourceType = 7; ActiveSourceType = 7; ActiveInputName = "HTML"; Log("Switched to HTML / Web Source");
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -3794,6 +3824,7 @@ namespace DecklinkSwitcher
 
         public void SwitchToScreen(ScreenInputViewModel vm)
         {
+            if (HandlePvwCueIfEnabled(4, vm.DisplayName, screen: vm)) return;
             if (_activeSourceType != 4 || _activeScreen != vm) BeginMixIfEnabled();
             _activeSourceType = 4;
             ActiveSourceType = 4;
@@ -3826,6 +3857,7 @@ namespace DecklinkSwitcher
                 WarnSourceUnavailable(vm.DisplayName, "Webcam not running");
                 return;
             }
+            if (HandlePvwCueIfEnabled(5, vm.DisplayName, webcam: vm)) return;
             if (_activeSourceType != 5 || _activeWebcam != vm) BeginMixIfEnabled();
             _activeSourceType = 5;
             ActiveSourceType = 5;
@@ -4709,7 +4741,13 @@ namespace DecklinkSwitcher
                 {
                     OnLog = Log,
                     GetStateJson = () => Dispatcher.Invoke(BuildWebRemoteStateJson),
-                    SwitchSourceByNumber = num => Dispatcher.Invoke(() => SwitchToSourceByNumber(num)),
+                    SwitchSourceByNumber = num => Dispatcher.Invoke(() =>
+                    {
+                        bool prevBypass = _bypassPvwCue;
+                        _bypassPvwCue = true;
+                        try { return SwitchToSourceByNumber(num); }
+                        finally { _bypassPvwCue = prevBypass; }
+                    }),
                     MoveSourceByNumbers = (from, to) => Dispatcher.Invoke(() => MoveSourceByNumber(from, to)),
                     CaptureCompositePgm480 = () => Dispatcher.Invoke(CaptureCompositePgmPreviewBgra480),
                     ToggleOverlay = target => Dispatcher.Invoke(() =>
@@ -4860,7 +4898,12 @@ namespace DecklinkSwitcher
                         switched = await Dispatcher.InvokeAsync(() =>
                         {
                             if (string.IsNullOrWhiteSpace(_pendingRestoreSourceId)) return true;
-                            if (SwitchToSourceByIdentifier(targetId))
+                            bool prevBypass = _bypassPvwCue;
+                            _bypassPvwCue = true;
+                            bool switchedOk;
+                            try { switchedOk = SwitchToSourceByIdentifier(targetId); }
+                            finally { _bypassPvwCue = prevBypass; }
+                            if (switchedOk)
                             {
                                 _pendingRestoreSourceId = "";
                                 return true;
@@ -4943,6 +4986,217 @@ namespace DecklinkSwitcher
             }
 
             return false;
+        }
+
+        // ==================== PREVIEW (PVW) BUS ENGINE ====================
+        private bool _isPvwModeEnabled = true;
+        private bool _bypassPvwCue = false;
+        private int _pvwSourceType = 1;
+        private DeckLinkDevice? _pvwInput;
+        private ScreenInputViewModel? _pvwScreen;
+        private WebcamInputViewModel? _pvwWebcam;
+        private string? _pvwCompositeSceneId;
+        private DynamicExtraSource? _pvwExtraSource;
+        private string _pvwSourceName = "Color Bars";
+
+        private bool HandlePvwCueIfEnabled(
+            int sourceType,
+            string displayName,
+            DeckLinkDevice? device = null,
+            ScreenInputViewModel? screen = null,
+            WebcamInputViewModel? webcam = null,
+            string? compositeSceneId = null,
+            DynamicExtraSource? extraSource = null)
+        {
+            if (!_isPvwModeEnabled || _bypassPvwCue) return false;
+            CueSourceToPvw(sourceType, displayName, device, screen, webcam, compositeSceneId, extraSource);
+            return true;
+        }
+
+        private void CueSourceToPvw(
+            int sourceType,
+            string displayName,
+            DeckLinkDevice? device = null,
+            ScreenInputViewModel? screen = null,
+            WebcamInputViewModel? webcam = null,
+            string? compositeSceneId = null,
+            DynamicExtraSource? extraSource = null)
+        {
+            _pvwSourceType = sourceType;
+            _pvwInput = device;
+            _pvwScreen = screen;
+            _pvwWebcam = webcam;
+            _pvwCompositeSceneId = compositeSceneId;
+            _pvwExtraSource = extraSource;
+            _pvwSourceName = string.IsNullOrWhiteSpace(displayName) ? "Source" : displayName;
+
+            if (TxtPvwSourceName != null) TxtPvwSourceName.Text = _pvwSourceName;
+            if (TxtPvwSourceNumber != null)
+            {
+                int? num = FindSourceNumberForSpec(sourceType, device, screen, webcam, compositeSceneId, extraSource);
+                TxtPvwSourceNumber.Text = num.HasValue ? $"#{num.Value}" : "";
+            }
+            if (PreviewPvw != null)
+            {
+                PreviewPvw.Source = ResolvePvwImageSource(sourceType, device, screen, webcam, compositeSceneId, extraSource);
+            }
+            UpdateProgramSourceFlags();
+        }
+
+        private System.Windows.Media.ImageSource? ResolvePvwImageSource(
+            int sourceType,
+            DeckLinkDevice? device,
+            ScreenInputViewModel? screen,
+            WebcamInputViewModel? webcam,
+            string? compositeSceneId,
+            DynamicExtraSource? extraSource)
+        {
+            switch (sourceType)
+            {
+                case 0: return DynamicInputs.FirstOrDefault(i => i.Device == device)?.PreviewBitmap;
+                case 1: return PreviewColorBars?.Source;
+                case 2: return PreviewMatte?.Source;
+                case 3: return PreviewMedia?.Source;
+                case 4: return screen?.PreviewBitmap;
+                case 5: return webcam?.PreviewBitmap;
+                case 6: return PreviewYouTube?.Source;
+                case 7: return PreviewHtmlSource?.Source;
+                case 8: return PreviewNdi?.Source;
+                case 9:
+                    if (string.IsNullOrEmpty(compositeSceneId)) return PreviewComposite?.Source;
+                    return _extraCompositeScenes.FirstOrDefault(s => s.Config.Id == compositeSceneId)?.PreviewBmp;
+                case 10: return extraSource?.PreviewBitmap;
+                case 11: return PreviewSrt?.Source;
+                default: return null;
+            }
+        }
+
+        private int? FindSourceNumberForSpec(
+            int sourceType,
+            DeckLinkDevice? device,
+            ScreenInputViewModel? screen,
+            WebcamInputViewModel? webcam,
+            string? compositeSceneId,
+            DynamicExtraSource? extraSource)
+        {
+            if (SwitcherPanel == null) return null;
+            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            {
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                bool match = sourceType switch
+                {
+                    0 => fe.DataContext is DeckLinkInputViewModel dl && dl.Device == device,
+                    1 => fe == TileColorBars,
+                    2 => fe == TileMatte,
+                    3 => fe == TileMedia,
+                    4 => fe.DataContext is ScreenInputViewModel sc && sc == screen,
+                    5 => fe.DataContext is WebcamInputViewModel wc && wc == webcam,
+                    6 => fe == TileYouTube,
+                    7 => fe == TileHtmlSource,
+                    8 => fe == TileNdi,
+                    9 => string.IsNullOrEmpty(compositeSceneId)
+                        ? fe == TileComposite
+                        : fe.Tag is string tid && tid == compositeSceneId,
+                    10 => extraSource != null && fe.Tag is string eid && eid == extraSource.Config.Id,
+                    11 => fe == TileSrt,
+                    _ => false
+                };
+                if (match) return i + 1;
+            }
+            return null;
+        }
+
+        private void ActivateSpecDirectly(
+            int sourceType,
+            DeckLinkDevice? device,
+            ScreenInputViewModel? screen,
+            WebcamInputViewModel? webcam,
+            string? compositeSceneId,
+            DynamicExtraSource? extraSource)
+        {
+            bool prev = _bypassPvwCue;
+            _bypassPvwCue = true;
+            try
+            {
+                switch (sourceType)
+                {
+                    case 0:
+                        if (device != null) DynamicInputs.FirstOrDefault(i => i.Device == device)?.SelectInputCmd?.Execute(null);
+                        break;
+                    case 1: BtnColorBars_Click(this, new RoutedEventArgs()); break;
+                    case 2: BtnMatte_Click(this, new RoutedEventArgs()); break;
+                    case 3: BtnMedia_Click(this, new RoutedEventArgs()); break;
+                    case 4: if (screen != null) SwitchToScreen(screen); break;
+                    case 5: if (webcam != null) SwitchToWebcam(webcam); break;
+                    case 6: BtnYouTube_Click(this, new RoutedEventArgs()); break;
+                    case 7: BtnHtmlSource_Click(this, new RoutedEventArgs()); break;
+                    case 8: BtnNdiSource_Click(this, new RoutedEventArgs()); break;
+                    case 9:
+                        if (string.IsNullOrEmpty(compositeSceneId)) BtnComposite_Click(this, new RoutedEventArgs());
+                        else _extraCompositeScenes.FirstOrDefault(s => s.Config.Id == compositeSceneId)?.CutButton?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        break;
+                    case 10:
+                        extraSource?.CutButton?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        break;
+                    case 11: BtnSrtSource_Click(this, new RoutedEventArgs()); break;
+                }
+            }
+            finally
+            {
+                _bypassPvwCue = prev;
+            }
+        }
+
+        internal void ExecutePvwTake(bool forceCut)
+        {
+            int prevPgmType = _activeSourceType;
+            var prevPgmInput = _activeInput;
+            var prevPgmScreen = _activeScreen;
+            var prevPgmWebcam = _activeWebcam;
+            string? prevPgmCompId = _activeCompositeSceneId;
+            var prevPgmExtra = _activeExtraSource;
+            string prevPgmName = TxtPgmActiveSource?.Text ?? "Color Bars";
+
+            int savedTransIdx = CmbTransitionType != null ? CmbTransitionType.SelectedIndex : 0;
+            if (forceCut && CmbTransitionType != null && savedTransIdx != 0)
+                CmbTransitionType.SelectedIndex = 0;
+
+            try
+            {
+                ActivateSpecDirectly(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource);
+            }
+            finally
+            {
+                if (forceCut && CmbTransitionType != null && CmbTransitionType.SelectedIndex != savedTransIdx)
+                    CmbTransitionType.SelectedIndex = savedTransIdx;
+            }
+
+            // Broadcast A/B flip-flop: previous PGM moves to PVW
+            CueSourceToPvw(prevPgmType, prevPgmName, prevPgmInput, prevPgmScreen, prevPgmWebcam, prevPgmCompId, prevPgmExtra);
+        }
+
+        private void BtnPvwTake_Click(object sender, RoutedEventArgs e) => ExecutePvwTake(forceCut: true);
+        private void BtnPvwAuto_Click(object sender, RoutedEventArgs e) => ExecutePvwTake(forceCut: false);
+        private void PreviewPvw_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                e.Handled = true;
+                ExecutePvwTake(forceCut: true);
+            }
+        }
+
+        private void ChkPvwMode_Changed(object sender, RoutedEventArgs e)
+        {
+            _isPvwModeEnabled = ChkPvwMode?.IsChecked == true;
+            if (BtnPvwTake != null) BtnPvwTake.IsEnabled = _isPvwModeEnabled;
+            if (BtnPvwAuto != null) BtnPvwAuto.IsEnabled = _isPvwModeEnabled;
+            if (_isPvwModeEnabled && PreviewPvw != null && PreviewPvw.Source == null)
+            {
+                CueSourceToPvw(_pvwSourceType, _pvwSourceName, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource);
+            }
+            UpdateProgramSourceFlags();
+            if (IsLoaded) SaveCurrentSettings();
         }
 
         #endregion

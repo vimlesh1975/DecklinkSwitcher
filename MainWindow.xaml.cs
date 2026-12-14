@@ -25,6 +25,8 @@ namespace DecklinkSwitcher
                 window.WarnSourceUnavailable(name, "No Signal");
                 return;
             }
+            if (window.HandlePvwCueIfEnabled(type, name, device: device))
+                return;
             if (window._activeSourceType != type || window._activeInput != device)
             {
                 BeginMixIfEnabled();
@@ -535,6 +537,8 @@ namespace DecklinkSwitcher
                     settings.SystemAudioMonitorEnabled = ChkSystemAudioOut.IsChecked == true;
                     if (ChkNumericShortcuts != null)
                         settings.NumericShortcutsEnabled = ChkNumericShortcuts.IsChecked == true;
+                    if (ChkPvwMode != null)
+                        settings.PvwBusModeEnabled = ChkPvwMode.IsChecked == true;
                     settings.LoopMediaEnabled = ChkLoopMedia.IsChecked == true;
                     
                     settings.AudioStateColorBars = (AudioState)CmbAudioStateColorBars.SelectedIndex;
@@ -1031,6 +1035,12 @@ namespace DecklinkSwitcher
                 ChkSystemAudioOut.IsChecked = settings.SystemAudioMonitorEnabled;
                 if (ChkNumericShortcuts != null)
                     ChkNumericShortcuts.IsChecked = settings.NumericShortcutsEnabled;
+                if (ChkPvwMode != null)
+                {
+                    ChkPvwMode.IsChecked = settings.PvwBusModeEnabled;
+                    _isPvwModeEnabled = settings.PvwBusModeEnabled;
+                }
+                CueSourceToPvw(1, "Color Bars");
                 ChkLoopMedia.IsChecked = settings.LoopMediaEnabled;
                 CmbAudioStateColorBars.SelectedIndex = (int)settings.AudioStateColorBars;
                 CmbAudioStateMedia.SelectedIndex = (int)settings.AudioStateMedia;
