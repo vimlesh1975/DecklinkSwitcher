@@ -295,7 +295,7 @@
             <Border Grid.Row="0" Style="{StaticResource MixerPanel}" Background="{DynamicResource PgmSectionBg}" BorderBrush="{DynamicResource PgmSectionBorder}" BorderThickness="1.5" Margin="0,0,0,16">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- LEFT: TABBED OVERLAYS (NDI CG / HTML CG / LOGO) -->
-                    <TabControl Width="264" Margin="0,0,10,0" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
+                    <TabControl Width="264" Margin="0,0,10,0" SelectedIndex="2" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
                         <TabItem Header="NDI CG" FontSize="11" FontWeight="Bold">
                             <Border Background="{DynamicResource OverlayCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
