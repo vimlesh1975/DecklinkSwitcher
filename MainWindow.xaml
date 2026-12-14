@@ -8,7 +8,7 @@
         WindowStartupLocation="CenterScreen"
         MinWidth="800" MinHeight="600"
         Title="DeckLink Switcher" Height="780" Width="1280" Background="{DynamicResource WindowBg}" FontFamily="Segoe UI"
-        KeyDown="Window_KeyDown"
+        PreviewKeyDown="Window_KeyDown"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True" SnapsToDevicePixels="True">
     
     <Window.Resources>
@@ -621,55 +621,80 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- PGM DSK OVERLAYS (Single Row Box: Scroll/Ticker, Breaking News, Clock, Lower 3rd, Scoreboard) -->
-                        <Border Margin="0,8,0,0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="6,5">
+                        <!-- PGM DSK OVERLAYS (Compact Single-Line Box: Ticker, Breaking, Clock, Lower 3rd, Scoreboard) -->
+                        <Border Margin="0,6,0,0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="6,4">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="5"/>
+                                    <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="5"/>
+                                    <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="5"/>
+                                    <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="5"/>
+                                    <ColumnDefinition Width="6"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
-                                    <TextBlock Text="TICKER" FontSize="10" FontWeight="Black" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                <Grid Grid.Column="0" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="TICKER" FontSize="9.5" FontWeight="Black" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBlock Name="TxtTickerSummary" Text="2 items" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenTickerEditor" Content="Edit" Height="21" Padding="2,0" FontSize="9.5" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTickerEditor_Click" Cursor="Hand" Margin="0,0,0,3" ToolTip="Open Ticker Content &amp; Style Editor"/>
-                                    <Button Name="BtnToggleTicker" Content="TICKER: OFF" Height="22" Padding="2,0" FontSize="9.5" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTicker_Click" Cursor="Hand"/>
-                                </StackPanel>
+                                    <Button Name="BtnOpenTickerEditor" Grid.Column="1" Content="Edit" Height="22" Padding="3,0" FontSize="9" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTickerEditor_Click" Cursor="Hand" Margin="0,0,3,0" ToolTip="Open Ticker Content &amp; Style Editor"/>
+                                    <Button Name="BtnToggleTicker" Grid.Column="2" Content="TICKER: OFF" Height="22" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTicker_Click" Cursor="Hand"/>
+                                </Grid>
 
-                                <StackPanel Grid.Column="2" ToolTip="{Binding Text, ElementName=TxtBreakingSummary}">
-                                    <TextBlock Text="BREAKING" FontSize="10" FontWeight="Black" Foreground="#ef4444" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                <Grid Grid.Column="2" ToolTip="{Binding Text, ElementName=TxtBreakingSummary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="BRK" FontSize="9.5" FontWeight="Black" Foreground="#ef4444" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBlock Name="TxtBreakingSummary" Text="1 item" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenBreakingEditor" Content="Edit" Height="21" Padding="2,0" FontSize="9.5" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenBreakingEditor_Click" Cursor="Hand" Margin="0,0,0,3" ToolTip="Open Breaking News Content &amp; Style Editor"/>
-                                    <Button Name="BtnToggleBreaking" Content="BREAKING: OFF" Height="22" Padding="2,0" FontSize="9.5" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleBreaking_Click" Cursor="Hand"/>
-                                </StackPanel>
+                                    <Button Name="BtnOpenBreakingEditor" Grid.Column="1" Content="Edit" Height="22" Padding="3,0" FontSize="9" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenBreakingEditor_Click" Cursor="Hand" Margin="0,0,3,0" ToolTip="Open Breaking News Content &amp; Style Editor"/>
+                                    <Button Name="BtnToggleBreaking" Grid.Column="2" Content="BREAKING: OFF" Height="22" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleBreaking_Click" Cursor="Hand"/>
+                                </Grid>
 
-                                <StackPanel Grid.Column="4" ToolTip="{Binding Text, ElementName=TxtClockSummary}">
-                                    <TextBlock Text="CLOCK" FontSize="10" FontWeight="Black" Foreground="#38bdf8" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                <Grid Grid.Column="4" ToolTip="{Binding Text, ElementName=TxtClockSummary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="CLOCK" FontSize="9.5" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBlock Name="TxtClockSummary" Text="Time • Date • Day" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenClockEditor" Content="Edit" Height="21" Padding="2,0" FontSize="9.5" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenClockEditor_Click" Cursor="Hand" Margin="0,0,0,3" ToolTip="Configure Time, Date &amp; Day Rotation"/>
-                                    <Button Name="BtnToggleClock" Content="CLOCK: OFF" Height="22" Padding="2,0" FontSize="9.5" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleClock_Click" Cursor="Hand"/>
-                                </StackPanel>
+                                    <Button Name="BtnOpenClockEditor" Grid.Column="1" Content="Edit" Height="22" Padding="3,0" FontSize="9" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenClockEditor_Click" Cursor="Hand" Margin="0,0,3,0" ToolTip="Configure Time, Date &amp; Day Rotation"/>
+                                    <Button Name="BtnToggleClock" Grid.Column="2" Content="CLOCK: OFF" Height="22" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleClock_Click" Cursor="Hand"/>
+                                </Grid>
 
-                                <StackPanel Grid.Column="6" ToolTip="{Binding Text, ElementName=TxtLowerThirdSummary}">
-                                    <TextBlock Text="LOWER 3RD" FontSize="10" FontWeight="Black" Foreground="#60a5fa" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                <Grid Grid.Column="6" ToolTip="{Binding Text, ElementName=TxtLowerThirdSummary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="L3RD" FontSize="9.5" FontWeight="Black" Foreground="#60a5fa" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBlock Name="TxtLowerThirdSummary" Text="John Doe" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenLowerThirdEditor" Content="Edit" Height="21" Padding="2,0" FontSize="9.5" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenLowerThirdEditor_Click" Cursor="Hand" Margin="0,0,0,3" ToolTip="Open Lower Thirds DSK Editor"/>
-                                    <Button Name="BtnToggleLowerThird" Content="L3RD: OFF" Height="22" Padding="2,0" FontSize="9.5" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLowerThird_Click" Cursor="Hand"/>
-                                </StackPanel>
+                                    <Button Name="BtnOpenLowerThirdEditor" Grid.Column="1" Content="Edit" Height="22" Padding="3,0" FontSize="9" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenLowerThirdEditor_Click" Cursor="Hand" Margin="0,0,3,0" ToolTip="Open Lower Thirds DSK Editor"/>
+                                    <Button Name="BtnToggleLowerThird" Grid.Column="2" Content="L3RD: OFF" Height="22" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLowerThird_Click" Cursor="Hand"/>
+                                </Grid>
 
-                                <StackPanel Grid.Column="8" ToolTip="{Binding Text, ElementName=TxtScoreboardSummary}">
-                                    <TextBlock Text="SCOREBOARD" FontSize="10" FontWeight="Black" Foreground="#4ade80" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                <Grid Grid.Column="8" ToolTip="{Binding Text, ElementName=TxtScoreboardSummary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="SCORE" FontSize="9.5" FontWeight="Black" Foreground="#4ade80" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBlock Name="TxtScoreboardSummary" Text="HOME 0-0 AWAY" Visibility="Collapsed"/>
-                                    <Button Name="BtnOpenScoreboardEditor" Content="Edit" Height="21" Padding="2,0" FontSize="9.5" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenScoreboardEditor_Click" Cursor="Hand" Margin="0,0,0,3" ToolTip="Open Scoreboard &amp; Game Clock DSK Editor"/>
-                                    <Button Name="BtnToggleScoreboard" Content="SCORE: OFF" Height="22" Padding="2,0" FontSize="9.5" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleScoreboard_Click" Cursor="Hand"/>
-                                </StackPanel>
+                                    <Button Name="BtnOpenScoreboardEditor" Grid.Column="1" Content="Edit" Height="22" Padding="3,0" FontSize="9" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenScoreboardEditor_Click" Cursor="Hand" Margin="0,0,3,0" ToolTip="Open Scoreboard &amp; Game Clock DSK Editor"/>
+                                    <Button Name="BtnToggleScoreboard" Grid.Column="2" Content="SCORE: OFF" Height="22" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleScoreboard_Click" Cursor="Hand"/>
+                                </Grid>
                             </Grid>
                         </Border>
                     </StackPanel>
