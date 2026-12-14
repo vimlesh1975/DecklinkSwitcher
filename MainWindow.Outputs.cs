@@ -772,6 +772,12 @@ namespace DecklinkSwitcher
                 ToggleFullscreenPreview();
                 return;
             }
+            if (e.Key == System.Windows.Input.Key.F12)
+            {
+                e.Handled = true;
+                ToggleMultiviewer();
+                return;
+            }
 
             if (ChkNumericShortcuts != null && ChkNumericShortcuts.IsChecked != true)
                 return;
@@ -829,6 +835,57 @@ namespace DecklinkSwitcher
         private void BtnFullscreenPreview_Click(object sender, RoutedEventArgs e)
         {
             ToggleFullscreenPreview();
+        }
+
+        private MultiviewerWindow? _multiviewerWindow;
+
+        private void BtnMultiviewer_Click(object sender, RoutedEventArgs e) => ToggleMultiviewer();
+
+        public void ToggleMultiviewer()
+        {
+            if (_multiviewerWindow != null && _multiviewerWindow.IsLoaded)
+            {
+                _multiviewerWindow.Close();
+                return;
+            }
+
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            var secondary = screens.FirstOrDefault(s => !s.Primary);
+            bool hasSecondary = secondary != null;
+
+            var mv = new MultiviewerWindow(this, startFullscreen: hasSecondary);
+            _multiviewerWindow = mv;
+            mv.Closed += (_, __) =>
+            {
+                if (ReferenceEquals(_multiviewerWindow, mv))
+                    _multiviewerWindow = null;
+                if (BtnMultiviewer != null)
+                {
+                    BtnMultiviewer.Background = (System.Windows.Media.Brush)FindResource("ButtonAltBg");
+                    BtnMultiviewer.Content = "☷ Multiview";
+                }
+            };
+
+            if (hasSecondary && secondary != null)
+            {
+                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+                double dpiX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                double dpiY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                mv.WindowStartupLocation = WindowStartupLocation.Manual;
+                mv.Left = secondary.Bounds.Left / dpiX;
+                mv.Top = secondary.Bounds.Top / dpiY;
+                mv.Width = secondary.Bounds.Width / dpiX;
+                mv.Height = secondary.Bounds.Height / dpiY;
+            }
+
+            mv.Show();
+            if (hasSecondary) mv.WindowState = WindowState.Maximized;
+
+            if (BtnMultiviewer != null)
+            {
+                BtnMultiviewer.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(21, 128, 61));
+                BtnMultiviewer.Content = "✕ Multiview";
+            }
         }
 
         public void ToggleFullscreenPreview()

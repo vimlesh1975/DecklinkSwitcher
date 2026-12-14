@@ -5186,6 +5186,128 @@ namespace DecklinkSwitcher
             }
         }
 
+        internal System.Collections.Generic.List<(int Number, string Name, System.Windows.Media.ImageSource? Preview, bool IsPgm, bool IsPvw)> GetMultiviewerSourceCells()
+        {
+            var list = new System.Collections.Generic.List<(int, string, System.Windows.Media.ImageSource?, bool, bool)>();
+            if (SwitcherPanel == null) return list;
+
+            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            {
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                if (fe == TileSystemAudio || fe == TileMicrophone) continue;
+
+                int num = i + 1;
+                string name = "";
+                System.Windows.Media.ImageSource? preview = null;
+                bool isPgm = false;
+                bool isPvw = false;
+
+                if (fe.DataContext is DeckLinkInputViewModel dl)
+                {
+                    name = dl.DisplayName;
+                    preview = dl.PreviewBitmap;
+                    isPgm = _activeSourceType == 0 && dl.Device == _activeInput && _activeInput != null;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 0 && dl.Device == _pvwInput && _pvwInput != null;
+                }
+                else if (fe.DataContext is ScreenInputViewModel scr)
+                {
+                    name = scr.DisplayName;
+                    preview = scr.PreviewBitmap;
+                    isPgm = _activeSourceType == 4 && _activeScreen == scr;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 4 && _pvwScreen == scr;
+                }
+                else if (fe.DataContext is WebcamInputViewModel cam)
+                {
+                    name = cam.DisplayName;
+                    preview = cam.PreviewBitmap;
+                    isPgm = _activeSourceType == 5 && _activeWebcam == cam;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 5 && _pvwWebcam == cam;
+                }
+                else if (fe == TileMedia)
+                {
+                    name = "Local Video";
+                    preview = PreviewMedia?.Source;
+                    isPgm = _activeSourceType == 3;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 3;
+                }
+                else if (fe == TileYouTube)
+                {
+                    name = "YouTube Live";
+                    preview = PreviewYouTube?.Source;
+                    isPgm = _activeSourceType == 6;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 6;
+                }
+                else if (fe == TileSrt)
+                {
+                    name = "SRT Input";
+                    preview = PreviewSrt?.Source;
+                    isPgm = _activeSourceType == 11;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 11;
+                }
+                else if (fe == TileNdi)
+                {
+                    name = "NDI Source";
+                    preview = PreviewNdi?.Source;
+                    isPgm = _activeSourceType == 8;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 8;
+                }
+                else if (fe == TileHtmlSource)
+                {
+                    name = "HTML / Web";
+                    preview = PreviewHtmlSource?.Source;
+                    isPgm = _activeSourceType == 7;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 7;
+                }
+                else if (fe == TileColorBars)
+                {
+                    name = "Color Bars";
+                    preview = PreviewColorBars?.Source;
+                    isPgm = _activeSourceType == 1;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 1;
+                }
+                else if (fe == TileMatte)
+                {
+                    name = "Matte Color";
+                    preview = PreviewMatte?.Source;
+                    isPgm = _activeSourceType == 2;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 2;
+                }
+                else if (fe == TileComposite)
+                {
+                    name = "Multi-Box";
+                    preview = PreviewComposite?.Source;
+                    isPgm = _activeSourceType == 9 && _activeCompositeSceneId == null;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 9 && _pvwCompositeSceneId == null;
+                }
+                else if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
+                {
+                    var comp = _extraCompositeScenes.FirstOrDefault(s => string.Equals(s.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                    if (comp != null)
+                    {
+                        name = comp.Config.Name;
+                        preview = comp.PreviewBmp;
+                        isPgm = _activeSourceType == 9 && _activeCompositeSceneId == comp.Config.Id;
+                        isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 9 && _pvwCompositeSceneId == comp.Config.Id;
+                    }
+                    else
+                    {
+                        var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => string.Equals(x.Config.Id, tagId, StringComparison.OrdinalIgnoreCase));
+                        if (extra != null)
+                        {
+                            name = extra.Config.Name;
+                            preview = extra.PreviewBitmap;
+                            isPgm = _activeSourceType == 10 && _activeExtraSource == extra;
+                            isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 10 && _pvwExtraSource == extra;
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(name))
+                    list.Add((num, name, preview, isPgm, isPvw));
+            }
+            return list;
+        }
+
         private void ChkPvwMode_Changed(object sender, RoutedEventArgs e)
         {
             _isPvwModeEnabled = ChkPvwMode?.IsChecked == true;
