@@ -50,9 +50,9 @@ namespace DecklinkSwitcher
             }
 
             Title = "Lower Thirds DSK Editor";
-            Width = 840;
+            Width = 940;
             Height = 640;
-            MinWidth = 720;
+            MinWidth = 800;
             MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Owner = main;
@@ -65,7 +65,7 @@ namespace DecklinkSwitcher
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var mainCols = new Grid();
-            mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(310) });
+            mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(430) });
             mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(mainCols, 0);
