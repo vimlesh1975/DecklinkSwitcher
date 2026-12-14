@@ -111,17 +111,28 @@ namespace DecklinkSwitcher
 
             var presetBtns = new StackPanel { Orientation = Orientation.Horizontal };
             var btnAdd = CreateSmallButton("+ Add", Color.FromRgb(37, 99, 235));
+            btnAdd.Padding = new Thickness(7, 2, 7, 2);
+            btnAdd.ToolTip = "Add current Title & Subtitle as a new preset";
             btnAdd.Click += (_, __) => AddCurrentAsPreset();
+            var btnUpdate = CreateSmallButton("Save", Color.FromRgb(22, 163, 74));
+            btnUpdate.Padding = new Thickness(7, 2, 7, 2);
+            btnUpdate.Margin = new Thickness(4, 0, 0, 0);
+            btnUpdate.ToolTip = "Save Title & Subtitle changes to the selected preset";
+            btnUpdate.Click += (_, __) => UpdateSelectedPreset();
             var btnUp = CreateSmallButton("▲", Color.FromRgb(51, 65, 85));
+            btnUp.Padding = new Thickness(6, 2, 6, 2);
             btnUp.Margin = new Thickness(4, 0, 0, 0);
             btnUp.Click += (_, __) => MovePreset(-1);
             var btnDn = CreateSmallButton("▼", Color.FromRgb(51, 65, 85));
+            btnDn.Padding = new Thickness(6, 2, 6, 2);
             btnDn.Margin = new Thickness(4, 0, 0, 0);
             btnDn.Click += (_, __) => MovePreset(1);
             var btnDel = CreateSmallButton("✕", Color.FromRgb(185, 28, 28));
+            btnDel.Padding = new Thickness(6, 2, 6, 2);
             btnDel.Margin = new Thickness(4, 0, 0, 0);
             btnDel.Click += (_, __) => DeleteSelectedPreset();
             presetBtns.Children.Add(btnAdd);
+            presetBtns.Children.Add(btnUpdate);
             presetBtns.Children.Add(btnUp);
             presetBtns.Children.Add(btnDn);
             presetBtns.Children.Add(btnDel);
@@ -297,6 +308,21 @@ namespace DecklinkSwitcher
             string sub = (_txtSubtitle.Text ?? "").Trim();
             if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(sub)) return;
             _presets.Add(new LowerThirdPresetRow { Title = title, Subtitle = sub });
+            _lstPresets.SelectedIndex = _presets.Count - 1;
+            SyncPresetsToMain();
+        }
+
+        private void UpdateSelectedPreset()
+        {
+            int idx = _lstPresets.SelectedIndex;
+            if (idx < 0 || idx >= _presets.Count) return;
+            string title = (_txtTitle.Text ?? "").Trim();
+            string sub = (_txtSubtitle.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(sub)) return;
+            _isInitializing = true;
+            _presets[idx] = new LowerThirdPresetRow { Title = title, Subtitle = sub };
+            _lstPresets.SelectedIndex = idx;
+            _isInitializing = false;
             SyncPresetsToMain();
         }
 
