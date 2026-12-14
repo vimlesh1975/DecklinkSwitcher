@@ -1501,7 +1501,8 @@
                                 <TextBlock Grid.Column="0" Text="VIRTUAL CAMERA" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="1" Name="TxtVirtualCamStatus" Text="● OFFLINE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock Text="Exposes PGM 1080p25 as &quot;OBS Virtual Camera&quot; for Zoom, Teams &amp; Meet." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <TextBlock Text="Exposes PGM 1080p25 as &quot;OBS Virtual Camera&quot; for Zoom, Teams &amp; Meet." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <CheckBox Name="ChkVirtualCamMirror" Content="Mirror Horizontal (Flip L/R)" Foreground="{DynamicResource TextPrimary}" FontSize="11" Margin="0,0,0,8" Checked="ChkVirtualCamMirror_Changed" Unchecked="ChkVirtualCamMirror_Changed"/>
                             <Button Name="BtnVirtualCam" Content="START VIRTUAL CAM" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnVirtualCam_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>

@@ -621,6 +621,11 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void ChkVirtualCamMirror_Changed(object sender, RoutedEventArgs e)
+        {
+            VirtualCamOut.MirrorHorizontal = ChkVirtualCamMirror?.IsChecked == true;
+        }
+
         private void BtnVirtualCam_Click(object sender, RoutedEventArgs e)
         {
             if (VirtualCamOut.IsRunning)

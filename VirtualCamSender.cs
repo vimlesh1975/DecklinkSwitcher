@@ -32,6 +32,7 @@ namespace DecklinkSwitcher
         private volatile bool _isRunning;
 
         public bool IsRunning => _isRunning;
+        public volatile bool MirrorHorizontal = false;
         public Action<string>? OnLog;
 
         public bool Start(int width = 1920, int height = 1080, int fps = 25)
@@ -121,7 +122,7 @@ namespace DecklinkSwitcher
 
                             fixed (byte* srcBase = uyvyBytes)
                             {
-                                ConvertUyvyToNv12(srcBase, dstY, dstUV, _width, _height);
+                                ConvertUyvyToNv12(srcBase, dstY, dstUV, _width, _height, MirrorHorizontal);
                             }
                         }
                         finally
@@ -141,7 +142,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        private static unsafe void ConvertUyvyToNv12(byte* src, byte* dstY, byte* dstUV, int width, int height)
+        private static unsafe void ConvertUyvyToNv12(byte* src, byte* dstY, byte* dstUV, int width, int height, bool mirrorHorizontal)
         {
             int srcStride = width * 2;
             int halfHeight = height / 2;
@@ -158,17 +159,28 @@ namespace DecklinkSwitcher
                 for (int pair = 0; pair < halfWidth; pair++)
                 {
                     int si = pair * 4;
-                    int yi = pair * 2;
+                    int dstPair = mirrorHorizontal ? (halfWidth - 1 - pair) : pair;
+                    int yi = dstPair * 2;
 
                     byte u0 = s0[si];
-                    y0[yi] = s0[si + 1];
                     byte v0 = s0[si + 2];
-                    y0[yi + 1] = s0[si + 3];
-
                     byte u1 = s1[si];
-                    y1[yi] = s1[si + 1];
                     byte v1 = s1[si + 2];
-                    y1[yi + 1] = s1[si + 3];
+
+                    if (mirrorHorizontal)
+                    {
+                        y0[yi] = s0[si + 3];
+                        y0[yi + 1] = s0[si + 1];
+                        y1[yi] = s1[si + 3];
+                        y1[yi + 1] = s1[si + 1];
+                    }
+                    else
+                    {
+                        y0[yi] = s0[si + 1];
+                        y0[yi + 1] = s0[si + 3];
+                        y1[yi] = s1[si + 1];
+                        y1[yi + 1] = s1[si + 3];
+                    }
 
                     uv[yi] = (byte)((u0 + u1 + 1) >> 1);
                     uv[yi + 1] = (byte)((v0 + v1 + 1) >> 1);
