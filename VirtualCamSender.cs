@@ -223,6 +223,7 @@ namespace DecklinkSwitcher
         public static void EnsureFriendlyName(string friendlyName = DefaultFriendlyName)
         {
             string baseDir = AppContext.BaseDirectory;
+            GrantAppPackageReadExecute(System.IO.Path.Combine(baseDir, "placeholder.png"));
             EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module64.dll"), RegistryView.Registry64);
             EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module32.dll"), RegistryView.Registry32);
 
@@ -249,6 +250,7 @@ namespace DecklinkSwitcher
         private static void EnsureModuleRegistered(string dllPath, RegistryView view)
         {
             if (!System.IO.File.Exists(dllPath)) return;
+            GrantAppPackageReadExecute(dllPath);
             try
             {
                 using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
@@ -265,6 +267,23 @@ namespace DecklinkSwitcher
                     CreateNoWindow = true
                 });
                 p?.WaitForExit(3000);
+            }
+            catch { }
+        }
+
+        private static void GrantAppPackageReadExecute(string filePath)
+        {
+            if (!System.IO.File.Exists(filePath)) return;
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "icacls.exe",
+                    Arguments = $"\"{filePath}\" /grant *S-1-15-2-1:(RX) /Q",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                p?.WaitForExit(2000);
             }
             catch { }
         }
