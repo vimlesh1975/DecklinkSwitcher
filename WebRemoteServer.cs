@@ -359,8 +359,13 @@ namespace DecklinkSwitcher
   .badge:hover { border-color:#60a5fa; color:var(--text); }
   .badge.live { background:#7f1d1d; color:#fecaca; border-color:#ef4444; }
   .main { padding:14px; flex:1; display:flex; flex-direction:column; gap:14px; max-width:1200px; width:100%; margin:0 auto; }
-  .preview-wrap { display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; }
+  .preview-wrap { position:sticky; top:4px; z-index:20; display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; box-shadow:0 8px 20px rgba(0,0,0,0.65); }
   .preview-wrap img { width:100%; max-width:480px; aspect-ratio:16/9; background:#000; border-radius:6px; object-fit:contain; border:1px solid #2b354b; }
+  @media (max-width:720px) {
+    .main { padding:8px; gap:10px; }
+    .preview-wrap { top:0; padding:6px 8px; gap:4px; }
+    .preview-wrap img { max-height:28vh; }
+  }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:10px; }
   .src-btn { position:relative; background:var(--card); border:2px solid var(--border); border-radius:10px; padding:14px 10px; color:var(--text); cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:84px; transition:transform .06s; user-select:none; -webkit-tap-highlight-color:transparent; }
   .src-btn:active { transform:scale(0.97); }
@@ -403,7 +408,15 @@ namespace DecklinkSwitcher
         <div class=""mbar""><div class=""mfill"" id=""mR""></div></div>
       </div>
     </div>
-    <div class=""badges"" id=""outBadges""></div>
+    <div class=""badges"" id=""outBadges"">
+      <button class=""badge"" id=""out_rec"" onclick=""toggleOutput('rec')"">REC</button>
+      <button class=""badge"" id=""out_iso"" onclick=""toggleOutput('iso')"">ISO</button>
+      <button class=""badge"" id=""out_yt1"" onclick=""toggleOutput('yt1')"">YT1</button>
+      <button class=""badge"" id=""out_yt2"" onclick=""toggleOutput('yt2')"">YT2</button>
+      <button class=""badge"" id=""out_fb"" onclick=""toggleOutput('fb')"">FB</button>
+      <button class=""badge"" id=""out_ndi"" onclick=""toggleOutput('ndi')"">NDI</button>
+      <button class=""badge"" id=""out_srt"" onclick=""toggleOutput('srt')"">SRT</button>
+    </div>
     <div class=""tabs"">
       <button class=""audio-btn"" id=""btnAudio"" onclick=""togglePgmAudio()"">🔇 Audio: OFF</button>
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
@@ -560,8 +573,11 @@ async function toggleOverlay(target) {
   } catch (e) {}
 }
 
-async function toggleOutput(target, label, isLive) {
-  if (isLive && !confirm('Stop ' + label + '?')) return;
+async function toggleOutput(target) {
+  const el = document.getElementById('out_' + target);
+  const isLive = el && el.dataset.live === '1';
+  const lbl = (el && el.dataset.label) || target.toUpperCase();
+  if (isLive && !confirm('Stop ' + lbl + '?')) return;
   try {
     await fetch('/api/output?target=' + encodeURIComponent(target), { method: 'POST' });
     await pollState();
@@ -576,13 +592,25 @@ function render() {
   document.getElementById('mR').style.height = Math.min(100, Math.max(0, lastState.audioR || 0)) + '%';
 
   const o = lastState.outputs || {};
-  const badges = [
-    ['rec', 'REC', o.recording],
-    ['iso', o.isoRecording && o.isoSource ? ('ISO: ' + o.isoSource) : 'ISO', o.isoRecording],
-    ['yt1', 'YT1', o.stream1], ['yt2', 'YT2', o.stream2],
-    ['fb', 'FB', o.fb], ['ndi', 'NDI', o.ndi], ['srt', 'SRT', o.srt]
-  ].map(([key, lbl, on]) => `<button class=""badge ${on ? 'live' : ''}"" title=""${on ? 'Click to Stop ' + lbl : 'Click to Start ' + lbl}"" onclick=""toggleOutput('${key}','${lbl.replace(/'/g, '')}',${!!on})"">${on ? '■ ' : ''}${lbl}</button>`).join('');
-  document.getElementById('outBadges').innerHTML = badges;
+  const outDefs = [
+    ['out_rec', 'REC', o.recording],
+    ['out_iso', o.isoRecording && o.isoSource ? ('ISO: ' + o.isoSource) : 'ISO', o.isoRecording],
+    ['out_yt1', 'YT1', o.stream1],
+    ['out_yt2', 'YT2', o.stream2],
+    ['out_fb', 'FB', o.fb],
+    ['out_ndi', 'NDI', o.ndi],
+    ['out_srt', 'SRT', o.srt]
+  ];
+  for (const [id, lbl, on] of outDefs) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.classList.toggle('live', !!on);
+    el.dataset.live = on ? '1' : '0';
+    el.dataset.label = lbl;
+    const txt = (on ? '■ ' : '') + lbl;
+    if (el.textContent !== txt) el.textContent = txt;
+    el.title = on ? ('Click to Stop ' + lbl) : ('Click to Start ' + lbl);
+  }
 
   const ov = lastState.overlays || {};
   const ovDefs = [
