@@ -4741,6 +4741,33 @@ namespace DecklinkSwitcher
                                 BtnToggleScoreboard?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
+                    }),
+                    ToggleOutput = target => Dispatcher.Invoke(() =>
+                    {
+                        switch (target.ToLowerInvariant())
+                        {
+                            case "rec":
+                                BtnRecord?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "iso":
+                                BtnIsoRecord?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "yt1":
+                                BtnStream?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "yt2":
+                                BtnStream2?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "fb":
+                                BtnFbStream?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "ndi":
+                                BtnNdi?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "srt":
+                                BtnSrt?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                        }
                     })
                 };
                 _webRemoteServer.Start(port);

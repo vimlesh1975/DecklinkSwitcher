@@ -33,6 +33,7 @@ namespace DecklinkSwitcher
         public Func<int, bool>? SwitchSourceByNumber { get; set; }
         public Func<int, int, bool>? MoveSourceByNumbers { get; set; }
         public Action<string>? ToggleOverlay { get; set; }
+        public Action<string>? ToggleOutput { get; set; }
         public Func<byte[]?>? CaptureCompositePgm480 { get; set; }
         public Action<string>? OnLog { get; set; }
         private long _lastCompositeCaptureTick = 0;
@@ -228,6 +229,13 @@ namespace DecklinkSwitcher
                             ToggleOverlay?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/output" && (method == "POST" || method == "GET"))
+                    {
+                        string target = ParseQueryString(query, "target");
+                        if (!string.IsNullOrEmpty(target))
+                            ToggleOutput?.Invoke(target);
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
                     else
                     {
                         await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("Not Found"), ct).ConfigureAwait(false);
@@ -347,7 +355,8 @@ namespace DecklinkSwitcher
   .tab { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 14px; font-weight:700; cursor:pointer; }
   .tab.active { background:var(--blue); border-color:#3b82f6; }
   .badges { display:flex; gap:6px; flex-wrap:wrap; }
-  .badge { font-size:11px; font-weight:800; padding:4px 8px; border-radius:6px; background:#1e2638; color:var(--dim); border:1px solid var(--border); }
+  .badge { font-size:11px; font-weight:800; padding:4px 8px; border-radius:6px; background:#1e2638; color:var(--dim); border:1px solid var(--border); cursor:pointer; font-family:inherit; }
+  .badge:hover { border-color:#60a5fa; color:var(--text); }
   .badge.live { background:#7f1d1d; color:#fecaca; border-color:#ef4444; }
   .main { padding:14px; flex:1; display:flex; flex-direction:column; gap:14px; max-width:1200px; width:100%; margin:0 auto; }
   .preview-wrap { display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px; }
@@ -551,6 +560,14 @@ async function toggleOverlay(target) {
   } catch (e) {}
 }
 
+async function toggleOutput(target, label, isLive) {
+  if (isLive && !confirm('Stop ' + label + '?')) return;
+  try {
+    await fetch('/api/output?target=' + encodeURIComponent(target), { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
 function render() {
   if (!lastState) return;
   document.getElementById('pgmNum').textContent = lastState.activeNumber ? ('#' + lastState.activeNumber) : '#-';
@@ -560,11 +577,11 @@ function render() {
 
   const o = lastState.outputs || {};
   const badges = [
-    ['REC', o.recording],
-    [o.isoRecording && o.isoSource ? ('ISO: ' + o.isoSource) : 'ISO', o.isoRecording],
-    ['YT1', o.stream1], ['YT2', o.stream2],
-    ['FB', o.fb], ['NDI', o.ndi], ['SRT', o.srt]
-  ].map(([lbl, on]) => `<span class=""badge ${on ? 'live' : ''}"">${lbl}</span>`).join('');
+    ['rec', 'REC', o.recording],
+    ['iso', o.isoRecording && o.isoSource ? ('ISO: ' + o.isoSource) : 'ISO', o.isoRecording],
+    ['yt1', 'YT1', o.stream1], ['yt2', 'YT2', o.stream2],
+    ['fb', 'FB', o.fb], ['ndi', 'NDI', o.ndi], ['srt', 'SRT', o.srt]
+  ].map(([key, lbl, on]) => `<button class=""badge ${on ? 'live' : ''}"" title=""${on ? 'Click to Stop ' + lbl : 'Click to Start ' + lbl}"" onclick=""toggleOutput('${key}','${lbl.replace(/'/g, '')}',${!!on})"">${on ? '■ ' : ''}${lbl}</button>`).join('');
   document.getElementById('outBadges').innerHTML = badges;
 
   const ov = lastState.overlays || {};
