@@ -256,6 +256,7 @@ namespace DecklinkSwitcher
             ApplyOutputButtonStyle(BtnStream2, YtStreamer2?.IsStreaming == true, "STOP STREAM 2", "START STREAM 2");
             ApplyOutputButtonStyle(BtnFbStream, FbStreamer?.IsStreaming == true, "STOP FB STREAM", "START FB STREAM");
             ApplyOutputButtonStyle(BtnNdi, NdiOut?.IsRunning == true, "STOP NDI", "START NDI");
+            ApplyOutputButtonStyle(BtnVirtualCam, VirtualCamOut?.IsRunning == true, "STOP VIRTUAL CAM", "START VIRTUAL CAM");
             ApplyOutputButtonStyle(BtnSrt, SrtOut?.IsStreaming == true, "STOP SRT", "START SRT");
 
             UpdateHtmlSourceMuteState();
@@ -4711,6 +4712,7 @@ namespace DecklinkSwitcher
                     stream2 = YtStreamer2?.IsStreaming == true,
                     fb = FbStreamer?.IsStreaming == true,
                     ndi = NdiOut?.IsRunning == true,
+                    vcam = VirtualCamOut?.IsRunning == true,
                     srt = SrtOut?.IsStreaming == true
                 }
             };
@@ -4809,6 +4811,9 @@ namespace DecklinkSwitcher
                                 break;
                             case "ndi":
                                 BtnNdi?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "vcam":
+                                BtnVirtualCam?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                             case "srt":
                                 BtnSrt?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -5843,7 +5848,7 @@ namespace DecklinkSwitcher
             IntPtr modifiedAudioBuffer = MixAudio(audioSampleCount, ActiveSourceType, ActiveInputName, "software-decklink-output");
 
             byte[]? uyvyBytes = null;
-            if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || SrtOut.IsStreaming || IsFullscreenPreviewActive || IsMixEnabled || IsFtbActive)
+            if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || VirtualCamOut.IsRunning || SrtOut.IsStreaming || IsFullscreenPreviewActive || IsMixEnabled || IsFtbActive)
             {
                 lock (_softwareDeckLinkLock)
                 {

@@ -415,6 +415,7 @@ namespace DecklinkSwitcher
       <button class=""badge"" id=""out_yt2"" onclick=""toggleOutput('yt2')"">YT2</button>
       <button class=""badge"" id=""out_fb"" onclick=""toggleOutput('fb')"">FB</button>
       <button class=""badge"" id=""out_ndi"" onclick=""toggleOutput('ndi')"">NDI</button>
+      <button class=""badge"" id=""out_vcam"" onclick=""toggleOutput('vcam')"">VCAM</button>
       <button class=""badge"" id=""out_srt"" onclick=""toggleOutput('srt')"">SRT</button>
     </div>
     <div class=""tabs"">
@@ -600,6 +601,7 @@ function render() {
     ['out_yt2', 'YT2', o.stream2],
     ['out_fb', 'FB', o.fb],
     ['out_ndi', 'NDI', o.ndi],
+    ['out_vcam', 'VCAM', o.vcam],
     ['out_srt', 'SRT', o.srt]
   ];
   for (const [id, lbl, on] of outDefs) {

@@ -19,6 +19,7 @@ namespace DecklinkSwitcher
         private DateTime? _fbStartUtc;
         private DateTime? _srtStartUtc;
         private DateTime? _ndiStartUtc;
+        private DateTime? _vcamStartUtc;
         private System.Windows.Threading.DispatcherTimer? _telemetryTimer;
         private bool _ftbBlinkPhase = false;
 
@@ -125,6 +126,23 @@ namespace DecklinkSwitcher
             {
                 _ndiStartUtc = null;
                 ApplyOutputButtonStyle(BtnNdi, false, "STOP NDI", "START NDI");
+            }
+
+            if (VirtualCamOut.IsRunning)
+            {
+                _vcamStartUtc ??= DateTime.UtcNow;
+                var elapsed = DateTime.UtcNow - _vcamStartUtc.Value;
+                if (BtnVirtualCam != null) BtnVirtualCam.Content = $"■ STOP VIRTUAL CAM  {elapsed:hh\\:mm\\:ss}";
+            }
+            else if (_vcamStartUtc.HasValue)
+            {
+                _vcamStartUtc = null;
+                ApplyOutputButtonStyle(BtnVirtualCam, false, "STOP VIRTUAL CAM", "START VIRTUAL CAM");
+                if (TxtVirtualCamStatus != null)
+                {
+                    TxtVirtualCamStatus.Text = "● OFFLINE";
+                    TxtVirtualCamStatus.Foreground = System.Windows.Media.Brushes.Gray;
+                }
             }
 
             UpdateFtbButtonState(toggleBlink: true);
@@ -603,6 +621,43 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void BtnVirtualCam_Click(object sender, RoutedEventArgs e)
+        {
+            if (VirtualCamOut.IsRunning)
+            {
+                VirtualCamOut.Stop();
+                _vcamStartUtc = null;
+                ApplyOutputButtonStyle(BtnVirtualCam, false, "STOP VIRTUAL CAM", "START VIRTUAL CAM");
+                if (TxtVirtualCamStatus != null)
+                {
+                    TxtVirtualCamStatus.Text = "● OFFLINE";
+                    TxtVirtualCamStatus.Foreground = System.Windows.Media.Brushes.Gray;
+                }
+                TxtStatus.Text = "Virtual Camera output stopped.";
+            }
+            else
+            {
+                UpdatePgmPreviewSynthetic();
+                bool started = VirtualCamOut.Start(1920, 1080, 25);
+                if (started)
+                {
+                    _vcamStartUtc = DateTime.UtcNow;
+                    EnsureTelemetryTimer();
+                    ApplyOutputButtonStyle(BtnVirtualCam, true, "■ STOP VIRTUAL CAM  00:00:00", "START VIRTUAL CAM");
+                    if (TxtVirtualCamStatus != null)
+                    {
+                        TxtVirtualCamStatus.Text = "● LIVE";
+                        TxtVirtualCamStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 204, 113));
+                    }
+                    TxtStatus.Text = "Virtual Camera started (select \"OBS Virtual Camera\" in Zoom/Teams/Meet).";
+                }
+                else
+                {
+                    System.Windows.MessageBox.Show("Failed to initialize Virtual Camera shared memory.", "Virtual Camera Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
         private bool _isUpdatingSrtUrl = false;
 
         private string BuildSrtUrl()
@@ -1018,6 +1073,7 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (VirtualCamOut.IsRunning && uyvyBytes != null) VirtualCamOut.PushFrame(uyvyBytes);
             PushFullscreenPreviewFrame(uyvyBytes);
         }
 

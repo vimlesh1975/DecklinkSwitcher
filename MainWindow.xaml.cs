@@ -107,6 +107,7 @@ namespace DecklinkSwitcher
         public static volatile string IsoRecordingSourceKey = "Input 1";
         public static volatile string IsoRecordingAudioKey = "Follow Video Source";
         public static NdiSender NdiOut = new NdiSender();
+        public static VirtualCamSender VirtualCamOut = new VirtualCamSender();
         public static SrtStreamer SrtOut = new SrtStreamer();
         
         // Latest PGM frame (BGRA 1920x1080 or 480x270) — updated by all PGM sources, read by streaming loop
@@ -836,6 +837,7 @@ namespace DecklinkSwitcher
                 try { if (LclRecorder.IsRecording) LclRecorder.Stop(); } catch { }
                 try { if (IsoRecorder.IsRecording) IsoRecorder.Stop(); } catch { }
                 try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
+                try { if (VirtualCamOut.IsRunning) VirtualCamOut.Stop(); } catch { }
                 try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
 
                 closingSplash.SetStatus("Releasing DeckLink, webcam & screen capture...");
@@ -1329,6 +1331,7 @@ namespace DecklinkSwitcher
                 LclRecorder.OnLog = Log;
                 IsoRecorder.OnLog = Log;
                 NdiOut.OnLog = Log;
+                VirtualCamOut.OnLog = Log;
                 SrtOut.OnLog = Log;
                 SrtOut.OnStateChanged = (isStreaming) => Application.Current.Dispatcher.BeginInvoke(() => UpdateSrtUiState(isStreaming));
                 TxtNdiName.Text = string.IsNullOrWhiteSpace(settings.NdiStreamName) ? "DeckLink Switcher - Program" : settings.NdiStreamName;
@@ -2050,6 +2053,7 @@ namespace DecklinkSwitcher
         {
             try { DisposeExtraSources(); } catch { }
             try { NdiOut.Stop(); } catch { }
+            try { VirtualCamOut.Stop(); } catch { }
             try { SrtOut.Stop(); } catch { }
             base.OnClosed(e);
         }

@@ -1,0 +1,214 @@
+using System;
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Threading;
+
+namespace DecklinkSwitcher
+{
+    /// <summary>
+    /// Feeds DecklinkSwitcher's composited 1080p UYVY PGM frame into the registered
+    /// OBS Virtual Camera DirectShow filter ("OBS Virtual Camera") via its
+    /// "OBSVirtualCamVideo" shared memory IPC (triple-buffered 1920x1080 NV12).
+    /// </summary>
+    public class VirtualCamSender : IDisposable
+    {
+        private const string SharedMemoryName = "OBSVirtualCamVideo";
+        private const uint QueueStateInvalid = 0;
+        private const uint QueueStateStarting = 1;
+        private const uint QueueStateReady = 2;
+        private const uint QueueStateStopping = 3;
+
+        private const int HeaderSize = 96;      // sizeof(queue_header) aligned to 32 bytes
+        private const int FrameHeaderSize = 32; // sizeof(frame_header) aligned to 32 bytes
+
+        private readonly object _lock = new object();
+        private MemoryMappedFile? _mmf;
+        private MemoryMappedViewAccessor? _view;
+        private int _width = 1920;
+        private int _height = 1080;
+        private uint _writeIdx;
+        private uint[] _offsets = new uint[3];
+        private long _startTimestamp;
+        private volatile bool _isRunning;
+
+        public bool IsRunning => _isRunning;
+        public Action<string>? OnLog;
+
+        public bool Start(int width = 1920, int height = 1080, int fps = 25)
+        {
+            lock (_lock)
+            {
+                if (_isRunning) return true;
+
+                try
+                {
+                    _width = width;
+                    _height = height;
+
+                    int nv12Size = Align32(width * height * 3 / 2);
+                    int slotSize = FrameHeaderSize + nv12Size;
+                    long totalSize = HeaderSize + (long)slotSize * 3;
+
+                    _mmf = MemoryMappedFile.CreateOrOpen(SharedMemoryName, totalSize, MemoryMappedFileAccess.ReadWrite);
+                    _view = _mmf.CreateViewAccessor(0, totalSize, MemoryMappedFileAccess.ReadWrite);
+
+                    _offsets[0] = (uint)HeaderSize;
+                    _offsets[1] = (uint)(HeaderSize + slotSize);
+                    _offsets[2] = (uint)(HeaderSize + slotSize * 2);
+                    _writeIdx = 0;
+                    _startTimestamp = Stopwatch.GetTimestamp();
+
+                    ulong interval100Ns = (ulong)(10_000_000L / Math.Max(1, fps));
+
+                    _view.Write(8, QueueStateStarting); // state
+                    _view.Write(0, 0u);               // write_idx
+                    _view.Write(4, 0u);               // read_idx
+                    _view.Write(12, _offsets[0]);
+                    _view.Write(16, _offsets[1]);
+                    _view.Write(20, _offsets[2]);
+                    _view.Write(24, 0u);              // type = 0 (video)
+                    _view.Write(28, (uint)width);     // cx
+                    _view.Write(32, (uint)height);    // cy
+                    _view.Write(36, 0u);              // padding
+                    _view.Write(40, interval100Ns);   // interval (100ns units)
+                    for (int off = 48; off < HeaderSize; off += 4)
+                        _view.Write(off, 0u);
+
+                    Thread.MemoryBarrier();
+                    _view.Write(8, QueueStateReady);
+
+                    _isRunning = true;
+                    OnLog?.Invoke($"[VirtualCam] Started ({width}x{height} @ {fps}fps NV12 -> OBS Virtual Camera)");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    OnLog?.Invoke($"[VirtualCam] Start failed: {ex.Message}");
+                    CleanupLocked();
+                    return false;
+                }
+            }
+        }
+
+        public void PushFrame(byte[] uyvyBytes)
+        {
+            if (!_isRunning || uyvyBytes == null) return;
+
+            int expectedUyvyLen = _width * _height * 2;
+            if (uyvyBytes.Length < expectedUyvyLen) return;
+
+            lock (_lock)
+            {
+                if (!_isRunning || _view == null) return;
+
+                try
+                {
+                    uint nextIdx = _writeIdx + 1;
+                    uint slotOffset = _offsets[nextIdx % 3];
+
+                    long elapsedTicks = Stopwatch.GetTimestamp() - _startTimestamp;
+                    ulong timestamp100Ns = (ulong)((double)elapsedTicks * 10_000_000.0 / Stopwatch.Frequency);
+                    _view.Write(slotOffset, timestamp100Ns);
+
+                    unsafe
+                    {
+                        byte* dstBase = null;
+                        _view.SafeMemoryMappedViewHandle.AcquirePointer(ref dstBase);
+                        try
+                        {
+                            byte* dstY = dstBase + slotOffset + FrameHeaderSize;
+                            byte* dstUV = dstY + (_width * _height);
+
+                            fixed (byte* srcBase = uyvyBytes)
+                            {
+                                ConvertUyvyToNv12(srcBase, dstY, dstUV, _width, _height);
+                            }
+                        }
+                        finally
+                        {
+                            _view.SafeMemoryMappedViewHandle.ReleasePointer();
+                        }
+                    }
+
+                    Thread.MemoryBarrier();
+                    _writeIdx = nextIdx;
+                    _view.Write(0, _writeIdx);
+                }
+                catch (Exception ex)
+                {
+                    OnLog?.Invoke($"[VirtualCam] Frame push error: {ex.Message}");
+                }
+            }
+        }
+
+        private static unsafe void ConvertUyvyToNv12(byte* src, byte* dstY, byte* dstUV, int width, int height)
+        {
+            int srcStride = width * 2;
+            int halfHeight = height / 2;
+            int halfWidth = width / 2;
+
+            for (int rowPair = 0; rowPair < halfHeight; rowPair++)
+            {
+                byte* s0 = src + (rowPair * 2) * srcStride;
+                byte* s1 = s0 + srcStride;
+                byte* y0 = dstY + (rowPair * 2) * width;
+                byte* y1 = y0 + width;
+                byte* uv = dstUV + rowPair * width;
+
+                for (int pair = 0; pair < halfWidth; pair++)
+                {
+                    int si = pair * 4;
+                    int yi = pair * 2;
+
+                    byte u0 = s0[si];
+                    y0[yi] = s0[si + 1];
+                    byte v0 = s0[si + 2];
+                    y0[yi + 1] = s0[si + 3];
+
+                    byte u1 = s1[si];
+                    y1[yi] = s1[si + 1];
+                    byte v1 = s1[si + 2];
+                    y1[yi + 1] = s1[si + 3];
+
+                    uv[yi] = (byte)((u0 + u1 + 1) >> 1);
+                    uv[yi + 1] = (byte)((v0 + v1 + 1) >> 1);
+                }
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (!_isRunning && _mmf == null) return;
+                _isRunning = false;
+                try
+                {
+                    _view?.Write(8, QueueStateStopping);
+                    Thread.MemoryBarrier();
+                }
+                catch { }
+
+                CleanupLocked();
+                OnLog?.Invoke("[VirtualCam] Stopped.");
+            }
+        }
+
+        private void CleanupLocked()
+        {
+            _isRunning = false;
+            try { _view?.Dispose(); } catch { }
+            _view = null;
+            try { _mmf?.Dispose(); } catch { }
+            _mmf = null;
+        }
+
+        private static int Align32(int size) => (size + 31) & ~31;
+
+        public void Dispose()
+        {
+            Stop();
+        }
+    }
+}
+
