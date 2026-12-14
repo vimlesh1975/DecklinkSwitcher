@@ -560,7 +560,9 @@ function render() {
 
   const o = lastState.outputs || {};
   const badges = [
-    ['REC', o.recording], ['YT1', o.stream1], ['YT2', o.stream2],
+    ['REC', o.recording],
+    [o.isoRecording && o.isoSource ? ('ISO: ' + o.isoSource) : 'ISO', o.isoRecording],
+    ['YT1', o.stream1], ['YT2', o.stream2],
     ['FB', o.fb], ['NDI', o.ndi], ['SRT', o.srt]
   ].map(([lbl, on]) => `<span class=""badge ${on ? 'live' : ''}"">${lbl}</span>`).join('');
   document.getElementById('outBadges').innerHTML = badges;

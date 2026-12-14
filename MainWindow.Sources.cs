@@ -4668,6 +4668,8 @@ namespace DecklinkSwitcher
                 outputs = new
                 {
                     recording = LclRecorder?.IsRecording == true,
+                    isoRecording = IsoRecorder?.IsRecording == true,
+                    isoSource = IsoRecordingSourceKey,
                     stream1 = YtStreamer?.IsStreaming == true,
                     stream2 = YtStreamer2?.IsStreaming == true,
                     fb = FbStreamer?.IsStreaming == true,
