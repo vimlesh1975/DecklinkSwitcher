@@ -203,6 +203,14 @@ namespace DecklinkSwitcher
                 b.Click += (_, __) => SetPosition(x, y);
                 posRow.Children.Add(b);
             }
+            var btnBgColor = CreateColorButton("Bg Color", MainWindow.ScoreboardBgColorHex);
+            btnBgColor.Margin = new Thickness(6, 0, 0, 0);
+            btnBgColor.Click += (_, __) => PickColor(ref MainWindow.ScoreboardBgColorHex, btnBgColor);
+            posRow.Children.Add(btnBgColor);
+            var btnTextColor = CreateColorButton("Text Color", MainWindow.ScoreboardTextColorHex);
+            btnTextColor.Margin = new Thickness(6, 0, 0, 0);
+            btnTextColor.Click += (_, __) => PickColor(ref MainWindow.ScoreboardTextColorHex, btnTextColor);
+            posRow.Children.Add(btnTextColor);
             styleStack.Children.Add(posRow);
             (_sldX, _txtXVal) = AddSliderRow(styleStack, "Pos X:", 0, 100, MainWindow.ScoreboardXPercent, v => $"{v:0}%", v => { MainWindow.ScoreboardXPercent = v; _main.RefreshScoreboardOverlayContent(save: true); });
             (_sldY, _txtYVal) = AddSliderRow(styleStack, "Pos Y:", 0, 100, MainWindow.ScoreboardYPercent, v => $"{v:0}%", v => { MainWindow.ScoreboardYPercent = v; _main.RefreshScoreboardOverlayContent(save: true); });

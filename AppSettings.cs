@@ -176,6 +176,8 @@ namespace DecklinkSwitcher
         public int ScoreboardTeamAScore { get; set; } = 0;
         public string ScoreboardTeamBName { get; set; } = "AWAY";
         public string ScoreboardTeamBColorHex { get; set; } = "#2563EB";
+        public string ScoreboardBgColorHex { get; set; } = "#0F172A";
+        public string ScoreboardTextColorHex { get; set; } = "#FFFFFF";
         public int ScoreboardTeamBScore { get; set; } = 0;
         public string ScoreboardPeriod { get; set; } = "1ST";
         public int ScoreboardClockSeconds { get; set; } = 600;

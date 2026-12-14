@@ -746,6 +746,8 @@ namespace DecklinkSwitcher
                     settings.ScoreboardTeamAScore = ScoreboardTeamAScore;
                     settings.ScoreboardTeamBName = ScoreboardTeamBName;
                     settings.ScoreboardTeamBColorHex = ScoreboardTeamBColorHex;
+                    settings.ScoreboardBgColorHex = ScoreboardBgColorHex;
+                    settings.ScoreboardTextColorHex = ScoreboardTextColorHex;
                     settings.ScoreboardTeamBScore = ScoreboardTeamBScore;
                     settings.ScoreboardPeriod = ScoreboardPeriod;
                     settings.ScoreboardClockSeconds = ScoreboardClockSeconds;
@@ -1587,6 +1589,8 @@ namespace DecklinkSwitcher
                     ScoreboardTeamAScore = Math.Max(0, settings.ScoreboardTeamAScore);
                     ScoreboardTeamBName = string.IsNullOrWhiteSpace(settings.ScoreboardTeamBName) ? "AWAY" : settings.ScoreboardTeamBName;
                     ScoreboardTeamBColorHex = string.IsNullOrWhiteSpace(settings.ScoreboardTeamBColorHex) ? "#2563EB" : settings.ScoreboardTeamBColorHex;
+                    ScoreboardBgColorHex = string.IsNullOrWhiteSpace(settings.ScoreboardBgColorHex) ? "#0F172A" : settings.ScoreboardBgColorHex;
+                    ScoreboardTextColorHex = string.IsNullOrWhiteSpace(settings.ScoreboardTextColorHex) ? "#FFFFFF" : settings.ScoreboardTextColorHex;
                     ScoreboardTeamBScore = Math.Max(0, settings.ScoreboardTeamBScore);
                     ScoreboardPeriod = settings.ScoreboardPeriod ?? "1ST";
                     ScoreboardClockStartSeconds = Math.Clamp(settings.ScoreboardClockStartSeconds, 0, 35999);

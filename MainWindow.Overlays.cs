@@ -2737,6 +2737,8 @@ namespace DecklinkSwitcher
         public static int ScoreboardTeamAScore = 0;
         public static string ScoreboardTeamBName = "AWAY";
         public static string ScoreboardTeamBColorHex = "#2563EB";
+        public static string ScoreboardBgColorHex = "#0F172A";
+        public static string ScoreboardTextColorHex = "#FFFFFF";
         public static int ScoreboardTeamBScore = 0;
         public static string ScoreboardPeriod = "1ST";
         public static int ScoreboardClockSeconds = 600;
@@ -2934,6 +2936,13 @@ namespace DecklinkSwitcher
             byte alpha = (byte)Math.Clamp((int)Math.Round(255.0 * Math.Clamp(ScoreboardOpacityPercent, 20.0, 100.0) / 100.0), 40, 255);
             var colA = ParseMediaColor(ScoreboardTeamAColorHex, System.Windows.Media.Color.FromRgb(220, 38, 38));
             var colB = ParseMediaColor(ScoreboardTeamBColorHex, System.Windows.Media.Color.FromRgb(37, 99, 235));
+            var bgCol = ParseMediaColor(ScoreboardBgColorHex, System.Windows.Media.Color.FromRgb(15, 23, 42));
+            var txtCol = ParseMediaColor(ScoreboardTextColorHex, System.Windows.Media.Colors.White);
+            var txtBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, txtCol.R, txtCol.G, txtCol.B));
+            double bgLum = 0.299 * bgCol.R + 0.587 * bgCol.G + 0.114 * bgCol.B;
+            var periodColor = bgLum > 150
+                ? System.Windows.Media.Color.FromRgb(180, 83, 9)
+                : System.Windows.Media.Color.FromRgb(250, 204, 21);
 
             var tfBold = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal);
             var tfSemi = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
@@ -2945,12 +2954,12 @@ namespace DecklinkSwitcher
             string period = string.IsNullOrWhiteSpace(ScoreboardPeriod) ? "" : ScoreboardPeriod.Trim().ToUpperInvariant();
             string clk = ScoreboardShowClock ? FormatScoreboardClock(ScoreboardClockSeconds) : "";
 
-            var fmtNameA = new System.Windows.Media.FormattedText(nameA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
-            var fmtNameB = new System.Windows.Media.FormattedText(nameB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
-            var fmtScA = new System.Windows.Media.FormattedText(scA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, System.Windows.Media.Brushes.White, 1.0);
-            var fmtScB = new System.Windows.Media.FormattedText(scB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, System.Windows.Media.Brushes.White, 1.0);
-            var fmtPer = string.IsNullOrEmpty(period) ? null : new System.Windows.Media.FormattedText(period, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfSemi, 20.0 * scale, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21)), 1.0);
-            var fmtClk = string.IsNullOrEmpty(clk) ? null : new System.Windows.Media.FormattedText(clk, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, System.Windows.Media.Brushes.White, 1.0);
+            var fmtNameA = new System.Windows.Media.FormattedText(nameA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, txtBrush, 1.0);
+            var fmtNameB = new System.Windows.Media.FormattedText(nameB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, txtBrush, 1.0);
+            var fmtScA = new System.Windows.Media.FormattedText(scA, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, txtBrush, 1.0);
+            var fmtScB = new System.Windows.Media.FormattedText(scB, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 28.0 * scale, txtBrush, 1.0);
+            var fmtPer = string.IsNullOrEmpty(period) ? null : new System.Windows.Media.FormattedText(period, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfSemi, 20.0 * scale, new System.Windows.Media.SolidColorBrush(periodColor), 1.0);
+            var fmtClk = string.IsNullOrEmpty(clk) ? null : new System.Windows.Media.FormattedText(clk, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 24.0 * scale, txtBrush, 1.0);
 
             int pad = (int)Math.Round(16 * scale);
             int scoreBoxW = (int)Math.Round(Math.Max(54 * scale, Math.Max(fmtScA.Width, fmtScB.Width) + 22 * scale));
@@ -2966,8 +2975,11 @@ namespace DecklinkSwitcher
             {
                 var bA = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, colA.R, colA.G, colA.B));
                 var bB = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, colB.R, colB.G, colB.B));
-                var bScore = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)230), 15, 23, 42));
-                var bCenter = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, 30, 41, 59));
+                var bScore = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)230), bgCol.R, bgCol.G, bgCol.B));
+                byte cR = (byte)Math.Clamp(bgLum > 150 ? bgCol.R - 18 : bgCol.R + 15, 0, 255);
+                byte cG = (byte)Math.Clamp(bgLum > 150 ? bgCol.G - 18 : bgCol.G + 18, 0, 255);
+                byte cB = (byte)Math.Clamp(bgLum > 150 ? bgCol.B - 18 : bgCol.B + 17, 0, 255);
+                var bCenter = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, cR, cG, cB));
 
                 double x = 0;
                 dc.DrawRectangle(bA, null, new Rect(x, 0, teamAW, h));
