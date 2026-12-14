@@ -50,10 +50,10 @@ namespace DecklinkSwitcher
             }
 
             Title = "Lower Thirds DSK Editor";
-            Width = 640;
-            Height = 520;
-            MinWidth = 560;
-            MinHeight = 460;
+            Width = 840;
+            Height = 640;
+            MinWidth = 720;
+            MinHeight = 560;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Owner = main;
             Background = new SolidColorBrush(Color.FromRgb(18, 22, 33));
@@ -65,7 +65,7 @@ namespace DecklinkSwitcher
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var mainCols = new Grid();
-            mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
+            mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(310) });
             mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             mainCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(mainCols, 0);
@@ -93,7 +93,7 @@ namespace DecklinkSwitcher
                 Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
-                FontSize = 11.5
+                FontSize = 12.5
             };
             _lstPresets.SelectionChanged += LstPresets_SelectionChanged;
             Grid.SetRow(_lstPresets, 2);
@@ -153,9 +153,9 @@ namespace DecklinkSwitcher
             _txtTitle = new TextBox
             {
                 Text = MainWindow.LowerThirdTitle,
-                Height = 28,
-                FontSize = 12,
-                Padding = new Thickness(6, 4, 6, 4),
+                Height = 32,
+                FontSize = 13,
+                Padding = new Thickness(8, 5, 8, 5),
                 Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
@@ -168,9 +168,9 @@ namespace DecklinkSwitcher
             _txtSubtitle = new TextBox
             {
                 Text = MainWindow.LowerThirdSubtitle,
-                Height = 28,
-                FontSize = 12,
-                Padding = new Thickness(6, 4, 6, 4),
+                Height = 32,
+                FontSize = 13,
+                Padding = new Thickness(8, 5, 8, 5),
                 Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
