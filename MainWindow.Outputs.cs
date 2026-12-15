@@ -669,6 +669,103 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static string GetLanIPv4()
+        {
+            try
+            {
+                foreach (var ip in System.Net.Dns.GetHostEntry(System.Net.Dns.GetHostName()).AddressList)
+                {
+                    if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(ip))
+                        return ip.ToString();
+                }
+            }
+            catch { }
+            return "localhost";
+        }
+
+        private void BtnSpout_Click(object sender, RoutedEventArgs e)
+        {
+            if (SpoutOut.IsRunning)
+            {
+                SpoutOut.Stop();
+                ApplyOutputButtonStyle(BtnSpout, false, "STOP SPOUT2", "START SPOUT2");
+                if (TxtSpoutName != null) TxtSpoutName.IsEnabled = true;
+                TxtStatus.Text = "Spout2 output stopped.";
+                return;
+            }
+            UpdatePgmPreviewSynthetic();
+            if (SpoutOut.Start(TxtSpoutName.Text.Trim(), 1920, 1080))
+            {
+                ApplyOutputButtonStyle(BtnSpout, true, "■ STOP SPOUT2", "START SPOUT2");
+                TxtSpoutName.IsEnabled = false;
+                TxtStatus.Text = $"Spout2 sender \"{SpoutOut.SenderName}\" started.";
+                SaveCurrentSettings();
+            }
+            else
+            {
+                System.Windows.MessageBox.Show("Failed to start Spout2 sender.\n\n" + SpoutOut.LastError, "Spout2 Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnUdp_Click(object sender, RoutedEventArgs e)
+        {
+            if (UdpOut.IsStreaming)
+            {
+                UdpOut.Stop();
+                ApplyOutputButtonStyle(BtnUdp, false, "STOP UDP", "START UDP");
+                if (TxtUdpUrl != null) TxtUdpUrl.IsEnabled = true;
+                TxtStatus.Text = "UDP output stopped.";
+                return;
+            }
+            string url = TxtUdpUrl.Text.Trim();
+            if (!url.StartsWith("udp://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("rtp://", StringComparison.OrdinalIgnoreCase))
+            {
+                System.Windows.MessageBox.Show("URL must start with udp:// (e.g. udp://239.255.0.1:5000?pkt_size=1316)", "UDP Output", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            UpdatePgmPreviewSynthetic();
+            UdpOut.Start(url, 1920, 1080, 25);
+            if (UdpOut.IsStreaming)
+            {
+                ApplyOutputButtonStyle(BtnUdp, true, "■ STOP UDP", "START UDP");
+                TxtUdpUrl.IsEnabled = false;
+                TxtStatus.Text = $"UDP output started: {url}";
+                SaveCurrentSettings();
+            }
+            else
+            {
+                System.Windows.MessageBox.Show("Failed to start UDP output.\n\n" + UdpOut.LastError, "UDP Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnHls_Click(object sender, RoutedEventArgs e)
+        {
+            if (HlsOut.IsStreaming)
+            {
+                HlsOut.Stop();
+                ApplyOutputButtonStyle(BtnHls, false, "STOP HLS STREAM", "START HLS STREAM");
+                if (TxtHlsPort != null) TxtHlsPort.IsEnabled = true;
+                if (TxtHlsUrl != null) TxtHlsUrl.Text = "Start stream to view URL";
+                TxtStatus.Text = "HLS stream stopped.";
+                return;
+            }
+            int port = int.TryParse(TxtHlsPort.Text.Trim(), out int p) && p > 0 && p < 65536 ? p : 25100;
+            UpdatePgmPreviewSynthetic();
+            if (HlsOut.Start(port, 1920, 1080, 25))
+            {
+                string ip = GetLanIPv4();
+                ApplyOutputButtonStyle(BtnHls, true, "■ STOP HLS STREAM", "START HLS STREAM");
+                TxtHlsPort.IsEnabled = false;
+                TxtHlsUrl.Text = $"http://{ip}:{port}/";
+                TxtStatus.Text = $"HLS stream started: http://{ip}:{port}/ (VLC: /stream.m3u8)";
+                SaveCurrentSettings();
+            }
+            else
+            {
+                System.Windows.MessageBox.Show("Failed to start HLS stream.\n\n" + HlsOut.LastError, "HLS Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void UpdateReplayTelemetry()
         {
             if (TxtReplayStatus == null) return;
@@ -1203,7 +1300,7 @@ namespace DecklinkSwitcher
             if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
             {
             if (writeSystemAudio) SystemAudioPlayer.WriteAudio(modifiedAudioBuffer, audioSampleCount);
-                if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || SrtOut.IsStreaming)
+                if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || SrtOut.IsStreaming || UdpOut.IsStreaming || HlsOut.IsStreaming)
                 {
                     byte[] audBytes = new byte[audioSampleCount * 4];
                     System.Runtime.InteropServices.Marshal.Copy(modifiedAudioBuffer, audBytes, 0, audBytes.Length);
@@ -1213,10 +1310,13 @@ namespace DecklinkSwitcher
                     if (LclRecorder.IsRecording) LclRecorder.PushFrame(audBytes, uyvyBytes);
                     if (NdiOut.IsRunning) NdiOut.PushFrame(audBytes, uyvyBytes);
                     if (SrtOut.IsStreaming) SrtOut.PushFrame(audBytes, uyvyBytes);
+                    if (UdpOut.IsStreaming) UdpOut.PushFrame(audBytes, uyvyBytes);
+                    if (HlsOut.IsStreaming) HlsOut.PushFrame(audBytes, uyvyBytes);
                 }
             }
 
             if (VirtualCamOut.IsRunning && uyvyBytes != null) VirtualCamOut.PushFrame(uyvyBytes);
+            if (SpoutOut.IsRunning && uyvyBytes != null) SpoutOut.PushFrame(uyvyBytes);
             PushFullscreenPreviewFrame(uyvyBytes);
         }
 

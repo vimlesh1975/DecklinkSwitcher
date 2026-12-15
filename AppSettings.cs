@@ -192,6 +192,9 @@ namespace DecklinkSwitcher
 
         public string IsoRecordingSource { get; set; } = "Input 1";
         public string InstantReplaySource { get; set; } = "Input 1";
+        public string SpoutSenderName { get; set; } = "DeckLink Switcher PGM";
+        public string UdpOutputUrl { get; set; } = "udp://239.255.0.1:5000?pkt_size=1316";
+        public int HlsPort { get; set; } = 25100;
         public string IsoRecordingAudio { get; set; } = "Follow Video Source";
         public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
         public string IsoRecordingDirectory { get; set; } = "";

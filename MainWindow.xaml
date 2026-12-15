@@ -1641,6 +1641,45 @@
                             <TextBlock Name="TxtSrtOutTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- SPOUT2 OUTPUT -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,6,0,6">
+                        <StackPanel>
+                            <TextBlock Text="SPOUT2 OUTPUT (GPU)" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,6"/>
+                            <TextBlock Text="Zero-copy GPU feed to OBS (Spout2 plugin), Resolume, TouchDesigner on this PC." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <TextBox Name="TxtSpoutName" Text="DeckLink Switcher PGM" Height="26" Margin="0,0,0,8" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
+                            <Button Name="BtnSpout" Content="START SPOUT2" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnSpout_Click" FontWeight="Black" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- UDP / MULTICAST OUTPUT -->
+                    <Border Background="{DynamicResource OutputCardSrtBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="UDP / MULTICAST (MPEG-TS)" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,6"/>
+                            <TextBlock Text="H.264 + AAC MPEG-TS for IPTV, VLC, encoders &amp; modulators." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <TextBox Name="TxtUdpUrl" Text="udp://239.255.0.1:5000?pkt_size=1316" Height="26" Margin="0,0,0,8" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
+                            <Button Name="BtnUdp" Content="START UDP" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnUdp_Click" FontWeight="Black" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- HLS / BROWSER STREAM -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="HLS / BROWSER STREAM" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,6"/>
+                            <TextBlock Text="Watch PGM in any browser, Smart TV, tablet or VLC over LAN." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Port:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <TextBox Name="TxtHlsPort" Grid.Column="2" Text="25100" Height="26" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
+                            </Grid>
+                            <Button Name="BtnHls" Content="START HLS STREAM" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnHls_Click" FontWeight="Black" Cursor="Hand"/>
+                            <TextBox Name="TxtHlsUrl" Text="Start stream to view URL" IsReadOnly="True" FontSize="10.5" Margin="0,6,0,0" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextDim}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,3"/>
+                        </StackPanel>
+                    </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>

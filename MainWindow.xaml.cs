@@ -108,6 +108,9 @@ namespace DecklinkSwitcher
         public static volatile string IsoRecordingAudioKey = "Follow Video Source";
         public static NdiSender NdiOut = new NdiSender();
         public static VirtualCamSender VirtualCamOut = new VirtualCamSender();
+        public static Spout2Sender SpoutOut = new Spout2Sender();
+        public static UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
+        public static HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
         public static InstantReplayEngine ReplayEngine = new InstantReplayEngine();
         public static volatile string ReplaySourceKey = "Input 1";
         public static SrtStreamer SrtOut = new SrtStreamer();
@@ -639,6 +642,9 @@ namespace DecklinkSwitcher
                     settings.RecordingDirectory = TxtRecordingDirectory.Text;
                     if (CmbIsoSource?.SelectedItem != null) settings.IsoRecordingSource = CmbIsoSource.SelectedItem.ToString() ?? "Input 1";
                     settings.InstantReplaySource = CmbReplaySource?.SelectedItem?.ToString() ?? ReplaySourceKey;
+                    if (TxtSpoutName != null) settings.SpoutSenderName = TxtSpoutName.Text.Trim();
+                    if (TxtUdpUrl != null) settings.UdpOutputUrl = TxtUdpUrl.Text.Trim();
+                    if (TxtHlsPort != null && int.TryParse(TxtHlsPort.Text.Trim(), out int hlsP) && hlsP > 0) settings.HlsPort = hlsP;
                     if (CmbIsoAudio?.SelectedItem != null) settings.IsoRecordingAudio = CmbIsoAudio.SelectedItem.ToString() ?? "Follow Video Source";
                     if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition isoProf) settings.IsoRecordingProfile = isoProf.DisplayName;
                     if (TxtIsoDirectory != null) settings.IsoRecordingDirectory = TxtIsoDirectory.Text.Trim();
@@ -842,6 +848,9 @@ namespace DecklinkSwitcher
                 try { if (IsoRecorder.IsRecording) IsoRecorder.Stop(); } catch { }
                 try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
                 try { if (VirtualCamOut.IsRunning) VirtualCamOut.Stop(); } catch { }
+                try { SpoutOut.Stop(); } catch { }
+                try { UdpOut.Stop(); } catch { }
+                try { HlsOut.Dispose(); } catch { }
                 try { ReplayEngine.Dispose(); } catch { }
                 try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
 
@@ -1339,6 +1348,20 @@ namespace DecklinkSwitcher
                 VirtualCamOut.OnLog = Log;
                 Task.Run(() => VirtualCamSender.EnsureFriendlyName());
                 ReplayEngine.OnLog = Log;
+                SpoutOut.OnLog = Log;
+                UdpOut.OnLog = Log;
+                HlsOut.OnLog = Log;
+                UdpOut.OnStateChanged = (on) => Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (!on) { ApplyOutputButtonStyle(BtnUdp, false, "STOP UDP", "START UDP"); if (TxtUdpUrl != null) TxtUdpUrl.IsEnabled = true; }
+                });
+                HlsOut.OnStateChanged = (on) => Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (!on) { ApplyOutputButtonStyle(BtnHls, false, "STOP HLS STREAM", "START HLS STREAM"); if (TxtHlsPort != null) TxtHlsPort.IsEnabled = true; }
+                });
+                if (TxtSpoutName != null) TxtSpoutName.Text = string.IsNullOrWhiteSpace(settings.SpoutSenderName) ? "DeckLink Switcher PGM" : settings.SpoutSenderName;
+                if (TxtUdpUrl != null) TxtUdpUrl.Text = string.IsNullOrWhiteSpace(settings.UdpOutputUrl) ? "udp://239.255.0.1:5000?pkt_size=1316" : settings.UdpOutputUrl;
+                if (TxtHlsPort != null) TxtHlsPort.Text = (settings.HlsPort > 0 ? settings.HlsPort : 25100).ToString();
                 byte[]? replayPreviewBgra = null;
                 ReplayEngine.OnVideoFrame = (uyvy) =>
                 {
@@ -2096,6 +2119,9 @@ namespace DecklinkSwitcher
             try { DisposeExtraSources(); } catch { }
             try { NdiOut.Stop(); } catch { }
             try { VirtualCamOut.Stop(); } catch { }
+            try { SpoutOut.Stop(); } catch { }
+            try { UdpOut.Stop(); } catch { }
+            try { HlsOut.Dispose(); } catch { }
             try { ReplayEngine.Dispose(); } catch { }
             try { SrtOut.Stop(); } catch { }
             base.OnClosed(e);

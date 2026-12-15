@@ -357,7 +357,7 @@ namespace DecklinkSwitcher
                 try 
                 {
                     byte[] uyvyBytes = null;
-                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
+                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
                         int h = _reusableOutputFrame.GetHeight();
                         int outRowBytes = _reusableOutputFrame.GetRowBytes();
@@ -444,7 +444,7 @@ namespace DecklinkSwitcher
                 try 
                 {
                     byte[] uyvyBytes = null;
-                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
+                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
                         int h = _reusableOutputFrame.GetHeight();
                         int rowBytes = _reusableOutputFrame.GetRowBytes();
@@ -671,7 +671,7 @@ namespace DecklinkSwitcher
                 try 
                 {
                     byte[] uyvyBytes = null;
-                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
+                    if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
                         int h = _reusableOutputFrame.GetHeight();
                         int rowBytes = _reusableOutputFrame.GetRowBytes();
