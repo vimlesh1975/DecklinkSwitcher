@@ -115,7 +115,7 @@ namespace DecklinkSwitcher
                     $"-f rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Fps} -i \"\\\\.\\pipe\\{pipeName}\" " +
                     $"-an -c:v libx264 -preset ultrafast -tune zerolatency -crf 22 " +
                     $"-g {Fps} -keyint_min {Fps} -sc_threshold 0 -pix_fmt yuv420p " +
-                    $"-f segment -segment_time 1 -segment_wrap {RingWrapSegments} -reset_timestamps 1 \"{segPattern}\"";
+                    $"-f segment -segment_time 1 -segment_wrap {RingWrapSegments} -reset_timestamps 0 \"{segPattern}\"";
 
                 _ffmpegProcess = new Process
                 {
@@ -255,24 +255,35 @@ namespace DecklinkSwitcher
                 var selected = files.Skip(files.Count - takeCount).ToList();
 
                 Directory.CreateDirectory(_clipsDir);
-                string clipPath = Path.Combine(_clipsDir, $"replay_{DateTime.Now:yyyyMMdd_HHmmss_fff}.ts");
-                using (var outFs = new FileStream(clipPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+                string listPath = Path.Combine(_clipsDir, $"list_{stamp}.txt");
+                string clipPath = Path.Combine(_clipsDir, $"replay_{stamp}.mp4");
+
+                File.WriteAllLines(listPath, selected.Select(f => $"file '{f.FullName.Replace("'", "'\\''")}'"));
+
+                string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+                using (var concatProc = Process.Start(new ProcessStartInfo
                 {
-                    foreach (var seg in selected)
-                    {
-                        try
-                        {
-                            using var inFs = new FileStream(seg.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                            inFs.CopyTo(outFs);
-                        }
-                        catch { }
-                    }
+                    FileName = ffmpegPath,
+                    Arguments = $"-hide_banner -loglevel error -y -f concat -safe 0 -i \"{listPath}\" -c copy -fflags +genpts -movflags +faststart \"{clipPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }))
+                {
+                    concatProc?.WaitForExit(5000);
+                }
+                try { File.Delete(listPath); } catch { }
+
+                if (!File.Exists(clipPath) || new FileInfo(clipPath).Length == 0)
+                {
+                    OnLog?.Invoke("[Replay] Failed to assemble replay clip.");
+                    return false;
                 }
 
                 // Cleanup old replay clips (keep last 4)
                 try
                 {
-                    var oldClips = new DirectoryInfo(_clipsDir).GetFiles("replay_*.ts").OrderByDescending(f => f.LastWriteTimeUtc).Skip(4);
+                    var oldClips = new DirectoryInfo(_clipsDir).GetFiles("replay_*.mp4").OrderByDescending(f => f.LastWriteTimeUtc).Skip(4);
                     foreach (var c in oldClips) try { c.Delete(); } catch { }
                 }
                 catch { }
@@ -293,7 +304,7 @@ namespace DecklinkSwitcher
             if (_mediaPlayer != null) return;
 
             Core.Initialize();
-            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=0", "--avcodec-fast", "--swscale-mode=0", "--file-caching=200", "--no-audio");
+            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=0", "--avcodec-fast", "--swscale-mode=0", "--file-caching=50", "--no-audio");
             _mediaPlayer = new MediaPlayer(_libVlc);
 
             int frameBytes = Width * Height * 2;
@@ -306,6 +317,11 @@ namespace DecklinkSwitcher
             _unlockCb = UnlockVideo;
             _displayCb = DisplayVideo;
             _mediaPlayer.SetVideoCallbacks(_lockCb, _unlockCb, _displayCb);
+
+            _mediaPlayer.Playing += (_, __) =>
+            {
+                try { _mediaPlayer?.SetRate(CurrentRate); } catch { }
+            };
 
             _mediaPlayer.EndReached += (_, __) =>
             {
