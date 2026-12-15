@@ -3620,6 +3620,8 @@ namespace DecklinkSwitcher
             _activeInput = null;
             UpdateProgramSourceFlags();
             UpdatePgmActiveSourceLabel();
+            UpdatePgmPreviewSynthetic();
+            Log($"[Replay] Returned to live source: {_preReplayInputName} (type={_preReplaySourceType})");
         }
 
         internal void RestorePreReplaySource()
@@ -3636,6 +3638,8 @@ namespace DecklinkSwitcher
             _activeCompositeSceneId = _preReplayCompositeSceneId;
             UpdateProgramSourceFlags();
             UpdatePgmActiveSourceLabel();
+            UpdatePgmPreviewSynthetic();
+            Log($"[Replay] Returned to live source: {_preReplayInputName} (type={_preReplaySourceType})");
         }
 
         // Scans for sources if needed and connects to the selected / last used one.

@@ -446,6 +446,7 @@ namespace DecklinkSwitcher
                 {
                     IsPlaying = false;
                     IsPaused = false;
+                    OnLog?.Invoke("[Replay] Playback finished.");
                     OnReplayEnded?.Invoke();
                 }
             }

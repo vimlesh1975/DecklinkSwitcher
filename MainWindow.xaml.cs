@@ -1362,6 +1362,7 @@ namespace DecklinkSwitcher
                         if (ReplayEngine.AutoReturnToLive && _activeSourceType == 12)
                         {
                             RestorePreReplaySource();
+                            TxtStatus.Text = "Instant Replay finished — returned to live.";
                         }
                         UpdateReplayTelemetry();
                     });
