@@ -769,6 +769,7 @@
                                     <MenuItem Header="🌐  HTML / Web Page" Click="MenuAddHtml_Click"/>
                                     <MenuItem Header="▶  YouTube Live / Video" Click="MenuAddYouTube_Click"/>
                                     <MenuItem Header="📡  NDI Source" Click="MenuAddNdi_Click"/>
+                                    <MenuItem Header="📷  Virtual Camera (DirectShow)" Click="MenuAddVirtualCam_Click"/>
                                     <MenuItem Header="📶  SRT Stream" Click="MenuAddSrt_Click"/>
                                     <MenuItem Header="📞  Remote Call (WebRTC)" Click="MenuAddCall_Click"/>
                                     <MenuItem Header="🎬  Media / Video File" Click="MenuAddMedia_Click"/>

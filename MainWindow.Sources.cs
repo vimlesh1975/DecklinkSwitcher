@@ -50,6 +50,7 @@ namespace DecklinkSwitcher
             public YouTubeSource? YtSource { get; set; }
             public SrtSource? SrtSrc { get; set; }
             public NdiSource? NdiSrc { get; set; }
+            public DirectShowCameraSource? VirtualCamSrc { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
             public System.Windows.Threading.DispatcherTimer? MediaSeekTimer { get; set; }
             public System.Windows.Controls.TextBlock? StatusText { get; set; }
@@ -876,6 +877,19 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddVirtualCam_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_vcam_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "VirtualCam",
+                Name = NextExtraSourceName("Virtual Cam"),
+                Url = ""
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         private void MenuAddYouTube_Click(object sender, RoutedEventArgs e)
         {
             var cfg = new ExtraSourceConfig
@@ -1032,6 +1046,7 @@ namespace DecklinkSwitcher
                 "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                 _ => true // Matte, ChromaKey
@@ -1292,7 +1307,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -3276,6 +3291,152 @@ namespace DecklinkSwitcher
                     updatePauseResumeBtn();
                 }
             }
+            else if (cfg.Kind == "VirtualCam")
+            {
+                var vcamSrc = new DirectShowCameraSource();
+                extra.VirtualCamSrc = vcamSrc;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Offline",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                var devRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                devRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                devRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                devRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+                var cmbDev = new System.Windows.Controls.ComboBox
+                {
+                    Height = 24,
+                    FontSize = 10.5
+                };
+                var btnRefresh = new System.Windows.Controls.Button
+                {
+                    Content = "↻",
+                    Width = 26,
+                    Height = 24,
+                    FontSize = 11,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 47, 63)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Refresh DirectShow Cameras"
+                };
+                System.Windows.Controls.Grid.SetColumn(cmbDev, 0);
+                System.Windows.Controls.Grid.SetColumn(btnRefresh, 2);
+                devRow.Children.Add(cmbDev);
+                devRow.Children.Add(btnRefresh);
+                stack.Children.Add(devRow);
+
+                var btnConnect = new System.Windows.Controls.Button
+                {
+                    Content = "Connect",
+                    Height = 26,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                extra.StartStopButton = btnConnect;
+                stack.Children.Add(btnConnect);
+
+                void populateDevices(string? preferred)
+                {
+                    Task.Run(() => DirectShowCameraSource.ListVideoDevices()).ContinueWith(t =>
+                    {
+                        var devs = t.IsCompletedSuccessfully ? t.Result : new System.Collections.Generic.List<string>();
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            cmbDev.Items.Clear();
+                            foreach (var d in devs) cmbDev.Items.Add(d);
+                            if (!string.IsNullOrWhiteSpace(preferred) && devs.Any(d => string.Equals(d, preferred, StringComparison.OrdinalIgnoreCase)))
+                                cmbDev.SelectedItem = devs.First(d => string.Equals(d, preferred, StringComparison.OrdinalIgnoreCase));
+                            else if (devs.Any(d => d.IndexOf("OBS Virtual Camera", StringComparison.OrdinalIgnoreCase) >= 0))
+                                cmbDev.SelectedItem = devs.First(d => d.IndexOf("OBS Virtual Camera", StringComparison.OrdinalIgnoreCase) >= 0);
+                            else if (cmbDev.Items.Count > 0)
+                                cmbDev.SelectedIndex = 0;
+                        });
+                    });
+                }
+
+                btnRefresh.Click += (_, __) => populateDevices(cmbDev.SelectedItem as string ?? cfg.Url);
+
+                vcamSrc.OnUyvy1080Frame += (uyvy) =>
+                {
+                    lock (extra.Uyvy1080)
+                    {
+                        Buffer.BlockCopy(uyvy, 0, extra.Uyvy1080, 0, Math.Min(uyvy.Length, extra.Uyvy1080.Length));
+                    }
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            LatestExtraSourceUyvy ??= new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+                vcamSrc.OnPreviewBufferUpdated += (prev) =>
+                {
+                    Buffer.BlockCopy(prev, 0, extra.Preview480, 0, Math.Min(prev.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prev, 480 * 4, 0);
+                            if (_activeSourceType == 10 && _activeExtraSource == extra)
+                                WritePgmPreviewFrame(prev);
+                        }
+                        catch { }
+                    });
+                };
+                vcamSrc.OnStatusChanged += (st, running) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.IsRunning = running;
+                        statusTxt.Text = st;
+                        btnConnect.Content = running ? "Disconnect" : "Connect";
+                        btnConnect.Background = running
+                            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28))
+                            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
+                    });
+                };
+
+                btnConnect.Click += (_, __) =>
+                {
+                    if (vcamSrc.IsStreaming)
+                    {
+                        vcamSrc.Stop();
+                    }
+                    else
+                    {
+                        string dev = (cmbDev.SelectedItem as string)?.Trim() ?? "";
+                        if (string.IsNullOrWhiteSpace(dev))
+                        {
+                            statusTxt.Text = "Select a camera first";
+                            return;
+                        }
+                        cfg.Url = dev;
+                        SaveCurrentSettings();
+                        vcamSrc.Start(dev);
+                    }
+                };
+
+                populateDevices(cfg.Url);
+                if (!string.IsNullOrWhiteSpace(cfg.Url))
+                {
+                    vcamSrc.Start(cfg.Url);
+                }
+            }
             else if (cfg.Kind == "ChromaKey")
             {
                 var infoTxt = new System.Windows.Controls.TextBlock
@@ -3412,6 +3573,7 @@ namespace DecklinkSwitcher
             try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
             try { extra.NdiSrc?.Dispose(); } catch { }
+            try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
             SyncCompositeSourceFlags();
 
@@ -3429,6 +3591,7 @@ namespace DecklinkSwitcher
                 try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
                 try { extra.NdiSrc?.Dispose(); } catch { }
+                try { extra.VirtualCamSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
             CallReturnBridge.Shutdown();
@@ -4715,6 +4878,7 @@ namespace DecklinkSwitcher
                                 "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
                                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                                "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                                 _ => true
