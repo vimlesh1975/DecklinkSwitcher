@@ -297,7 +297,45 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- LEFT: TABBED OVERLAYS (NDI CG / HTML CG / LOGO) -->
                     <TabControl Width="264" Margin="0,0,10,0" SelectedIndex="2" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
-                        <TabItem Header="NDI CG" FontSize="11" FontWeight="Bold">
+                        <TabControl.Template>
+                            <ControlTemplate TargetType="TabControl">
+                                <StackPanel>
+                                    <Border Background="#111622" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="7" Padding="3" Margin="0,0,0,6">
+                                        <UniformGrid Rows="1" IsItemsHost="True"/>
+                                    </Border>
+                                    <ContentPresenter ContentSource="SelectedContent"/>
+                                </StackPanel>
+                            </ControlTemplate>
+                        </TabControl.Template>
+                        <TabControl.Resources>
+                            <Style TargetType="TabItem">
+                                <Setter Property="Foreground" Value="{DynamicResource TextDim}"/>
+                                <Setter Property="FontSize" Value="11"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="TabItem">
+                                            <Border Name="TabPill" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5" Padding="6,5" Margin="1,0">
+                                                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="TabPill" Property="Background" Value="#1E293B"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="TabPill" Property="Background" Value="#1D4ED8"/>
+                                                    <Setter TargetName="TabPill" Property="BorderBrush" Value="#3B82F6"/>
+                                                    <Setter Property="Foreground" Value="White"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </TabControl.Resources>
+                        <TabItem Header="NDI CG">
                             <Border Background="{DynamicResource OverlayCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
                             <StackPanel Margin="0,0,6,0">
