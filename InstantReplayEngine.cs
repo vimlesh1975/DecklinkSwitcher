@@ -1,26 +1,24 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using LibVLCSharp.Shared;
 
 namespace DecklinkSwitcher
 {
     /// <summary>
-    /// Continuous rolling MPEG-TS ring buffer + LibVLC slow-motion Instant Replay player.
-    /// Captures 1080p25 UYVY frames from any source into 1-second GOP-aligned .ts segments (35s rolling)
-    /// and plays back the last 10s/20s/30s at 1.0x, 0.5x, or 0.25x speed.
+    /// Continuous rolling MPEG-TS ring buffer + frame-locked FFmpeg raw-UYVY Instant Replay player.
+    /// Captures 1080p25 UYVY frames with a high-precision pacer into 1-second GOP-aligned .ts segments
+    /// and plays back the last 10s/20s/30s at 1.0x, 0.5x, or 0.25x with smooth 25fps frame blending.
     /// </summary>
     public class InstantReplayEngine : IDisposable
     {
         private const int Width = 1920;
         private const int Height = 1080;
+        private const int FrameBytes = Width * Height * 2;
         private const int Fps = 25;
         private const int RingWrapSegments = 35;
 
@@ -37,16 +35,11 @@ namespace DecklinkSwitcher
         private volatile bool _pipeConnected;
         private ManualResetEventSlim? _pipeConnectedEvent;
 
-        // LibVLC replay playback state
-        private readonly object _vlcLock = new object();
-        private LibVLC? _libVlc;
-        private MediaPlayer? _mediaPlayer;
-        private Media? _currentMedia;
-        private IntPtr _videoBufferPtr = IntPtr.Zero;
-        private byte[]? _managedUyvyFrame;
-        private MediaPlayer.LibVLCVideoLockCb? _lockCb;
-        private MediaPlayer.LibVLCVideoUnlockCb? _unlockCb;
-        private MediaPlayer.LibVLCVideoDisplayCb? _displayCb;
+        // Replay playback state
+        private readonly object _playLock = new object();
+        private Process? _decodeProcess;
+        private CancellationTokenSource? _playCts;
+        private Task? _playTask;
         private string? _activeClipPath;
 
         public volatile bool IsBuffering;
@@ -163,7 +156,8 @@ namespace DecklinkSwitcher
                     }
                 }, ct);
 
-                _feedTask = Task.Run(async () =>
+                // Precision 25fps pacer (Stopwatch + hybrid SpinWait) so input frames never jitter
+                _feedTask = Task.Run(() =>
                 {
                     try
                     {
@@ -175,17 +169,13 @@ namespace DecklinkSwitcher
                         while (!ct.IsCancellationRequested)
                         {
                             byte[]? latest = _latestSourceFrame;
-                            if (latest != null && _pipeConnected && _videoQueue != null)
+                            if (latest != null && _pipeConnected && _videoQueue != null && _videoQueue.Count < 25)
                             {
-                                if (_videoQueue.Count < 25)
-                                    _videoQueue.TryAdd(latest);
+                                _videoQueue.TryAdd(latest);
                             }
 
                             frameIdx++;
-                            double targetMs = frameIdx * frameMs;
-                            double sleepMs = targetMs - sw.Elapsed.TotalMilliseconds;
-                            if (sleepMs > 1.5)
-                                await Task.Delay((int)sleepMs, ct);
+                            WaitUntilMs(sw, frameIdx * frameMs, ct);
                         }
                     }
                     catch (OperationCanceledException) { }
@@ -203,9 +193,9 @@ namespace DecklinkSwitcher
 
         public void PushSourceFrame(byte[] uyvy1080)
         {
-            if (!IsBuffering || uyvy1080 == null || uyvy1080.Length < Width * Height * 2) return;
-            byte[] copy = new byte[Width * Height * 2];
-            Buffer.BlockCopy(uyvy1080, 0, copy, 0, copy.Length);
+            if (!IsBuffering || uyvy1080 == null || uyvy1080.Length < FrameBytes) return;
+            byte[] copy = new byte[FrameBytes];
+            Buffer.BlockCopy(uyvy1080, 0, copy, 0, FrameBytes);
             _latestSourceFrame = copy;
         }
 
@@ -241,7 +231,6 @@ namespace DecklinkSwitcher
                     .OrderBy(f => f.LastWriteTimeUtc)
                     .ToList();
 
-                // Skip the newest segment (actively written by FFmpeg) if we have more than 1
                 if (files.Count > 1)
                     files.RemoveAt(files.Count - 1);
 
@@ -280,7 +269,6 @@ namespace DecklinkSwitcher
                     return false;
                 }
 
-                // Cleanup old replay clips (keep last 4)
                 try
                 {
                     var oldClips = new DirectoryInfo(_clipsDir).GetFiles("replay_*.mp4").OrderByDescending(f => f.LastWriteTimeUtc).Skip(4);
@@ -299,126 +287,245 @@ namespace DecklinkSwitcher
             }
         }
 
-        private void EnsureVlcInitialized()
+        private void StartClipPlayback(string clipPath, float rate)
         {
-            if (_mediaPlayer != null) return;
+            StopReplayInternal();
 
-            Core.Initialize();
-            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=0", "--avcodec-fast", "--swscale-mode=0", "--file-caching=50", "--no-audio");
-            _mediaPlayer = new MediaPlayer(_libVlc);
-
-            int frameBytes = Width * Height * 2;
-            _videoBufferPtr = Marshal.AllocCoTaskMem(frameBytes);
-            _managedUyvyFrame = new byte[frameBytes];
-
-            _mediaPlayer.SetVideoFormat("UYVY", Width, Height, Width * 2);
-
-            _lockCb = LockVideo;
-            _unlockCb = UnlockVideo;
-            _displayCb = DisplayVideo;
-            _mediaPlayer.SetVideoCallbacks(_lockCb, _unlockCb, _displayCb);
-
-            _mediaPlayer.Playing += (_, __) =>
+            lock (_playLock)
             {
-                try { _mediaPlayer?.SetRate(CurrentRate); } catch { }
-            };
+                _activeClipPath = clipPath;
+                CurrentRate = Math.Clamp(rate, 0.25f, 2.0f);
+                IsPlaying = true;
+                IsPaused = false;
+                _playCts = new CancellationTokenSource();
+                var ct = _playCts.Token;
 
-            _mediaPlayer.EndReached += (_, __) =>
+                _playTask = Task.Run(() => PlaybackLoop(clipPath, ct), ct);
+            }
+        }
+
+        private void PlaybackLoop(string clipPath, CancellationToken ct)
+        {
+            string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+            byte[]? blendBuf1 = new byte[FrameBytes];
+            byte[]? blendBuf2 = new byte[FrameBytes];
+
+            try
             {
-                if (LoopReplay && !string.IsNullOrEmpty(_activeClipPath) && File.Exists(_activeClipPath))
+                do
                 {
-                    Task.Run(() => StartClipPlayback(_activeClipPath, CurrentRate));
+                    using var decodedQueue = new BlockingCollection<byte[]>(6);
+                    using var decCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+                    var proc = new Process
+                    {
+                        StartInfo = new ProcessStartInfo
+                        {
+                            FileName = ffmpegPath,
+                            Arguments = $"-hide_banner -loglevel error -i \"{clipPath}\" -an -f rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -",
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            RedirectStandardOutput = true
+                        }
+                    };
+
+                    lock (_playLock) { _decodeProcess = proc; }
+                    proc.Start();
+
+                    var readerTask = Task.Run(() =>
+                    {
+                        try
+                        {
+                            var stream = proc.StandardOutput.BaseStream;
+                            while (!decCts.Token.IsCancellationRequested)
+                            {
+                                byte[] frame = new byte[FrameBytes];
+                                int read = 0;
+                                while (read < FrameBytes)
+                                {
+                                    int n = stream.Read(frame, read, FrameBytes - read);
+                                    if (n <= 0) break;
+                                    read += n;
+                                }
+                                if (read < FrameBytes) break;
+                                decodedQueue.Add(frame, decCts.Token);
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            try { decodedQueue.CompleteAdding(); } catch { }
+                        }
+                    }, decCts.Token);
+
+                    if (!decodedQueue.TryTake(out byte[]? currFrame, 3000, ct))
+                        break;
+
+                    byte[]? nextFrame = null;
+                    decodedQueue.TryTake(out nextFrame, 500, ct);
+
+                    var sw = Stopwatch.StartNew();
+                    long tick = 0;
+                    double tickMs = 1000.0 / Fps; // 40.0 ms per output frame
+                    int subStep = 0;
+
+                    while (!ct.IsCancellationRequested)
+                    {
+                        if (IsPaused)
+                        {
+                            OnVideoFrame?.Invoke(currFrame);
+                            Thread.Sleep(40);
+                            sw.Restart();
+                            tick = 0;
+                            continue;
+                        }
+
+                        int subFrames = CurrentRate <= 0.30f ? 4 : (CurrentRate <= 0.75f ? 2 : 1);
+
+                        if (subStep == 0 || nextFrame == null)
+                        {
+                            OnVideoFrame?.Invoke(currFrame);
+                        }
+                        else if (subFrames == 2)
+                        {
+                            // Smooth 50/50 interpolated frame at 0.5x
+                            BlendUyvy50(currFrame, nextFrame, blendBuf1);
+                            OnVideoFrame?.Invoke(blendBuf1);
+                        }
+                        else // subFrames == 4 (0.25x): 75/25, 50/50, 25/75
+                        {
+                            if (subStep == 1)
+                            {
+                                BlendUyvy50(currFrame, nextFrame, blendBuf1);
+                                BlendUyvy50(currFrame, blendBuf1, blendBuf2);
+                                OnVideoFrame?.Invoke(blendBuf2);
+                            }
+                            else if (subStep == 2)
+                            {
+                                BlendUyvy50(currFrame, nextFrame, blendBuf1);
+                                OnVideoFrame?.Invoke(blendBuf1);
+                            }
+                            else
+                            {
+                                BlendUyvy50(currFrame, nextFrame, blendBuf1);
+                                BlendUyvy50(blendBuf1, nextFrame, blendBuf2);
+                                OnVideoFrame?.Invoke(blendBuf2);
+                            }
+                        }
+
+                        subStep++;
+                        if (subStep >= subFrames)
+                        {
+                            subStep = 0;
+                            if (nextFrame == null)
+                                break;
+                            currFrame = nextFrame;
+                            if (!decodedQueue.TryTake(out nextFrame, 500, ct))
+                                nextFrame = null;
+                        }
+
+                        tick++;
+                        WaitUntilMs(sw, tick * tickMs, ct);
+                    }
+
+                    try { decCts.Cancel(); } catch { }
+                    try { if (!proc.HasExited) proc.Kill(true); } catch { }
+                    try { proc.Dispose(); } catch { }
+                    lock (_playLock) { if (_decodeProcess == proc) _decodeProcess = null; }
                 }
-                else
+                while (LoopReplay && !ct.IsCancellationRequested && File.Exists(clipPath));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                OnLog?.Invoke($"[Replay] Playback error: {ex.Message}");
+            }
+            finally
+            {
+                if (!ct.IsCancellationRequested)
                 {
                     IsPlaying = false;
                     IsPaused = false;
                     OnReplayEnded?.Invoke();
                 }
-            };
+            }
         }
 
-        private void StartClipPlayback(string clipPath, float rate)
+        private static void WaitUntilMs(Stopwatch sw, double targetMs, CancellationToken ct)
         {
-            lock (_vlcLock)
+            while (!ct.IsCancellationRequested)
             {
-                EnsureVlcInitialized();
-                _activeClipPath = clipPath;
-                CurrentRate = Math.Clamp(rate, 0.25f, 2.0f);
-                IsPlaying = true;
-                IsPaused = false;
+                double remaining = targetMs - sw.Elapsed.TotalMilliseconds;
+                if (remaining <= 0) break;
+                if (remaining > 18.0)
+                    Thread.Sleep((int)(remaining - 16.0));
+                else
+                    Thread.SpinWait(200);
+            }
+        }
 
-                try { _mediaPlayer?.Stop(); } catch { }
-                try { _currentMedia?.Dispose(); } catch { }
-
-                _currentMedia = new Media(_libVlc!, clipPath, FromType.FromPath);
-                _mediaPlayer!.Play(_currentMedia);
-                _mediaPlayer.SetRate(CurrentRate);
+        /// <summary>
+        /// Branchless SWAR 50/50 byte average over 8 bytes at a time (UYVY422 safe since U/Y/V are 8-bit unsigned).
+        /// </summary>
+        private static unsafe void BlendUyvy50(byte[] a, byte[] b, byte[] dst)
+        {
+            int len = a.Length;
+            fixed (byte* pa = a)
+            fixed (byte* pb = b)
+            fixed (byte* pd = dst)
+            {
+                ulong* ua = (ulong*)pa;
+                ulong* ub = (ulong*)pb;
+                ulong* ud = (ulong*)pd;
+                int count = len / 8;
+                const ulong mask = 0x7F7F7F7F7F7F7F7Ful;
+                for (int i = 0; i < count; i++)
+                {
+                    ulong x = ua[i];
+                    ulong y = ub[i];
+                    ud[i] = (x & y) + (((x ^ y) >> 1) & mask);
+                }
             }
         }
 
         public void SetRate(float rate)
         {
             CurrentRate = Math.Clamp(rate, 0.25f, 2.0f);
-            lock (_vlcLock)
-            {
-                try { _mediaPlayer?.SetRate(CurrentRate); } catch { }
-            }
         }
 
         public void TogglePause()
         {
-            lock (_vlcLock)
-            {
-                if (_mediaPlayer == null || !IsPlaying) return;
-                IsPaused = !IsPaused;
-                try { _mediaPlayer.SetPause(IsPaused); } catch { }
-            }
+            if (!IsPlaying) return;
+            IsPaused = !IsPaused;
         }
 
         public void StopReplay()
         {
-            lock (_vlcLock)
+            StopReplayInternal();
+        }
+
+        private void StopReplayInternal()
+        {
+            IsPlaying = false;
+            IsPaused = false;
+            try { _playCts?.Cancel(); } catch { }
+            lock (_playLock)
             {
-                IsPlaying = false;
-                IsPaused = false;
-                try { _mediaPlayer?.Stop(); } catch { }
+                try
+                {
+                    if (_decodeProcess != null && !_decodeProcess.HasExited)
+                        _decodeProcess.Kill(true);
+                }
+                catch { }
+                try { _decodeProcess?.Dispose(); } catch { }
+                _decodeProcess = null;
             }
-        }
-
-        private IntPtr LockVideo(IntPtr opaque, IntPtr planes)
-        {
-            Marshal.WriteIntPtr(planes, _videoBufferPtr);
-            return IntPtr.Zero;
-        }
-
-        private void UnlockVideo(IntPtr opaque, IntPtr picture, IntPtr planes) { }
-
-        private void DisplayVideo(IntPtr opaque, IntPtr picture)
-        {
-            if (_videoBufferPtr == IntPtr.Zero || _managedUyvyFrame == null) return;
-            Marshal.Copy(_videoBufferPtr, _managedUyvyFrame, 0, _managedUyvyFrame.Length);
-            OnVideoFrame?.Invoke(_managedUyvyFrame);
         }
 
         public void Dispose()
         {
-            StopReplay();
+            StopReplayInternal();
             StopBuffer();
-            lock (_vlcLock)
-            {
-                try { _currentMedia?.Dispose(); } catch { }
-                _currentMedia = null;
-                try { _mediaPlayer?.Dispose(); } catch { }
-                _mediaPlayer = null;
-                try { _libVlc?.Dispose(); } catch { }
-                _libVlc = null;
-                if (_videoBufferPtr != IntPtr.Zero)
-                {
-                    Marshal.FreeCoTaskMem(_videoBufferPtr);
-                    _videoBufferPtr = IntPtr.Zero;
-                }
-            }
             try
             {
                 if (Directory.Exists(_ringDir)) Directory.Delete(_ringDir, true);
@@ -428,4 +535,3 @@ namespace DecklinkSwitcher
         }
     }
 }
-
