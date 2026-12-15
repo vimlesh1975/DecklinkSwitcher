@@ -7,16 +7,26 @@ using Microsoft.Win32;
 namespace DecklinkSwitcher
 {
     /// <summary>
-    /// Feeds DecklinkSwitcher's composited 1080p UYVY PGM frame into the registered
-    /// OBS Virtual Camera DirectShow filter ("OBS Virtual Camera") via its
-    /// "OBSVirtualCamVideo" shared memory IPC (triple-buffered 1920x1080 NV12).
+    /// Feeds DecklinkSwitcher's composited 1080p UYVY PGM frame into DecklinkSwitcher's own
+    /// DirectShow Virtual Camera filter ("DeckLink Switcher Virtual Camera") via its isolated
+    /// "DecklinkSwitcherVC" shared memory IPC (triple-buffered 1920x1080 NV12).
+    /// Completely independent of OBS Studio.
     /// </summary>
     public class VirtualCamSender : IDisposable
     {
-        private const string SharedMemoryName = "OBSVirtualCamVideo";
+        private const string SharedMemoryName = "DecklinkSwitcherVC";
         public const string DefaultFriendlyName = "DeckLink Switcher Virtual Camera";
         private const string VideoCaptureCategoryClsid = "{860BB310-5D01-11D0-BD3B-00A0C911CE86}";
-        private const string VirtualCamClsid = "{A3FCE0F5-3493-419F-958A-ABA1250EC20B}";
+        private const string VirtualCamClsid = "{D3C7B101-4E5A-4B29-9F1A-7C8E2B104001}";
+        private static readonly byte[] DirectShowFilterData =
+        {
+            0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x30, 0x70, 0x69, 0x33, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x74, 0x79, 0x33, 0x00, 0x00, 0x00, 0x00,
+            0x38, 0x00, 0x00, 0x00, 0x48, 0x00, 0x00, 0x00, 0x76, 0x69, 0x64, 0x73, 0x00, 0x00, 0x10, 0x00,
+            0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71, 0x4E, 0x56, 0x31, 0x32, 0x00, 0x00, 0x10, 0x00,
+            0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71
+        };
         private const uint QueueStateInvalid = 0;
         private const uint QueueStateStarting = 1;
         private const uint QueueStateReady = 2;
@@ -234,49 +244,32 @@ namespace DecklinkSwitcher
         {
             string baseDir = AppContext.BaseDirectory;
             GrantAppPackageReadExecute(System.IO.Path.Combine(baseDir, "placeholder.png"));
-            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module64.dll"), RegistryView.Registry64);
-            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "obs-virtualcam-module32.dll"), RegistryView.Registry32);
-
-            foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
-            {
-                try
-                {
-                    using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
-                    using (var instKey = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VideoCaptureCategoryClsid}\Instance\{VirtualCamClsid}", writable: true))
-                    {
-                        if (instKey != null && !string.Equals(instKey.GetValue("FriendlyName") as string, friendlyName, StringComparison.Ordinal))
-                            instKey.SetValue("FriendlyName", friendlyName, RegistryValueKind.String);
-                    }
-                    using (var clsidKey = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}", writable: true))
-                    {
-                        if (clsidKey != null && !string.Equals(clsidKey.GetValue(null) as string, friendlyName, StringComparison.Ordinal))
-                            clsidKey.SetValue(null, friendlyName, RegistryValueKind.String);
-                    }
-                }
-                catch { }
-            }
+            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "DecklinkSwitcherVirtualCamera64.dll"), RegistryView.Registry64, friendlyName);
+            EnsureModuleRegistered(System.IO.Path.Combine(baseDir, "DecklinkSwitcherVirtualCamera32.dll"), RegistryView.Registry32, friendlyName);
         }
 
-        private static void EnsureModuleRegistered(string dllPath, RegistryView view)
+        private static void EnsureModuleRegistered(string dllPath, RegistryView view, string friendlyName)
         {
             if (!System.IO.File.Exists(dllPath)) return;
             GrantAppPackageReadExecute(dllPath);
             try
             {
                 using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
-                using var inproc = hklm.OpenSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}\InprocServer32", writable: false);
-                string? currentPath = inproc?.GetValue(null) as string;
-                if (string.Equals(currentPath, dllPath, StringComparison.OrdinalIgnoreCase))
-                    return;
-
-                using var p = Process.Start(new ProcessStartInfo
+                using (var clsidKey = hklm.CreateSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}", writable: true))
                 {
-                    FileName = "regsvr32.exe",
-                    Arguments = $"/s \"{dllPath}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                p?.WaitForExit(3000);
+                    clsidKey?.SetValue(null, friendlyName, RegistryValueKind.String);
+                }
+                using (var inprocKey = hklm.CreateSubKey($@"SOFTWARE\Classes\CLSID\{VirtualCamClsid}\InprocServer32", writable: true))
+                {
+                    inprocKey?.SetValue(null, dllPath, RegistryValueKind.String);
+                    inprocKey?.SetValue("ThreadingModel", "Both", RegistryValueKind.String);
+                }
+                using (var instKey = hklm.CreateSubKey($@"SOFTWARE\Classes\CLSID\{VideoCaptureCategoryClsid}\Instance\{VirtualCamClsid}", writable: true))
+                {
+                    instKey?.SetValue("FriendlyName", friendlyName, RegistryValueKind.String);
+                    instKey?.SetValue("CLSID", VirtualCamClsid, RegistryValueKind.String);
+                    instKey?.SetValue("FilterData", DirectShowFilterData, RegistryValueKind.Binary);
+                }
             }
             catch { }
         }
