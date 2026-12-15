@@ -638,6 +638,7 @@ namespace DecklinkSwitcher
                     settings.SelectedRecordingProfile = (CmbRecordingProfile.SelectedItem as RecordingProfileDefinition)?.DisplayName ?? "MP4 High Quality";
                     settings.RecordingDirectory = TxtRecordingDirectory.Text;
                     if (CmbIsoSource?.SelectedItem != null) settings.IsoRecordingSource = CmbIsoSource.SelectedItem.ToString() ?? "Input 1";
+                    settings.InstantReplaySource = CmbReplaySource?.SelectedItem?.ToString() ?? ReplaySourceKey;
                     if (CmbIsoAudio?.SelectedItem != null) settings.IsoRecordingAudio = CmbIsoAudio.SelectedItem.ToString() ?? "Follow Video Source";
                     if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition isoProf) settings.IsoRecordingProfile = isoProf.DisplayName;
                     if (TxtIsoDirectory != null) settings.IsoRecordingDirectory = TxtIsoDirectory.Text.Trim();
@@ -1475,6 +1476,7 @@ namespace DecklinkSwitcher
                     CmbIsoAudio.SelectedItem = IsoRecordingAudioKey;
                     if (CmbIsoAudio.SelectedIndex < 0 && CmbIsoAudio.Items.Count > 0) CmbIsoAudio.SelectedIndex = 0;
                 }
+                ReplaySourceKey = string.IsNullOrWhiteSpace(settings.InstantReplaySource) ? "Input 1" : settings.InstantReplaySource;
                 if (CmbReplaySource != null)
                 {
                     CmbReplaySource_DropDownOpened(null, EventArgs.Empty);

@@ -191,6 +191,7 @@ namespace DecklinkSwitcher
         public double ScoreboardOpacityPercent { get; set; } = 92.0;
 
         public string IsoRecordingSource { get; set; } = "Input 1";
+        public string InstantReplaySource { get; set; } = "Input 1";
         public string IsoRecordingAudio { get; set; } = "Follow Video Source";
         public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
         public string IsoRecordingDirectory { get; set; } = "";

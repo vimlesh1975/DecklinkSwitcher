@@ -706,8 +706,13 @@ namespace DecklinkSwitcher
 
         private void CmbReplaySource_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (CmbReplaySource?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s))
+            if (CmbReplaySource?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s) && s != ReplaySourceKey)
+            {
                 ReplaySourceKey = s;
+                var settings = AppSettings.Load();
+                settings.InstantReplaySource = s;
+                settings.Save();
+            }
         }
 
         private void BtnReplayBuffer_Click(object sender, RoutedEventArgs e)
