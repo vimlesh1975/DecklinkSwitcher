@@ -659,7 +659,12 @@ namespace DecklinkSwitcher
                 }
                 else
                 {
-                    System.Windows.MessageBox.Show("Failed to initialize Virtual Camera shared memory.", "Virtual Camera Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    string details = string.IsNullOrWhiteSpace(VirtualCamOut.LastError) ? "" : $"\n\nDetails: {VirtualCamOut.LastError}";
+                    System.Windows.MessageBox.Show(
+                        "Failed to initialize Virtual Camera shared memory.\n\nIf OBS Studio's Virtual Camera is currently running, please stop it in OBS first and try again." + details,
+                        "Virtual Camera Error",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                 }
             }
         }

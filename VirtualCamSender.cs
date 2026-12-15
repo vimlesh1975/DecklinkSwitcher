@@ -36,6 +36,7 @@ namespace DecklinkSwitcher
         private volatile bool _isRunning;
 
         public bool IsRunning => _isRunning;
+        public string LastError { get; private set; } = "";
         public volatile bool MirrorHorizontal = false;
         public Action<string>? OnLog;
 
@@ -47,6 +48,7 @@ namespace DecklinkSwitcher
 
                 try
                 {
+                    LastError = "";
                     EnsureFriendlyName(DefaultFriendlyName);
                     _width = width;
                     _height = height;
@@ -55,7 +57,14 @@ namespace DecklinkSwitcher
                     int slotSize = FrameHeaderSize + nv12Size;
                     long totalSize = HeaderSize + (long)slotSize * 3;
 
-                    _mmf = MemoryMappedFile.CreateOrOpen(SharedMemoryName, totalSize, MemoryMappedFileAccess.ReadWrite);
+                    try
+                    {
+                        _mmf = MemoryMappedFile.CreateOrOpen(SharedMemoryName, totalSize, MemoryMappedFileAccess.ReadWrite);
+                    }
+                    catch
+                    {
+                        _mmf = MemoryMappedFile.OpenExisting(SharedMemoryName, MemoryMappedFileRights.ReadWrite);
+                    }
                     _view = _mmf.CreateViewAccessor(0, totalSize, MemoryMappedFileAccess.ReadWrite);
 
                     _offsets[0] = (uint)HeaderSize;
@@ -89,6 +98,7 @@ namespace DecklinkSwitcher
                 }
                 catch (Exception ex)
                 {
+                    LastError = ex.Message;
                     OnLog?.Invoke($"[VirtualCam] Start failed: {ex.Message}");
                     CleanupLocked();
                     return false;
