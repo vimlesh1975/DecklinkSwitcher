@@ -60,8 +60,7 @@ namespace DecklinkSwitcher
                 {
                     string name = m.Groups[1].Value.Trim();
                     if (string.IsNullOrWhiteSpace(name)) continue;
-                    // Exclude DeckLink Switcher's own Virtual Camera (prevents feedback loop) and Blackmagic WDM duplicates
-                    if (name.IndexOf("DeckLink Switcher Virtual Camera", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    // Exclude Blackmagic WDM duplicates (already handled natively via DeckLink SDK)
                     if (name.IndexOf("Blackmagic WDM", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     if (seen.Add(name))
                         results.Add(name);
