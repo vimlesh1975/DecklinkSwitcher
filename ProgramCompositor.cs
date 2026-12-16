@@ -253,6 +253,163 @@ namespace DecklinkSwitcher
                 return _fillKeyBgraBuffer;
             }
         }
+
+        public static unsafe void ApplyUyvyTransition1080(byte* pFrom, byte* uyvyBuffer, double progress, TransitionType type)
+        {
+            const int width = 1920;
+            const int height = 1080;
+            const int rowBytes = width * 2;
+            int bw = MainWindow.WipeBorderWidth > 0 ? Math.Max(2, MainWindow.WipeBorderWidth & ~1) : 0;
+            uint borderUyvy = (uint)(MainWindow.WipeBorderU | (MainWindow.WipeBorderY << 8) | (MainWindow.WipeBorderV << 16) | (MainWindow.WipeBorderY << 24));
+
+            switch (type)
+            {
+                case TransitionType.WipeLR:
+                {
+                    int splitX = Math.Clamp((int)Math.Round(width * progress), 0, width) & ~1;
+                    int splitBytes = splitX * 2;
+                    int copyBytes = rowBytes - splitBytes;
+                    int bx1 = Math.Max(0, splitX - bw / 2) & ~1;
+                    int bx2 = Math.Min(width, bx1 + bw) & ~1;
+                    int bPixels = bx2 - bx1;
+                    Parallel.For(0, height, y =>
+                    {
+                        int rowBase = y * rowBytes;
+                        if (copyBytes > 0)
+                            Buffer.MemoryCopy(pFrom + rowBase + splitBytes, uyvyBuffer + rowBase + splitBytes, copyBytes, copyBytes);
+                        if (bw > 0 && bPixels > 0)
+                            FillUyvySpan(uyvyBuffer + rowBase + bx1 * 2, bPixels, borderUyvy);
+                    });
+                    break;
+                }
+                case TransitionType.WipeRL:
+                {
+                    int splitX = Math.Clamp((int)Math.Round(width * (1.0 - progress)), 0, width) & ~1;
+                    int copyBytes = splitX * 2;
+                    int bx1 = Math.Max(0, splitX - bw / 2) & ~1;
+                    int bx2 = Math.Min(width, bx1 + bw) & ~1;
+                    int bPixels = bx2 - bx1;
+                    Parallel.For(0, height, y =>
+                    {
+                        int rowBase = y * rowBytes;
+                        if (copyBytes > 0)
+                            Buffer.MemoryCopy(pFrom + rowBase, uyvyBuffer + rowBase, copyBytes, copyBytes);
+                        if (bw > 0 && bPixels > 0)
+                            FillUyvySpan(uyvyBuffer + rowBase + bx1 * 2, bPixels, borderUyvy);
+                    });
+                    break;
+                }
+                case TransitionType.WipeTB:
+                {
+                    int splitY = Math.Clamp((int)Math.Round(height * progress), 0, height);
+                    int copyBytes = (height - splitY) * rowBytes;
+                    if (copyBytes > 0)
+                    {
+                        int offset = splitY * rowBytes;
+                        Buffer.MemoryCopy(pFrom + offset, uyvyBuffer + offset, copyBytes, copyBytes);
+                    }
+                    if (bw > 0)
+                    {
+                        int by1 = Math.Max(0, splitY - bw / 2);
+                        int by2 = Math.Min(height, by1 + bw);
+                        for (int y = by1; y < by2; y++)
+                            FillUyvySpan(uyvyBuffer + y * rowBytes, width, borderUyvy);
+                    }
+                    break;
+                }
+                case TransitionType.WipeBT:
+                {
+                    int splitY = Math.Clamp((int)Math.Round(height * (1.0 - progress)), 0, height);
+                    int copyBytes = splitY * rowBytes;
+                    if (copyBytes > 0)
+                    {
+                        Buffer.MemoryCopy(pFrom, uyvyBuffer, copyBytes, copyBytes);
+                    }
+                    if (bw > 0)
+                    {
+                        int by1 = Math.Max(0, splitY - bw / 2);
+                        int by2 = Math.Min(height, by1 + bw);
+                        for (int y = by1; y < by2; y++)
+                            FillUyvySpan(uyvyBuffer + y * rowBytes, width, borderUyvy);
+                    }
+                    break;
+                }
+                case TransitionType.BoxOut:
+                {
+                    int halfW = Math.Clamp((int)Math.Round((width / 2.0) * progress), 0, width / 2) & ~1;
+                    int halfH = Math.Clamp((int)Math.Round((height / 2.0) * progress), 0, height / 2);
+                    int x1 = width / 2 - halfW;
+                    int x2 = width / 2 + halfW;
+                    int x1Bytes = x1 * 2;
+                    int x2Bytes = x2 * 2;
+                    int rightBytes = rowBytes - x2Bytes;
+                    int y1 = height / 2 - halfH;
+                    int y2 = height / 2 + halfH;
+                    int outerX1 = Math.Max(0, x1 - bw) & ~1;
+                    int outerX2 = Math.Min(width, x2 + bw) & ~1;
+                    int outerY1 = Math.Max(0, y1 - bw);
+                    int outerY2 = Math.Min(height, y2 + bw);
+                    Parallel.For(0, height, y =>
+                    {
+                        int rowOffset = y * rowBytes;
+                        if (y < y1 || y >= y2)
+                        {
+                            Buffer.MemoryCopy(pFrom + rowOffset, uyvyBuffer + rowOffset, rowBytes, rowBytes);
+                            if (bw > 0 && y >= outerY1 && y < outerY2 && outerX2 > outerX1)
+                            {
+                                FillUyvySpan(uyvyBuffer + rowOffset + outerX1 * 2, outerX2 - outerX1, borderUyvy);
+                            }
+                        }
+                        else
+                        {
+                            if (x1Bytes > 0) Buffer.MemoryCopy(pFrom + rowOffset, uyvyBuffer + rowOffset, x1Bytes, x1Bytes);
+                            if (rightBytes > 0) Buffer.MemoryCopy(pFrom + rowOffset + x2Bytes, uyvyBuffer + rowOffset + x2Bytes, rightBytes, rightBytes);
+                            if (bw > 0)
+                            {
+                                if (x1 > outerX1) FillUyvySpan(uyvyBuffer + rowOffset + outerX1 * 2, x1 - outerX1, borderUyvy);
+                                if (outerX2 > x2) FillUyvySpan(uyvyBuffer + rowOffset + x2 * 2, outerX2 - x2, borderUyvy);
+                            }
+                        }
+                    });
+                    break;
+                }
+                case TransitionType.Stinger:
+                {
+                    var frames = MainWindow.StingerFrames1080;
+                    if (frames != null && frames.Length > 0)
+                    {
+                        if (progress < MainWindow.StingerCutPoint)
+                        {
+                            Buffer.MemoryCopy(pFrom, uyvyBuffer, 1920 * 1080 * 2, 1920 * 1080 * 2);
+                        }
+
+                        int idx = Math.Clamp((int)(progress * frames.Length), 0, frames.Length - 1);
+                        var ov = frames[idx];
+                        BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, 100.0);
+                    }
+                    else
+                    {
+                        goto default;
+                    }
+                    break;
+                }
+                default: // Mix
+                {
+                    int alpha = Math.Clamp((int)Math.Round(progress * 256.0), 0, 256);
+                    int invAlpha = 256 - alpha;
+                    Parallel.For(0, height, y =>
+                    {
+                        byte* dst = uyvyBuffer + y * rowBytes;
+                        byte* srcA = pFrom + y * rowBytes;
+                        for (int i = 0; i < rowBytes; i++)
+                        {
+                            dst[i] = (byte)((srcA[i] * invAlpha + dst[i] * alpha) >> 8);
+                        }
+                    });
+                    break;
+                }
+            }
+        }
     }
 }
 

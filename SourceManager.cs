@@ -76,6 +76,64 @@ namespace DecklinkSwitcher
                 });
             }
         }
+
+        private static byte[]? _softwareDeckLinkUyvyBuffer;
+        private static readonly object _softwareDeckLinkLock = new object();
+
+        public static void ScheduleSoftwareDeckLinkFrame(object inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume)
+        {
+            int width = DeckLinkFrameCompat.GetWidth(inputFrame);
+            int height = DeckLinkFrameCompat.GetHeight(inputFrame);
+            int rowBytes = DeckLinkFrameCompat.GetRowBytes(inputFrame);
+
+            uint audioSampleCount = audioPacket != null ? (uint)audioPacket.GetSampleFrameCount() : 1920;
+            IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "software-decklink-output");
+
+            byte[]? uyvyBytes = null;
+            if (OutputManager.HasAnyActiveVideoOutput() || MainWindow.IsMixEnabled || MainWindow.IsFtbActive)
+            {
+                lock (_softwareDeckLinkLock)
+                {
+                    if (_softwareDeckLinkUyvyBuffer == null || _softwareDeckLinkUyvyBuffer.Length != 1920 * 1080 * 2)
+                    {
+                        _softwareDeckLinkUyvyBuffer = new byte[1920 * 1080 * 2];
+                    }
+
+                    DeckLinkFrameCompat.StartAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                    try
+                    {
+                        DeckLinkFrameCompat.GetBytes(inputFrame, out IntPtr inputBuffer);
+                        unsafe
+                        {
+                            fixed (byte* dest = _softwareDeckLinkUyvyBuffer)
+                            {
+                                if (width == 1920 && height == 1080)
+                                {
+                                    DeckLinkDevice.memcpy((IntPtr)dest, inputBuffer, new UIntPtr(1920 * 1080 * 2));
+                                }
+                                else
+                                {
+                                    DeckLinkDevice.ScaleUyvyTo1080Uyvy((byte*)inputBuffer, width, height, rowBytes, dest, 1920 * 2);
+                                }
+                                MainWindow.ApplyLogoOverlayUyvy(dest);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        DeckLinkFrameCompat.EndAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                    }
+
+                    uyvyBytes = (byte[])_softwareDeckLinkUyvyBuffer.Clone();
+                }
+            }
+
+            if (modifiedAudioBuffer != IntPtr.Zero)
+            {
+                OutputManager.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, true);
+                System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+            }
+        }
     }
 }
 
