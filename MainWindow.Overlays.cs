@@ -754,7 +754,203 @@ namespace DecklinkSwitcher
         internal static volatile PreparedLogoOverlay[]? StingerFrames1080 = null;
         internal static volatile byte[][]? StingerPreviewFrames480 = null;
         public static string StingerFolderPath = "";
+        public static string StingerAudioPath = "";
         public static double StingerCutPoint = 0.5;
+        private static volatile short[]? _stingerAudioPcm = null;
+        private static int _stingerAudioCursor = int.MaxValue;
+        private static readonly object _stingerAudioLock = new object();
+
+        public static void TriggerStingerAudio()
+        {
+            lock (_stingerAudioLock)
+            {
+                _stingerAudioCursor = 0;
+            }
+        }
+
+        public static void MixStingerAudioInto(int[] mixed, int totalSamples)
+        {
+            short[]? pcm = _stingerAudioPcm;
+            if (pcm == null || pcm.Length == 0) return;
+
+            lock (_stingerAudioLock)
+            {
+                int cursor = _stingerAudioCursor;
+                if (cursor >= pcm.Length) return;
+
+                int count = Math.Min(totalSamples, pcm.Length - cursor);
+                for (int i = 0; i < count; i++)
+                {
+                    mixed[i] += pcm[cursor + i];
+                }
+                _stingerAudioCursor = cursor + count;
+            }
+        }
+
+        public bool LoadStingerSource(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            if (Directory.Exists(path)) return LoadStingerSequenceFolder(path);
+            if (File.Exists(path)) return LoadStingerVideoFile(path);
+            return false;
+        }
+
+        public bool LoadStingerVideoFile(string videoPath)
+        {
+            if (string.IsNullOrWhiteSpace(videoPath) || !File.Exists(videoPath)) return false;
+            try
+            {
+                string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+                if (!File.Exists(ffmpegPath)) ffmpegPath = "ffmpeg";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    Arguments = $"-hide_banner -loglevel error -i \"{videoPath}\" -vf \"scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black@0\" -frames:v 300 -c:v bmp -pix_fmt bgra -f image2pipe -",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+
+                var frames1080 = new System.Collections.Generic.List<PreparedLogoOverlay>();
+                var frames480 = new System.Collections.Generic.List<byte[]>();
+
+                using (var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start FFmpeg."))
+                {
+                    var stderrTask = proc.StandardError.ReadToEndAsync();
+                    Stream stdout = proc.StandardOutput.BaseStream;
+                    byte[] header = new byte[54];
+
+                    while (true)
+                    {
+                        int headerRead = ReadExactBytes(stdout, header, 0, 54);
+                        if (headerRead < 54) break;
+                        if (header[0] != (byte)'B' || header[1] != (byte)'M') break;
+
+                        int fileSize = BitConverter.ToInt32(header, 2);
+                        int dataOffset = BitConverter.ToInt32(header, 10);
+                        int width = BitConverter.ToInt32(header, 18);
+                        int signedHeight = BitConverter.ToInt32(header, 22);
+                        int height = Math.Abs(signedHeight);
+                        bool bottomUp = signedHeight > 0;
+                        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) break;
+
+                        int extraHeader = dataOffset - 54;
+                        if (extraHeader > 0)
+                        {
+                            byte[] skipBuf = new byte[extraHeader];
+                            if (ReadExactBytes(stdout, skipBuf, 0, extraHeader) < extraHeader) break;
+                        }
+
+                        int rowStride = (width * 4 + 3) & ~3;
+                        int expectedMin = rowStride * height;
+                        int pixelDataSize = Math.Max(expectedMin, fileSize - dataOffset);
+                        byte[] rawPixels = new byte[pixelDataSize];
+                        if (ReadExactBytes(stdout, rawPixels, 0, pixelDataSize) < expectedMin) break;
+
+                        int tightStride = width * 4;
+                        byte[] topDown = new byte[tightStride * height];
+                        for (int y = 0; y < height; y++)
+                        {
+                            int srcY = bottomUp ? (height - 1 - y) : y;
+                            Buffer.BlockCopy(rawPixels, srcY * rowStride, topDown, y * tightStride, tightStride);
+                        }
+
+                        using var rawBmp = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        var bmpData = rawBmp.LockBits(new System.Drawing.Rectangle(0, 0, width, height), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        try
+                        {
+                            for (int y = 0; y < height; y++)
+                                Marshal.Copy(topDown, y * tightStride, IntPtr.Add(bmpData.Scan0, y * bmpData.Stride), tightStride);
+                        }
+                        finally { rawBmp.UnlockBits(bmpData); }
+
+                        frames1080.Add(BakePreparedLogoOverlay(rawBmp, 1920, 1080));
+                        frames480.Add(BakePreviewBgra480(rawBmp));
+                    }
+
+                    proc.WaitForExit(3000);
+                }
+
+                if (frames1080.Count == 0)
+                {
+                    Log($"Stinger video had no readable frames: {videoPath}");
+                    return false;
+                }
+
+                StingerFrames1080 = frames1080.ToArray();
+                StingerPreviewFrames480 = frames480.ToArray();
+                StingerFolderPath = videoPath;
+
+                // Extract embedded audio track if present (unless user explicitly loaded a separate whoosh file)
+                if (string.IsNullOrWhiteSpace(StingerAudioPath))
+                {
+                    TryDecodeStingerAudio(videoPath, setPath: false);
+                }
+
+                if (BtnStingerFolder != null)
+                    BtnStingerFolder.ToolTip = $"Stinger Video: {Path.GetFileName(videoPath)} ({frames1080.Count} frames)";
+
+                Log($"Loaded Stinger video ({frames1080.Count} frames) from {videoPath}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"Failed to load Stinger video: {ex.Message}");
+                return false;
+            }
+        }
+
+        public bool LoadStingerAudioFile(string audioPath)
+        {
+            if (string.IsNullOrWhiteSpace(audioPath) || !File.Exists(audioPath)) return false;
+            return TryDecodeStingerAudio(audioPath, setPath: true);
+        }
+
+        private bool TryDecodeStingerAudio(string mediaPath, bool setPath)
+        {
+            try
+            {
+                string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+                if (!File.Exists(ffmpegPath)) ffmpegPath = "ffmpeg";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    Arguments = $"-hide_banner -loglevel error -i \"{mediaPath}\" -vn -f s16le -ar 48000 -ac 2 -t 10 -",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return false;
+                using var ms = new MemoryStream();
+                proc.StandardOutput.BaseStream.CopyTo(ms);
+                proc.WaitForExit(3000);
+
+                byte[] raw = ms.ToArray();
+                if (raw.Length < 4)
+                {
+                    if (setPath) Log($"No audio track found in {mediaPath}");
+                    return false;
+                }
+
+                int sampleCount = raw.Length / 2;
+                short[] pcm = new short[sampleCount];
+                Buffer.BlockCopy(raw, 0, pcm, 0, sampleCount * 2);
+                lock (_stingerAudioLock)
+                {
+                    _stingerAudioPcm = pcm;
+                    _stingerAudioCursor = int.MaxValue;
+                }
+                if (setPath) StingerAudioPath = mediaPath;
+                Log($"Loaded Stinger audio ({sampleCount / 96000.0:F2}s @ 48kHz stereo) from {Path.GetFileName(mediaPath)}");
+                return true;
+            }
+            catch { return false; }
+        }
 
         private static unsafe byte[] BakePreviewBgra480(System.Drawing.Bitmap rawBmp)
         {
@@ -891,6 +1087,7 @@ namespace DecklinkSwitcher
             {
                 long nowTicks = Stopwatch.GetTimestamp();
                 TransitionType transition = ActiveTransitionType;
+                if (transition == TransitionType.Stinger) TriggerStingerAudio();
 
                 _prevAudioSourceType = ActiveSourceType;
                 _prevAudioInputName = ActiveInputName ?? "";

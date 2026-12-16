@@ -565,6 +565,7 @@ namespace DecklinkSwitcher
                     settings.SelectedTransitionType = ActiveTransitionType;
                     settings.MixTransitionEnabled = IsMixEnabled;
                     settings.StingerSequenceFolder = StingerFolderPath;
+                    settings.StingerAudioPath = StingerAudioPath;
                     settings.StingerCutPoint = StingerCutPoint;
                     settings.WipeBorderWidth = WipeBorderWidth;
                     settings.WipeBorderColorHex = $"#{WipeBorderR:X2}{WipeBorderG:X2}{WipeBorderB:X2}";
@@ -1114,9 +1115,24 @@ namespace DecklinkSwitcher
                 InvertDeckLinkRight = settings.InvertDeckLinkRightChannel;
                 if (ChkInvertDeckLinkR != null) ChkInvertDeckLinkR.IsChecked = settings.InvertDeckLinkRightChannel;
                 StingerCutPoint = Math.Clamp(settings.StingerCutPoint > 0 ? settings.StingerCutPoint : 0.5, 0.05, 0.95);
-                if (!string.IsNullOrWhiteSpace(settings.StingerSequenceFolder) && Directory.Exists(settings.StingerSequenceFolder))
+                if (CmbStingerCutPoint != null)
                 {
-                    LoadStingerSequenceFolder(settings.StingerSequenceFolder);
+                    foreach (ComboBoxItem item in CmbStingerCutPoint.Items)
+                    {
+                        if (double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double cp) && Math.Abs(cp - StingerCutPoint) < 0.03)
+                        {
+                            CmbStingerCutPoint.SelectedItem = item;
+                            break;
+                        }
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(settings.StingerAudioPath) && File.Exists(settings.StingerAudioPath))
+                {
+                    LoadStingerAudioFile(settings.StingerAudioPath);
+                }
+                if (!string.IsNullOrWhiteSpace(settings.StingerSequenceFolder))
+                {
+                    LoadStingerSource(settings.StingerSequenceFolder);
                 }
 
                 var loadedTransition = settings.SelectedTransitionType;
@@ -1145,8 +1161,8 @@ namespace DecklinkSwitcher
                                   loadedTransition == TransitionType.BoxOut;
                     PnlWipeBorder.Visibility = isWipe ? Visibility.Visible : Visibility.Collapsed;
                 }
-                if (BtnStingerFolder != null)
-                    BtnStingerFolder.Visibility = loadedTransition == TransitionType.Stinger ? Visibility.Visible : Visibility.Collapsed;
+                if (PnlStingerControls != null)
+                    PnlStingerControls.Visibility = loadedTransition == TransitionType.Stinger ? Visibility.Visible : Visibility.Collapsed;
                 if (CmbTransitionType != null)
                 {
                     string targetTag = loadedTransition.ToString();
@@ -1971,9 +1987,9 @@ namespace DecklinkSwitcher
                 IsMixEnabled = false;
             }
 
-            if (BtnStingerFolder != null)
+            if (PnlStingerControls != null)
             {
-                BtnStingerFolder.Visibility = ActiveTransitionType == TransitionType.Stinger
+                PnlStingerControls.Visibility = ActiveTransitionType == TransitionType.Stinger
                     ? Visibility.Visible
                     : Visibility.Collapsed;
             }
@@ -2022,6 +2038,31 @@ namespace DecklinkSwitcher
 
         private void BtnStingerFolder_Click(object sender, RoutedEventArgs e)
         {
+            if (BtnStingerFolder?.ContextMenu != null)
+            {
+                BtnStingerFolder.ContextMenu.PlacementTarget = BtnStingerFolder;
+                BtnStingerFolder.ContextMenu.IsOpen = true;
+            }
+        }
+
+        private void MenuLoadStingerVideo_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Select Stinger Video (ProRes 4444 .mov, VP9 .webm, .gif, .mp4)",
+                Filter = "Stinger Video (*.mov;*.webm;*.gif;*.mp4;*.mkv;*.avi)|*.mov;*.webm;*.gif;*.mp4;*.mkv;*.avi|All Files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+            {
+                if (LoadStingerVideoFile(dlg.FileName))
+                    SaveCurrentSettings();
+                else
+                    MessageBox.Show("Failed to decode stinger video frames.", "Stinger Video", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void MenuLoadStingerFolder_Click(object sender, RoutedEventArgs e)
+        {
             using var dlg = new System.Windows.Forms.FolderBrowserDialog
             {
                 Description = "Select folder containing Stinger PNG image sequence",
@@ -2032,14 +2073,36 @@ namespace DecklinkSwitcher
             if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
             {
                 if (LoadStingerSequenceFolder(dlg.SelectedPath))
-                {
                     SaveCurrentSettings();
-                }
                 else
-                {
                     MessageBox.Show("No valid image files (.png, .bmp, .tif, .jpg) were found in the selected folder.",
                         "Stinger Sequence", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
+            }
+        }
+
+        private void MenuLoadStingerAudio_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Select Stinger Whoosh / Sound Effect",
+                Filter = "Audio Files (*.wav;*.mp3;*.aac;*.m4a;*.ogg)|*.wav;*.mp3;*.aac;*.m4a;*.ogg|All Files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+            {
+                if (LoadStingerAudioFile(dlg.FileName))
+                    SaveCurrentSettings();
+                else
+                    MessageBox.Show("Failed to decode audio file.", "Stinger Audio", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void CmbStingerCutPoint_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CmbStingerCutPoint?.SelectedItem is ComboBoxItem item &&
+                double.TryParse(item.Tag?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double cp))
+            {
+                StingerCutPoint = Math.Clamp(cp, 0.05, 0.95);
+                SaveCurrentSettings();
             }
         }
 

@@ -610,7 +610,25 @@
                                         <ComboBoxItem Content="Box Out" Tag="BoxOut"/>
                                         <ComboBoxItem Content="Stinger" Tag="Stinger"/>
                                     </ComboBox>
-                                    <Button Name="BtnStingerFolder" Content="📁" Width="24" Height="24" Padding="0" Margin="0,0,6,0" FontSize="11" VerticalAlignment="Center" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnStingerFolder_Click" ToolTip="Select Stinger Image Sequence Folder" Visibility="Collapsed" Cursor="Hand"/>
+                                    <StackPanel Name="PnlStingerControls" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed">
+                                        <Button Name="BtnStingerFolder" Content="📁" Width="24" Height="24" Padding="0" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnStingerFolder_Click" ToolTip="Load Stinger Video (.mov/.webm/.gif), PNG Folder, or Audio Whoosh" Cursor="Hand">
+                                            <Button.ContextMenu>
+                                                <ContextMenu Name="StingerContextMenu">
+                                                    <MenuItem Header="🎬 Load Video Stinger (.mov / .webm / .gif)..." Click="MenuLoadStingerVideo_Click"/>
+                                                    <MenuItem Header="📁 Load PNG Sequence Folder..." Click="MenuLoadStingerFolder_Click"/>
+                                                    <Separator/>
+                                                    <MenuItem Header="🔊 Load Audio Whoosh (.wav / .mp3)..." Click="MenuLoadStingerAudio_Click"/>
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                        </Button>
+                                        <ComboBox Name="CmbStingerCutPoint" Width="56" Height="24" FontSize="10" SelectedIndex="2" SelectionChanged="CmbStingerCutPoint_SelectionChanged" ToolTip="Stinger Cut Point (% of transition)">
+                                            <ComboBoxItem Content="25%" Tag="0.25"/>
+                                            <ComboBoxItem Content="35%" Tag="0.35"/>
+                                            <ComboBoxItem Content="50%" Tag="0.50"/>
+                                            <ComboBoxItem Content="65%" Tag="0.65"/>
+                                            <ComboBoxItem Content="75%" Tag="0.75"/>
+                                        </ComboBox>
+                                    </StackPanel>
                                     <StackPanel Name="PnlWipeBorder" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed">
                                         <Button Name="BtnWipeBorderColor" Width="20" Height="22" Margin="0,0,3,0" Background="#FFFFFF" BorderBrush="#888888" BorderThickness="1" Click="BtnWipeBorderColor_Click" ToolTip="Wipe Border Color" Cursor="Hand"/>
                                         <ComboBox Name="CmbWipeBorderWidth" Width="50" Height="24" FontSize="10" SelectedIndex="2" SelectionChanged="CmbWipeBorderWidth_SelectionChanged" ToolTip="Wipe Border Thickness (px)">

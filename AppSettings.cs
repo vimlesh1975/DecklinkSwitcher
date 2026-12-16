@@ -73,6 +73,7 @@ namespace DecklinkSwitcher
         public bool MixTransitionEnabled { get; set; } = false;
         public TransitionType SelectedTransitionType { get; set; } = TransitionType.Cut;
         public string StingerSequenceFolder { get; set; } = "";
+        public string StingerAudioPath { get; set; } = "";
         public double StingerCutPoint { get; set; } = 0.5;
         public int WipeBorderWidth { get; set; } = 8;
         public string WipeBorderColorHex { get; set; } = "#FFFFFF";
