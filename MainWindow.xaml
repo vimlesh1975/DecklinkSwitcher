@@ -293,6 +293,7 @@
             
             <!-- Output Preview -->
             <Border Grid.Row="0" Style="{StaticResource MixerPanel}" Background="{DynamicResource PgmSectionBg}" BorderBrush="{DynamicResource PgmSectionBorder}" BorderThickness="1.5" Margin="0,0,0,16">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly">
                 <StackPanel Orientation="Vertical">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- LEFT: TABBED OVERLAYS (NDI CG / HTML CG / LOGO) -->
@@ -825,6 +826,7 @@
                         </Grid>
                     </Border>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <!-- SWITCHER SCROLL VIEWER -->
