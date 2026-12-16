@@ -6084,11 +6084,11 @@ namespace DecklinkSwitcher
         private static byte[]? _softwareDeckLinkUyvyBuffer;
         private static readonly object _softwareDeckLinkLock = new object();
 
-        private static void ScheduleSoftwareDeckLinkFrame(IDeckLinkVideoInputFrame inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume)
+        private static void ScheduleSoftwareDeckLinkFrame(object inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume)
         {
-            int width = inputFrame.GetWidth();
-            int height = inputFrame.GetHeight();
-            int rowBytes = inputFrame.GetRowBytes();
+            int width = DeckLinkFrameCompat.GetWidth(inputFrame);
+            int height = DeckLinkFrameCompat.GetHeight(inputFrame);
+            int rowBytes = DeckLinkFrameCompat.GetRowBytes(inputFrame);
 
             uint audioSampleCount = audioPacket != null ? (uint)audioPacket.GetSampleFrameCount() : 1920;
             IntPtr modifiedAudioBuffer = MixAudio(audioSampleCount, ActiveSourceType, ActiveInputName, "software-decklink-output");
@@ -6103,11 +6103,10 @@ namespace DecklinkSwitcher
                         _softwareDeckLinkUyvyBuffer = new byte[1920 * 1080 * 2];
                     }
 
-                    var inputBuf = (IDeckLinkVideoBuffer)inputFrame;
-                    inputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                    DeckLinkFrameCompat.StartAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
                     try
                     {
-                        inputBuf.GetBytes(out IntPtr inputBuffer);
+                        DeckLinkFrameCompat.GetBytes(inputFrame, out IntPtr inputBuffer);
                         unsafe
                         {
                             fixed (byte* dest = _softwareDeckLinkUyvyBuffer)
@@ -6126,7 +6125,7 @@ namespace DecklinkSwitcher
                     }
                     finally
                     {
-                        inputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.EndAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
                     }
 
                     uyvyBytes = (byte[])_softwareDeckLinkUyvyBuffer.Clone();

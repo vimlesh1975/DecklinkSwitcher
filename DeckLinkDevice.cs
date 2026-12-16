@@ -10,12 +10,12 @@ using DeckLinkAPI;
 
 namespace DecklinkSwitcher
 {
-    public class DeckLinkDevice : IDeckLinkInputCallback
+    public class DeckLinkDevice : IDeckLinkInputCallback, IDeckLinkInputCallback_v14_2_1
     {
         public string _roleName;
         private IDeckLink _deckLink;
-        private IDeckLinkInput _deckLinkInput;
-        private IDeckLinkOutput _deckLinkOutput;
+        private DeckLinkInputCompat? _deckLinkInput;
+        private DeckLinkOutputCompat? _deckLinkOutput;
         private bool _isCapturing = false;
         private bool _isPlaying = false;
         private int _frameCount = 0;
@@ -39,7 +39,7 @@ namespace DecklinkSwitcher
         private byte[] _previewBufferAlt = new byte[480 * 270 * 4];
         private bool _useAltPreviewBuffer = false;
 
-        public Action<IDeckLinkVideoInputFrame, IDeckLinkAudioInputPacket> OnVideoAndAudioArrived;
+        public Action<object, IDeckLinkAudioInputPacket> OnVideoAndAudioArrived;
         public Action<int, int> OnAudioLevelArrived;
         public Action<byte[]> OnPreviewBufferUpdated;
 
@@ -47,8 +47,8 @@ namespace DecklinkSwitcher
         {
             _roleName = roleName;
             _deckLink = deckLink;
-            _deckLinkInput = _deckLink as IDeckLinkInput;
-            _deckLinkOutput = _deckLink as IDeckLinkOutput;
+            _deckLinkInput = DeckLinkInputCompat.TryWrap(_deckLink);
+            _deckLinkOutput = DeckLinkOutputCompat.TryWrap(_deckLink);
         }
 
         private _BMDDisplayMode _currentDisplayMode = _BMDDisplayMode.bmdModeHD1080i50;
@@ -180,17 +180,14 @@ namespace DecklinkSwitcher
             MainWindow.Log($"[{_roleName}] Starting playback with mode: {displayMode}");
             try 
             {
+                MainWindow.Log($"[{_roleName}] Starting playback ({_deckLinkOutput.DriverInterfaceVersion}) with mode: {displayMode}");
                 _deckLinkOutput.EnableVideoOutput(displayMode, _BMDVideoOutputFlags.bmdVideoOutputFlagDefault);
                 _deckLinkOutput.EnableAudioOutput(_BMDAudioSampleRate.bmdAudioSampleRate48kHz, _BMDAudioSampleType.bmdAudioSampleType16bitInteger, 2, _BMDAudioOutputStreamType.bmdAudioOutputStreamContinuous);
-                // Probe IDeckLinkVideoBuffer compatibility (Desktop Video 14.3+) before committing hardware output
+                // Probe buffer compatibility before committing hardware output
                 _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out var probeFrame);
-                if (probeFrame != null)
+                if (probeFrame != null && !DeckLinkFrameCompat.IsBufferSupported(probeFrame))
                 {
-                    var probeBuf = probeFrame as IDeckLinkVideoBuffer;
-                    if (probeBuf == null)
-                    {
-                        throw new InvalidCastException("DeckLink driver does not support IDeckLinkVideoBuffer (Desktop Video 14.3+ required).");
-                    }
+                    throw new InvalidCastException("DeckLink driver does not support compatible video frame buffers.");
                 }
                 _deckLinkAudioTask = Task.Run(DeckLinkAudioOutputWorker);
                 _systemAudioTask = Task.Run(SystemAudioOutputWorker);
@@ -274,7 +271,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        private IDeckLinkMutableVideoFrame _reusableOutputFrame;
+        private object? _reusableOutputFrame;
         private sealed class PendingAudioPacket
         {
             public byte[] Data { get; init; }
@@ -294,12 +291,12 @@ namespace DecklinkSwitcher
 
         private int _isDisplaying = 0;
 
-        public void ScheduleFrame(IDeckLinkVideoInputFrame inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume = 1.0f)
+        public void ScheduleFrame(object inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume = 1.0f)
         {
-            int width = inputFrame.GetWidth();
-            int height = inputFrame.GetHeight();
-            int rowBytes = inputFrame.GetRowBytes();
-            _BMDPixelFormat pixelFormat = inputFrame.GetPixelFormat();
+            int width = DeckLinkFrameCompat.GetWidth(inputFrame);
+            int height = DeckLinkFrameCompat.GetHeight(inputFrame);
+            int rowBytes = DeckLinkFrameCompat.GetRowBytes(inputFrame);
+            _BMDPixelFormat pixelFormat = DeckLinkFrameCompat.GetPixelFormat(inputFrame);
 
             if (_reusableOutputFrame == null)
             {
@@ -316,17 +313,14 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            var inputBuf = (IDeckLinkVideoBuffer)inputFrame;
-            var outputBuf = (IDeckLinkVideoBuffer)_reusableOutputFrame;
-
-            inputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+            DeckLinkFrameCompat.StartAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
             try
             {
-                outputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+                DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
                 try
                 {
-                    inputBuf.GetBytes(out IntPtr inputBuffer);
-                    outputBuf.GetBytes(out IntPtr outputBuffer);
+                    DeckLinkFrameCompat.GetBytes(inputFrame, out IntPtr inputBuffer);
+                    DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
 
                     if (width == 1920 && height == 1080)
                     {
@@ -347,12 +341,12 @@ namespace DecklinkSwitcher
                 }
                 finally
                 {
-                    outputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+                    DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
                 }
             }
             finally
             {
-                inputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                DeckLinkFrameCompat.EndAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
             }
 
             System.Threading.Tasks.Task.Run(() => 
@@ -362,17 +356,16 @@ namespace DecklinkSwitcher
                     byte[] uyvyBytes = null;
                     if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
-                        int h = _reusableOutputFrame.GetHeight();
-                        int outRowBytes = _reusableOutputFrame.GetRowBytes();
+                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
+                        int outRowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
                         int outLen = outRowBytes * h;
                         if (_scheduleUyvyBuf == null || _scheduleUyvyBuf.Length != outLen)
                             _scheduleUyvyBuf = new byte[outLen];
                         uyvyBytes = _scheduleUyvyBuf;
-                        var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
-                        buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
-                        buf.GetBytes(out IntPtr uyvyPtr); 
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length); 
-                        buf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
+                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
+                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
                         
                         // Check if it's completely black!
                         bool isBlack = true;
@@ -418,11 +411,10 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            var outputBuf = (IDeckLinkVideoBuffer)_reusableOutputFrame;
-            outputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+            DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             try
             {
-                outputBuf.GetBytes(out IntPtr outputBuffer);
+                DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
                 if (width == 1920 && height == 1080)
                 {
                     UIntPtr size = new UIntPtr(1920 * 1080 * 2);
@@ -442,7 +434,7 @@ namespace DecklinkSwitcher
             }
             finally
             {
-                outputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+                DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             }
 
             System.Threading.Tasks.Task.Run(() => 
@@ -452,14 +444,13 @@ namespace DecklinkSwitcher
                     byte[] uyvyBytes = null;
                     if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
-                        int h = _reusableOutputFrame.GetHeight();
-                        int rowBytes = _reusableOutputFrame.GetRowBytes();
+                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
+                        int rowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
                         uyvyBytes = new byte[rowBytes * h];
-                        var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
-                        buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
-                        buf.GetBytes(out IntPtr uyvyPtr); 
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length); 
-                        buf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
+                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
+                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
                         
                         // Check if it's completely black!
                         bool isBlack = true;
@@ -514,11 +505,10 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            var outputBuf = (IDeckLinkVideoBuffer)_reusableOutputFrame;
-            outputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+            DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             try
             {
-                outputBuf.GetBytes(out IntPtr outputBuffer);
+                DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
                 int width = 1920;
                 int height = 1080;
                 int rowBytes = 1920 * 2;
@@ -669,7 +659,7 @@ namespace DecklinkSwitcher
             }
             finally
             {
-                outputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessWrite);
+                DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             }
 
             // Audio is now generated in the background loop!
@@ -680,14 +670,13 @@ namespace DecklinkSwitcher
                     byte[] uyvyBytes = null;
                     if (MainWindow.YtStreamer.IsStreaming || MainWindow.YtStreamer2.IsStreaming || MainWindow.FbStreamer.IsStreaming || MainWindow.LclRecorder.IsRecording || MainWindow.NdiOut.IsRunning || MainWindow.VirtualCamOut.IsRunning || MainWindow.SpoutOut.IsRunning || MainWindow.UdpOut.IsStreaming || MainWindow.HlsOut.IsStreaming || MainWindow.ReplayEngine.IsBuffering || MainWindow.SrtOut.IsStreaming || MainWindow.IsFullscreenPreviewActive || CallReturnBridge.HasAnyActivePublisher())
                     {
-                        int h = _reusableOutputFrame.GetHeight();
-                        int rowBytes = _reusableOutputFrame.GetRowBytes();
+                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
+                        int rowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
                         uyvyBytes = new byte[rowBytes * h];
-                        var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
-                        buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
-                        buf.GetBytes(out IntPtr uyvyPtr); 
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length); 
-                        buf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
+                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
+                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
                     }
 
                     try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
@@ -711,7 +700,13 @@ namespace DecklinkSwitcher
             });
         }
 
-        void IDeckLinkInputCallback.VideoInputFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags)
+        void IDeckLinkInputCallback.VideoInputFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags) =>
+            HandleFormatChanged(notificationEvents, newDisplayMode, detectedSignalFlags);
+
+        void IDeckLinkInputCallback_v14_2_1.VideoInputFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags) =>
+            HandleFormatChanged(notificationEvents, newDisplayMode, detectedSignalFlags);
+
+        private void HandleFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags)
         {
             try
             {
@@ -738,11 +733,17 @@ namespace DecklinkSwitcher
             }
         }
 
-        void IDeckLinkInputCallback.VideoInputFrameArrived(IDeckLinkVideoInputFrame videoFrame, IDeckLinkAudioInputPacket audioPacket)
+        void IDeckLinkInputCallback.VideoInputFrameArrived(IDeckLinkVideoInputFrame videoFrame, IDeckLinkAudioInputPacket audioPacket) =>
+            HandleFrameArrived(videoFrame, audioPacket);
+
+        void IDeckLinkInputCallback_v14_2_1.VideoInputFrameArrived(IDeckLinkVideoInputFrame_v14_2_1 videoFrame, IDeckLinkAudioInputPacket audioPacket) =>
+            HandleFrameArrived(videoFrame, audioPacket);
+
+        private void HandleFrameArrived(object? videoFrame, IDeckLinkAudioInputPacket audioPacket)
         {
             if (videoFrame != null)
             {
-                if ((videoFrame.GetFlags() & _BMDFrameFlags.bmdFrameHasNoInputSource) == _BMDFrameFlags.bmdFrameHasNoInputSource)
+                if ((DeckLinkFrameCompat.GetFlags(videoFrame) & _BMDFrameFlags.bmdFrameHasNoInputSource) == _BMDFrameFlags.bmdFrameHasNoInputSource)
                 {
                     System.Threading.Interlocked.Exchange(ref _lastValidFrameTick, 0);
                     return; // No signal
@@ -767,15 +768,14 @@ namespace DecklinkSwitcher
                     {
                         _lastPreviewTicks = Environment.TickCount;
                         
-                        var inputBuf = (IDeckLinkVideoBuffer)videoFrame;
-                        int width = videoFrame.GetWidth();
-                        int height = videoFrame.GetHeight();
-                        int srcRowBytes = videoFrame.GetRowBytes();
+                        int width = DeckLinkFrameCompat.GetWidth(videoFrame);
+                        int height = DeckLinkFrameCompat.GetHeight(videoFrame);
+                        int srcRowBytes = DeckLinkFrameCompat.GetRowBytes(videoFrame);
                         
-                        inputBuf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                        DeckLinkFrameCompat.StartAccess(videoFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
                         try
                         {
-                            inputBuf.GetBytes(out IntPtr inputBuffer);
+                            DeckLinkFrameCompat.GetBytes(videoFrame, out IntPtr inputBuffer);
 
                             if (captureForComposite)
                             {
@@ -814,7 +814,7 @@ namespace DecklinkSwitcher
                         }
                         finally
                         {
-                            inputBuf.EndAccess(_BMDBufferAccessFlags.bmdBufferAccessRead);
+                            DeckLinkFrameCompat.EndAccess(videoFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
                         }
                     }
 
