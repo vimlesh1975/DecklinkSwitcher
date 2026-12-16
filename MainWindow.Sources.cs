@@ -6076,7 +6076,15 @@ namespace DecklinkSwitcher
         {
             if (string.IsNullOrEmpty(formatStr)) return _BMDDisplayMode.bmdModeHD1080i50;
             if (formatStr.Contains("PAL")) return _BMDDisplayMode.bmdModePAL;
+            if (formatStr.Contains("NTSC")) return _BMDDisplayMode.bmdModeNTSC;
+            if (formatStr.Contains("1080i 59.94")) return _BMDDisplayMode.bmdModeHD1080i5994;
+            if (formatStr.Contains("1080p 60")) return _BMDDisplayMode.bmdModeHD1080p6000;
+            if (formatStr.Contains("1080p 59.94")) return _BMDDisplayMode.bmdModeHD1080p5994;
+            if (formatStr.Contains("1080p 50")) return _BMDDisplayMode.bmdModeHD1080p50;
+            if (formatStr.Contains("1080p 30")) return _BMDDisplayMode.bmdModeHD1080p30;
+            if (formatStr.Contains("1080p 29.97")) return _BMDDisplayMode.bmdModeHD1080p2997;
             if (formatStr.Contains("1080p")) return _BMDDisplayMode.bmdModeHD1080p25;
+            if (formatStr.Contains("720p 59.94")) return _BMDDisplayMode.bmdModeHD720p5994;
             if (formatStr.Contains("720p")) return _BMDDisplayMode.bmdModeHD720p50;
             return _BMDDisplayMode.bmdModeHD1080i50;
         }
@@ -6139,7 +6147,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        private void InitializeDynamicRouting(DeckLinkDeviceInfo outInfo, System.Collections.Generic.List<SelectedInputConfig> selectedInputs, System.Windows.Media.Imaging.WriteableBitmap bmpOutput)
+        private void InitializeDynamicRouting(DeckLinkDeviceInfo outInfo, System.Collections.Generic.List<SelectedInputConfig> selectedInputs, System.Windows.Media.Imaging.WriteableBitmap bmpOutput, string outputFormat = "1080i 50")
         {
             string? decklinkWarning = null;
             List<IDeckLink> mtaLinks = new List<IDeckLink>();
@@ -6171,7 +6179,7 @@ namespace DecklinkSwitcher
                 try
                 {
                     var outDev = new DeckLinkDevice(outLink, "Output");
-                    if (outDev.StartPlayback())
+                    if (outDev.StartPlayback(ParseDisplayMode(outputFormat)))
                     {
                         _activeOutput = outDev;
                     }
@@ -6428,6 +6436,7 @@ namespace DecklinkSwitcher
                 ApplySavedSourceOrder();
                 SwitcherPanel.IsEnabled = true;
                 CmbOutput.IsEnabled = true;
+                if (CmbOutputFormat != null) CmbOutputFormat.IsEnabled = true;
                 InputSelectorsControl.IsEnabled = true;
                 BtnApplySettings.IsEnabled = false;
                 StartPendingSourceRestore();

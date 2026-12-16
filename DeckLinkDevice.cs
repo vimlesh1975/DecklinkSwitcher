@@ -224,6 +224,18 @@ namespace DecklinkSwitcher
             try { _deckLinkInput?.DisableAudioInput(); } catch { }
         }
 
+        private int _outWidth = 1920;
+        private int _outHeight = 1080;
+        private object? _reusableScaledOutputFrame;
+
+        private static (int W, int H) GetDimensionsForMode(_BMDDisplayMode mode) => mode switch
+        {
+            _BMDDisplayMode.bmdModeHD720p50 or _BMDDisplayMode.bmdModeHD720p5994 or _BMDDisplayMode.bmdModeHD720p60 => (1280, 720),
+            _BMDDisplayMode.bmdModePAL or _BMDDisplayMode.bmdModePALp => (720, 576),
+            _BMDDisplayMode.bmdModeNTSC or _BMDDisplayMode.bmdModeNTSCp or _BMDDisplayMode.bmdModeNTSC2398 => (720, 486),
+            _ => (1920, 1080)
+        };
+
         public bool StartPlayback(_BMDDisplayMode displayMode = _BMDDisplayMode.bmdModeHD1080i50)
         {
             if (_isPlaying) return true;
@@ -233,7 +245,8 @@ namespace DecklinkSwitcher
                 return false;
             }
 
-            MainWindow.Log($"[{_roleName}] Starting playback with mode: {displayMode}");
+            (_outWidth, _outHeight) = GetDimensionsForMode(displayMode);
+            MainWindow.Log($"[{_roleName}] Starting playback with mode: {displayMode} ({_outWidth}x{_outHeight})");
             try 
             {
                 MainWindow.Log($"[{_roleName}] Starting playback ({_deckLinkOutput.DriverInterfaceVersion}) with mode: {displayMode}");
@@ -282,6 +295,7 @@ namespace DecklinkSwitcher
             try { _deckLinkOutput?.DisableVideoOutput(); } catch { }
             try { _deckLinkOutput?.DisableAudioOutput(); } catch { }
             _reusableOutputFrame = null;
+            _reusableScaledOutputFrame = null;
             _reusableFillKeyFrame = null;
         }
 
@@ -358,7 +372,61 @@ namespace DecklinkSwitcher
             }
             if (_reusableOutputFrame != null)
             {
-                try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                if (_outWidth == 1920 && _outHeight == 1080)
+                {
+                    try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                }
+                else
+                {
+                    try
+                    {
+                        if (_reusableScaledOutputFrame == null)
+                        {
+                            _deckLinkOutput.CreateVideoFrame(_outWidth, _outHeight, _outWidth * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableScaledOutputFrame);
+                        }
+                        if (_reusableScaledOutputFrame != null)
+                        {
+                            DeckLinkFrameCompat.StartAccess(_reusableOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                            DeckLinkFrameCompat.StartAccess(_reusableScaledOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                            try
+                            {
+                                DeckLinkFrameCompat.GetBytes(_reusableOutputFrame, out IntPtr srcPtr);
+                                DeckLinkFrameCompat.GetBytes(_reusableScaledOutputFrame, out IntPtr dstPtr);
+                                unsafe
+                                {
+                                    ScaleUyvy((byte*)srcPtr, 1920, 1080, 1920 * 2, (byte*)dstPtr, _outWidth, _outHeight, _outWidth * 2);
+                                }
+                            }
+                            finally
+                            {
+                                DeckLinkFrameCompat.EndAccess(_reusableScaledOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                                DeckLinkFrameCompat.EndAccess(_reusableOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                            }
+                            _deckLinkOutput.DisplayVideoFrameSync(_reusableScaledOutputFrame);
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static unsafe void ScaleUyvy(byte* src, int srcW, int srcH, int srcRowBytes, byte* dst, int dstW, int dstH, int dstRowBytes)
+        {
+            for (int y = 0; y < dstH; y++)
+            {
+                int sy = (y * srcH) / dstH;
+                byte* sRow = src + sy * srcRowBytes;
+                byte* dRow = dst + y * dstRowBytes;
+                for (int x = 0; x < dstW; x += 2)
+                {
+                    int sx0 = ((x * srcW) / dstW) & ~1;
+                    int sOff = sx0 * 2;
+                    int dOff = x * 2;
+                    dRow[dOff + 0] = sRow[sOff + 0];
+                    dRow[dOff + 1] = sRow[sOff + 1];
+                    dRow[dOff + 2] = sRow[sOff + 2];
+                    dRow[dOff + 3] = sRow[sOff + 3];
+                }
             }
         }
 

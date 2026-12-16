@@ -529,6 +529,7 @@ namespace DecklinkSwitcher
                         settings.WindowMaximized = false;
                     }
                     if (CmbOutput.SelectedItem is DeckLinkDeviceInfo dout) settings.OutputDevice = dout.DisplayName;
+                    if (CmbOutputFormat?.SelectedItem is string outFmt) settings.OutputVideoFormat = outFmt;
                     foreach (var selector in InputSelectors)
                     {
                         if (selector.SelectedDevice != null)
@@ -1024,6 +1025,29 @@ namespace DecklinkSwitcher
                 }
                 
                 CmbOutput.SelectionChanged += (s, e) => { if (IsLoaded) BtnApplySettings.IsEnabled = true; };
+
+                if (CmbOutputFormat != null)
+                {
+                    string[] outFormats =
+                    {
+                        "1080i 50",
+                        "1080i 59.94",
+                        "1080p 25",
+                        "1080p 29.97",
+                        "1080p 30",
+                        "1080p 50",
+                        "1080p 59.94",
+                        "1080p 60",
+                        "720p 50",
+                        "720p 59.94",
+                        "PAL (576i 50)",
+                        "NTSC (486i 59.94)"
+                    };
+                    CmbOutputFormat.ItemsSource = outFormats;
+                    string savedOutFmt = string.IsNullOrWhiteSpace(settings.OutputVideoFormat) ? "1080i 50" : settings.OutputVideoFormat;
+                    CmbOutputFormat.SelectedItem = Array.IndexOf(outFormats, savedOutFmt) >= 0 ? savedOutFmt : "1080i 50";
+                    CmbOutputFormat.SelectionChanged += (s, e) => { if (IsLoaded) BtnApplySettings.IsEnabled = true; };
+                }
                 
                 InputSelectorsControl.ItemsSource = InputSelectors;
                 InputSelectors.Clear();
@@ -1923,9 +1947,11 @@ namespace DecklinkSwitcher
 
             SwitcherPanel.IsEnabled = false;
             CmbOutput.IsEnabled = false;
+            if (CmbOutputFormat != null) CmbOutputFormat.IsEnabled = false;
             InputSelectorsControl.IsEnabled = false;
             BtnApplySettings.IsEnabled = false;
             TxtStatus.Text = "Re-initializing DeckLink...";
+            string selectedOutputFormat = CmbOutputFormat?.SelectedItem?.ToString() ?? "1080i 50";
             
             var selectedInputs = new System.Collections.Generic.List<SelectedInputConfig>();
             foreach (var selector in InputSelectors)
@@ -1948,7 +1974,7 @@ namespace DecklinkSwitcher
                     GC.WaitForPendingFinalizers();
                     Thread.Sleep(120);
 
-                    InitializeDynamicRouting(outInfo, selectedInputs, _bmpOutput);
+                    InitializeDynamicRouting(outInfo, selectedInputs, _bmpOutput, selectedOutputFormat);
                 }
                 catch (Exception ex)
                 {
@@ -1957,6 +1983,7 @@ namespace DecklinkSwitcher
                     {
                         SwitcherPanel.IsEnabled = true;
                         CmbOutput.IsEnabled = true;
+                        if (CmbOutputFormat != null) CmbOutputFormat.IsEnabled = true;
                         InputSelectorsControl.IsEnabled = true;
                         BtnApplySettings.IsEnabled = true;
                         TxtStatus.Text = "Error: " + ex.Message;

@@ -16,6 +16,7 @@ namespace DecklinkSwitcher
         public bool WindowMaximized { get; set; } = false;
         
         public string OutputDevice { get; set; } = "";
+        public string OutputVideoFormat { get; set; } = "1080i 50";
         public System.Collections.Generic.Dictionary<string, string> InputDevices { get; set; } = new();
         public System.Collections.Generic.Dictionary<string, string> InputVideoFormats { get; set; } = new();
         public System.Collections.Generic.Dictionary<string, double> InputAudioLevels { get; set; } = new();
