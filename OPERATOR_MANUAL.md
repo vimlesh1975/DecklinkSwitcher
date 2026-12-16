@@ -59,6 +59,7 @@ Click **`+ Add Source ▾`** at the top-right of the Source Panel to add extra i
 - **`🌐 HTML / Web Page`**: Independent offscreen browser source (60 fps) with URL bar, `Load / Stop`, and `AFV / ON / OFF` audio control.
 - **`▶ YouTube Live / Video`**: Independent YouTube player with L/R meters, gain slider, `Connect / Stop`, automatic PTS-based A/V sync, `AFV / ON / OFF`, and automatic startup reconnect when a URL is saved.
 - **`📡 NDI Source`**: Independent NDI receiver with `🔍` network scan, `Connect / Stop`, gain slider + `%` label, and `AFV / ON / OFF`.
+- **`📷 Virtual Camera (DirectShow)`**: Captures any installed DirectShow virtual camera (such as `OBS Virtual Camera` or `DeckLink Switcher Virtual Camera`) via FFmpeg `dshow`, with device dropdown, refresh (`↻`), and `Connect / Disconnect`.
 - **`📶 SRT Stream`**: Independent SRT receiver with full **SRT Settings** (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase, auto-built URL), `Connect / Stop`, L/R meters, gain slider + `%` label, `AFV / ON / OFF`, and auto-connect on startup.
 - **`🎬 Media / Video File`**: Independent VLC media player with `Select File`, **`Playlist (N)`** multi-clip queue (`Auto-Advance`, `⏮`/`⏭`, `1/N` badge, `-mm:ss` countdown, 5s image playback), `Cue`, unified `Pause / Resume` toggle, `Stop`, `Loop`, seek slider, persistent play state/position, L/R meters, gain slider + `%` label, and `AFV / ON / OFF`.
 - **`📞 Remote Call (WebRTC)`**: Ingests a remote guest via VDO.Ninja / WebRTC with an automatic 2-way return feed. Select **Return Video** (`PGM` or any input/source) and **Return Audio** (`Mix-Minus` [default], `PGM`, `Follow Return Video`, `None`, `Microphone`, `System Audio`, or any individual source).
@@ -131,25 +132,42 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 Located in the **WEB REMOTE & TALLY** panel directly above **OUTPUTS**:
 1. Set the **Port** (default `25000`) and click **START REMOTE**.
 2. Click **Open** (or open the displayed LAN URL on a phone, tablet, or another PC on the same network).
-3. **Switcher Tab**: View the sticky live composited PGM preview (stays pinned at the top while scrolling on mobile), monitor live 48 kHz stereo PGM audio + L/R meters, click output badges (`REC`, `ISO`, `YT1`, `YT2`, `FB`, `NDI`, `SRT`) to start or stop outputs (active outputs prompt for confirmation), toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`, `L3RD`, `SCORE`, `PiP`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
+3. **Switcher Tab**: View the sticky live composited PGM preview (stays pinned at the top while scrolling on mobile), monitor live 48 kHz stereo PGM audio + L/R meters, click output badges (`REC`, `ISO`, `YT1`, `YT2`, `FB`, `NDI`, `VCAM`, `SRT`) to start or stop outputs (active outputs prompt for confirmation), toggle overlays (`HTML CG`, `NDI CG`, `LOGO`, `TICKER`, `BREAKING`, `CLOCK`, `L3RD`, `SCORE`, `PiP`), tap numbered source tiles to switch PGM, or click **`⇅ Rearrange Sources`** to reorder tiles via drag-and-drop (mouse/touch) or `◀` / `▶` buttons.
 4. **Tally Tab**: Displays a full-screen **ON AIR** (red) or **STANDBY** (dark) camera operator tally indicator synced to the live switcher.
 
 ---
 
-## 10. Outputs (Stream, Record, NDI, SRT)
+## 10. Virtual Camera & Instant Replay
+Located directly below **WEB REMOTE & TALLY**:
+- **VIRTUAL CAMERA (`START VIRTUAL CAM`)**:
+  - Exposes DecklinkSwitcher's `1080p25` composited PGM feed as **`DeckLink Switcher Virtual Camera`** using bundled standalone DLLs (`DecklinkSwitcherVirtualCamera64.dll` / `32.dll`, completely independent of OBS Studio — both can run at the same time).
+  - Check **`Mirror Horizontal (Flip L/R)`** to flip the output if needed.
+  - Video-only DirectShow device; pair with a virtual audio cable (e.g. **VB-CABLE**) if you also want PGM audio in Zoom/Teams/Meet.
+- **INSTANT REPLAY (`ARM BUFFER`)**:
+  - Select a persistent **Source** (e.g., `Input 1`) and click **ARM BUFFER** to continuously record a 35-second rolling buffer (`● REC Xs`).
+  - Click **`▶ -10s`**, **`▶ -20s`**, or **`▶ -30s`** to immediately cue and take the replay onto PGM.
+  - Switch speeds live (**`1.0×`**, **`0.5×`**, **`0.25×`** smooth 25 fps interpolated slow-motion), pause/resume (**`⏯`**), or return immediately (**`■ LIVE`**).
+  - Toggle **`Auto-Return to Live`** (automatically switches back to your previous live source when the clip ends) and **`Loop`**.
+
+---
+
+## 11. Outputs (Stream, Record, NDI, SRT, Spout2, UDP, HLS)
 - **Local Recording (`START RECORDING`)**: Records the 1080p composited PGM video + mixed audio to disk (supports MP4, TS, ProRes, XDCAM HD422, and **XDCAM Sony Compatible** `.mxf` with 2 discrete 24-bit 48 kHz mono `pcm_s24le` audio tracks, in Infinite or Interval mode). Uses `Stopwatch`-paced CFR delivery and shows a live status badge (`● OFFLINE` / `● STARTING` / `● REC` / `● ERROR`) and `fps • kbps • speed • file size` readout.
 - **ISO Recording (`START ISO REC`)**: Located right below **RECORDING PROFILES**. Select any individual **Source**, **Audio** (`Follow Video Source`, `PGM Audio`, `Microphone`, `System Audio`, `None`, or any source), **Profile**, and **Directory** to record a clean, un-switched `ISO_<SourceName>_...` file simultaneously alongside PGM recording.
 - **YouTube Streaming 1 & 2 (`START STREAM` / `START STREAM 2`)**: Two independent RTMP stream outputs, each with its own **Server URL** (default `rtmp://a.rtmp.youtube.com/live2/`), **Stream Key**, elapsed timer, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live FFmpeg telemetry (`fps • kbps • speed`). Uses `Stopwatch`-paced CFR delivery (`4500k` / `9000k` VBV) for smooth, buffer-free YouTube ingest.
 - **Facebook Streaming (`START FB STREAM`)**: Dedicated Facebook Live RTMPS output (**Server URL** default `rtmps://live-api-s.facebook.com:443/rtmp/`, **Stream Key**), with the same live status badge, elapsed timer, and FFmpeg `fps • kbps • speed` telemetry.
 - **NDI Output (`START NDI`)**: Publishes the composited PGM feed as an NDI source on your local network.
 - **SRT Output (`START SRT`)**: Streams PGM over SRT (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase) with `Stopwatch`-paced CFR delivery, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live `fps • kbps • speed` telemetry.
+- **Spout2 Output (`START SPOUT2`)**: Shares PGM as a zero-copy GPU texture (`DeckLink Switcher PGM`) via Direct3D11 for OBS (`obs-spout2-plugin`), Resolume, or TouchDesigner on the same PC.
+- **UDP / Multicast (`START UDP`)**: Streams H.264 + AAC MPEG-TS to any `udp://` address (default `udp://239.255.0.1:5000?pkt_size=1316`) for IPTV, VLC, or hardware modulators.
+- **HLS / Browser Stream (`START HLS STREAM`)**: Built-in HTTP + HLS server (default port `25100`) serving a browser player at `http://<LAN-IP>:25100/` and `/stream.m3u8` for VLC, Smart TVs, and mobile devices.
 
 ---
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 - **A YouTube / Media / NDI box is black in Multi-Box**: Ensure you clicked **Connect** / **Play** on that source's tile first; Multi-Box renders live frames once the source starts decoding.
 - **Clicking an offline source does not switch PGM**: Offline or no-signal sources are intentionally blocked from taking PGM to prevent freezing the live output.
-- **DeckLink driver mismatch / COM error (`E_NOINTERFACE`)**: The switcher automatically falls back to **Software Mode** so all software sources, streaming, recording, and Web Remote continue working.
+- **DeckLink driver compatibility (`Desktop Video 14.2.1 – 16.4+`)**: DecklinkSwitcher automatically falls back across `v16.x`, `v15.3.1`, and `v14.2.1` COM interfaces (supporting Desktop Video `15.0` and `14.x` natively), and falls back to **Software Mode** if no compatible output hardware is present.
 - **Audio keeps playing when off-air**: Check that the source's dropdown is set to **`AFV`** (not `ON`).
 - **Source not updating when renamed**: Use the **`✎`** button on the dynamic tile so Multi-Box references update automatically.
 - **Settings Reset**: Close the app and delete or back up `%AppData%\DecklinkSwitcher\decklink_switcher_settings.json`.
