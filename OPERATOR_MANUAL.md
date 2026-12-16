@@ -8,7 +8,7 @@
 ## 2. Quick Start
 1. **Launch** the latest `DecklinkSwitcher_*.exe` from `bin\Release\net10.0-windows\win-x64\`. A **`● LIVE PRODUCTION`** startup splash screen appears while hardware and sources initialize (and a **`● SHUTTING DOWN`** splash screen appears when closing).
 2. **Configure Output & Input Devices** (SETTINGS panel):
-   - Under **OUT**, choose your **DeckLink Output** device (or run in **Software Mode** if no hardware output is selected or if a DeckLink driver version mismatches). Output video format is fixed to **`1080i50`**.
+   - Under **OUT**, choose your **DeckLink Output** device (or run in **Software Mode** if no hardware output is selected or if a DeckLink driver version mismatches) and select the **Output Video Format** (`1080i 50`, `1080i 59.94`, `1080p 25/29.97/30/50/59.94/60`, `720p 50/59.94`, `PAL`, or `NTSC`). Check **`SDI Fill + Key (CG Alpha)`** to output active DSK/CG overlays as synchronized External Keyer Fill + Key SDI signals (`bmdFormat8BitBGRA`) on supported DeckLink cards.
    - Under **IN1 / IN2 / IN3**, map your physical DeckLink input devices and select each input's **Video Format** (e.g., `Auto (Detect)`, `1080i50`, `1080p25`, `720p50`, `PAL`).
 3. Click **Apply Settings & Start** (if auto-start is not enabled) to activate the inputs and source panel. Your previously active PGM source, tile order, and local media state/position are restored automatically.
 4. Click any **Source Tile** (or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked):
@@ -26,7 +26,7 @@
   - **`Cut`**: Instant switch to the selected source.
   - **`Mix`**: Smooth cross-dissolve video transition + synchronized **AFV audio crossfade**.
   - **`Wipe L→R` / `Wipe R→L` / `Wipe T→B` / `Wipe B→T` / `Box Out`**: Directional and center-expanding broadcast wipes (rendered in both the in-app PGM preview and 1080p DeckLink, Fullscreen, Stream, Record, NDI, and SRT outputs).
-  - **`Stinger`**: Plays an alpha-keyed PNG/image sequence over the transition. When **Stinger** is selected, click **`📁`** to choose a folder of image frames (natural-sorted, up to 300 frames). The outgoing source stays underneath for the first 50% and cuts cleanly to the incoming source at the midpoint while the Stinger graphic finishes playing out.
+  - **`Stinger`**: Plays an alpha-keyed PNG/image sequence folder (`📁`) or an alpha-capable video stinger (`.mov`, `.webm`, `.gif`) over the transition. You can configure the **Cut-Point (`25%–75%`)** where the underlying source switches from outgoing to incoming, and optionally attach an **Audio Whoosh** SFX (or clear it with **`🔇 Remove Audio Whoosh`**).
 - **Fullscreen Preview**:
   - Click **`⛶ Fullscreen`**, **double-click** the PGM preview box, or press **`F11`** to send a crisp `1920×1080` program feed (including all overlays) to a secondary monitor (or the current display if only one monitor is connected).
   - Press **`ESC`**, **`F11`**, **double-click** the fullscreen window, or click **`✕ Exit Fullscreen`** to exit.
@@ -113,6 +113,7 @@ All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream
   - **LOWER THIRD**: Speaker/guest lower-third DSK (`Edit` opens presets list with `+ Add`, `Save`, `▲`/`▼`, `✕`, live Title & Subtitle, Accent/Bg/Text colors, Bottom-Left/Center/Right presets, Scale, Opacity, and **Auto-Hide** `Off` or `1–30s`).
   - **SCOREBOARD**: Sports scoreboard & game clock DSK (`Edit` opens Team A/B names & colors, `-1 / +1 / +2 / +3` score buttons, Swap Sides, Reset `0–0`, Period/Half label, Game Clock `MM:SS` Start/Pause/Reset/Count Down/Show, Bg/Text colors, position presets, Scale, and Opacity).
   - **PiP**: Quick Picture-in-Picture corner overlay (`Edit` selects any live source, corner presets `Bottom-Right` / `Bottom-Left` / `Top-Right` / `Top-Left`, Size `12–50%`, Pos X/Y, Opacity `20–100%`, Border `0–10px` + Color, and in-place Crop `L / R / T / B` `0–45%`).
+  - **EQ**: Audio-reactive Spectrum & Waveform visualizer DSK (`Edit` chooses Style: Spectrum Bars / Dual Mirror Bars / Waveform, Bar Count, Primary/Peak/Bg colors, Pos X/Y, Scale, and Opacity) reacting live to PGM audio.
 
 ---
 
@@ -156,7 +157,7 @@ Located directly below **WEB REMOTE & TALLY**:
 - **ISO Recording (`START ISO REC`)**: Located right below **RECORDING PROFILES**. Select any individual **Source**, **Audio** (`Follow Video Source`, `PGM Audio`, `Microphone`, `System Audio`, `None`, or any source), **Profile**, and **Directory** to record a clean, un-switched `ISO_<SourceName>_...` file simultaneously alongside PGM recording.
 - **YouTube Streaming 1 & 2 (`START STREAM` / `START STREAM 2`)**: Two independent RTMP stream outputs, each with its own **Server URL** (default `rtmp://a.rtmp.youtube.com/live2/`), **Stream Key**, elapsed timer, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live FFmpeg telemetry (`fps • kbps • speed`). Uses `Stopwatch`-paced CFR delivery (`4500k` / `9000k` VBV) for smooth, buffer-free YouTube ingest.
 - **Facebook Streaming (`START FB STREAM`)**: Dedicated Facebook Live RTMPS output (**Server URL** default `rtmps://live-api-s.facebook.com:443/rtmp/`, **Stream Key**), with the same live status badge, elapsed timer, and FFmpeg `fps • kbps • speed` telemetry.
-- **NDI Output (`START NDI`)**: Publishes the composited PGM feed as an NDI source on your local network.
+- **NDI Output (`START NDI`)**: Publishes the composited PGM feed as an NDI source on your local network. Toggle **`Fill + Key (BGRA Alpha CG)`** to send only active DSK/CG overlays with a transparent Alpha channel (`FourCC_BGRA`) instead of full PGM video.
 - **SRT Output (`START SRT`)**: Streams PGM over SRT (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase) with `Stopwatch`-paced CFR delivery, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live `fps • kbps • speed` telemetry.
 - **Spout2 Output (`START SPOUT2`)**: Shares PGM as a zero-copy GPU texture (`DeckLink Switcher PGM`) via Direct3D11 for OBS (`obs-spout2-plugin`), Resolume, or TouchDesigner on the same PC.
 - **UDP / Multicast (`START UDP`)**: Streams H.264 + AAC MPEG-TS to any `udp://` address (default `udp://239.255.0.1:5000?pkt_size=1316`) for IPTV, VLC, or hardware modulators.
