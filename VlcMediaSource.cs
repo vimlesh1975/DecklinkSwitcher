@@ -50,7 +50,7 @@ namespace DecklinkSwitcher
             _previewBuffer = Marshal.AllocCoTaskMem(480 * 270 * 4); // BGRA
 
             Core.Initialize();
-            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=0", "--avcodec-fast", "--swscale-mode=0", "--file-caching=1000");
+            _libVlc = new LibVLC("--avcodec-hw=none", "--avcodec-threads=2", "--avcodec-fast", "--swscale-mode=0", "--file-caching=1000");
             _mediaPlayer = new MediaPlayer(_libVlc);
             
             _audioFormatPtr = Marshal.AllocCoTaskMem(4);

@@ -870,7 +870,7 @@ namespace DecklinkSwitcher
                 Kind = "Html",
                 Name = NextExtraSourceName("HTML"),
                 Url = "https://www.google.com",
-                Fps = 60,
+                Fps = 25,
                 AudioState = "AFV"
             };
             AddDynamicExtraSource(cfg);
@@ -6310,7 +6310,7 @@ namespace DecklinkSwitcher
                             {
                                 // Keep _latestPgmFrame fresh for streaming loop
                                 UpdatePgmPreviewSynthetic();
-                                if (++compositeThumbTick >= 6)
+                                if (++compositeThumbTick >= 15)
                                 {
                                     compositeThumbTick = 0;
                                     RefreshAllChromaKeyThumbnails(ref compositeThumbTick, force: true);

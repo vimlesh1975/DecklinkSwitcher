@@ -364,7 +364,10 @@ namespace DecklinkSwitcher
                     {
                         int h = _reusableOutputFrame.GetHeight();
                         int outRowBytes = _reusableOutputFrame.GetRowBytes();
-                        uyvyBytes = new byte[outRowBytes * h];
+                        int outLen = outRowBytes * h;
+                        if (_scheduleUyvyBuf == null || _scheduleUyvyBuf.Length != outLen)
+                            _scheduleUyvyBuf = new byte[outLen];
+                        uyvyBytes = _scheduleUyvyBuf;
                         var buf = (IDeckLinkVideoBuffer)_reusableOutputFrame; 
                         buf.StartAccess(_BMDBufferAccessFlags.bmdBufferAccessRead); 
                         buf.GetBytes(out IntPtr uyvyPtr); 
@@ -490,6 +493,7 @@ namespace DecklinkSwitcher
         private double _audioPhase = 0;
         public volatile bool IsCompositeInput = false;
         private byte[]? _latestCompositeUyvy1080;
+        private byte[]? _scheduleUyvyBuf;
 
         public byte[]? GetLatestCompositeUyvy1080() => _latestCompositeUyvy1080;
 
