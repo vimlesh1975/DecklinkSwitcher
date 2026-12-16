@@ -17,6 +17,7 @@ namespace DecklinkSwitcher
     {
         public const int BandCount = 24;
         private readonly object _lock = new object();
+        private readonly object _renderLock = new object();
         private readonly float[] _bands = new float[BandCount];
         private readonly float[] _peaks = new float[BandCount];
         private readonly float[] _barFreqsHz =
@@ -101,6 +102,15 @@ namespace DecklinkSwitcher
         }
 
         public void EnsureRendered(bool force = false)
+        {
+            if (!IsEnabled) return;
+            lock (_renderLock)
+            {
+                EnsureRenderedLocked(force);
+            }
+        }
+
+        private void EnsureRenderedLocked(bool force)
         {
             if (!IsEnabled) return;
             long now = Environment.TickCount64;
@@ -288,58 +298,63 @@ namespace DecklinkSwitcher
         public unsafe void BlendOntoUyvy1080(byte* uyvyBuffer)
         {
             if (!IsEnabled || uyvyBuffer == null) return;
-            EnsureRendered(false);
 
-            byte[]? yArr = _boxY;
-            byte[]? uArr = _boxU;
-            byte[]? vArr = _boxV;
-            byte[]? aArr = _boxA;
-            int bx = _boxX, by = _boxYPos, bw = _boxW, bh = _boxH;
-            if (yArr == null || uArr == null || vArr == null || aArr == null || bw <= 0 || bh <= 0) return;
-
-            for (int row = 0; row < bh; row++)
+            lock (_renderLock)
             {
-                int dy = by + row;
-                if (dy < 0 || dy >= 1080) continue;
-                byte* dstRow = uyvyBuffer + dy * 1920 * 2 + bx * 2;
-                int srcRow = row * bw;
+                EnsureRenderedLocked(false);
 
-                for (int col = 0; col < bw; col += 2)
+                byte[]? yArr = _boxY;
+                byte[]? uArr = _boxU;
+                byte[]? vArr = _boxV;
+                byte[]? aArr = _boxA;
+                int bx = _boxX, by = _boxYPos, bw = _boxW, bh = _boxH;
+                if (yArr == null || uArr == null || vArr == null || aArr == null || bw <= 0 || bh <= 0) return;
+                if (bx < 0 || bx + bw > 1920 || yArr.Length < bw * bh || aArr.Length < bw * bh) return;
+
+                for (int row = 0; row < bh; row++)
                 {
-                    int i0 = srcRow + col;
-                    int i1 = i0 + 1;
-                    byte a0 = aArr[i0];
-                    byte a1 = aArr[i1];
-                    if ((a0 | a1) == 0) continue;
+                    int dy = by + row;
+                    if (dy < 0 || dy >= 1080) continue;
+                    byte* dstRow = uyvyBuffer + dy * 1920 * 2 + bx * 2;
+                    int srcRow = row * bw;
 
-                    int di = col * 2;
-                    byte bgU = dstRow[di];
-                    byte bgY0 = dstRow[di + 1];
-                    byte bgV = dstRow[di + 2];
-                    byte bgY1 = dstRow[di + 3];
-
-                    if (a0 == 255)
-                        dstRow[di + 1] = yArr[i0];
-                    else if (a0 > 0)
-                        dstRow[di + 1] = (byte)((yArr[i0] * a0 + bgY0 * (255 - a0)) / 255);
-
-                    if (a1 == 255)
-                        dstRow[di + 3] = yArr[i1];
-                    else if (a1 > 0)
-                        dstRow[di + 3] = (byte)((yArr[i1] * a1 + bgY1 * (255 - a1)) / 255);
-
-                    int aAvg = (a0 + a1) >> 1;
-                    if (aAvg == 255)
+                    for (int col = 0; col < bw; col += 2)
                     {
-                        dstRow[di] = (byte)((uArr[i0] + uArr[i1]) >> 1);
-                        dstRow[di + 2] = (byte)((vArr[i0] + vArr[i1]) >> 1);
-                    }
-                    else if (aAvg > 0)
-                    {
-                        int fgU = (uArr[i0] + uArr[i1]) >> 1;
-                        int fgV = (vArr[i0] + vArr[i1]) >> 1;
-                        dstRow[di] = (byte)((fgU * aAvg + bgU * (255 - aAvg)) / 255);
-                        dstRow[di + 2] = (byte)((fgV * aAvg + bgV * (255 - aAvg)) / 255);
+                        int i0 = srcRow + col;
+                        int i1 = i0 + 1;
+                        byte a0 = aArr[i0];
+                        byte a1 = aArr[i1];
+                        if ((a0 | a1) == 0) continue;
+
+                        int di = col * 2;
+                        byte bgU = dstRow[di];
+                        byte bgY0 = dstRow[di + 1];
+                        byte bgV = dstRow[di + 2];
+                        byte bgY1 = dstRow[di + 3];
+
+                        if (a0 == 255)
+                            dstRow[di + 1] = yArr[i0];
+                        else if (a0 > 0)
+                            dstRow[di + 1] = (byte)((yArr[i0] * a0 + bgY0 * (255 - a0)) / 255);
+
+                        if (a1 == 255)
+                            dstRow[di + 3] = yArr[i1];
+                        else if (a1 > 0)
+                            dstRow[di + 3] = (byte)((yArr[i1] * a1 + bgY1 * (255 - a1)) / 255);
+
+                        int aAvg = (a0 + a1) >> 1;
+                        if (aAvg == 255)
+                        {
+                            dstRow[di] = (byte)((uArr[i0] + uArr[i1]) >> 1);
+                            dstRow[di + 2] = (byte)((vArr[i0] + vArr[i1]) >> 1);
+                        }
+                        else if (aAvg > 0)
+                        {
+                            int fgU = (uArr[i0] + uArr[i1]) >> 1;
+                            int fgV = (vArr[i0] + vArr[i1]) >> 1;
+                            dstRow[di] = (byte)((fgU * aAvg + bgU * (255 - aAvg)) / 255);
+                            dstRow[di + 2] = (byte)((fgV * aAvg + bgV * (255 - aAvg)) / 255);
+                        }
                     }
                 }
             }
@@ -348,8 +363,14 @@ namespace DecklinkSwitcher
         public byte[]? GetPreviewBgra480()
         {
             if (!IsEnabled) return null;
-            EnsureRendered(false);
-            return _previewBgra480;
+            lock (_renderLock)
+            {
+                EnsureRenderedLocked(false);
+                if (_previewBgra480 == null) return null;
+                byte[] copy = new byte[_previewBgra480.Length];
+                Buffer.BlockCopy(_previewBgra480, 0, copy, 0, copy.Length);
+                return copy;
+            }
         }
 
         private static GraphicsPath RoundedRect(RectangleF bounds, float radius)
