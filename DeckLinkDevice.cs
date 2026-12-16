@@ -34,7 +34,10 @@ namespace DecklinkSwitcher
 
         public System.Windows.Media.Imaging.WriteableBitmap PreviewBitmap;
         private int _lastPreviewTicks = 0;
+        private int _lastAudioMeterTicks = 0;
         private byte[] _previewBuffer = new byte[480 * 270 * 4];
+        private byte[] _previewBufferAlt = new byte[480 * 270 * 4];
+        private bool _useAltPreviewBuffer = false;
 
         public Action<IDeckLinkVideoInputFrame, IDeckLinkAudioInputPacket> OnVideoAndAudioArrived;
         public Action<int, int> OnAudioLevelArrived;
@@ -789,19 +792,20 @@ namespace DecklinkSwitcher
                                 }
                             }
                             
+                            byte[] activePrevBuf = _useAltPreviewBuffer ? _previewBufferAlt : _previewBuffer;
+                            _useAltPreviewBuffer = !_useAltPreviewBuffer;
                             unsafe 
                             {
-                                fixed (byte* dest = _previewBuffer)
+                                fixed (byte* dest = activePrevBuf)
                                 {
                                     ConvertUYVYToBGRA_Downsampled(inputBuffer, width, height, srcRowBytes, (IntPtr)dest, 480, 270, 480 * 4);
                                 }
                             }
                             
-                            byte[] bufferCopy = (byte[])_previewBuffer.Clone();
                             Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                             {
-                                PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bufferCopy, 480 * 4, 0);
-                                OnPreviewBufferUpdated?.Invoke(bufferCopy);
+                                PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), activePrevBuf, 480 * 4, 0);
+                                OnPreviewBufferUpdated?.Invoke(activePrevBuf);
                             }));
                         }
                         finally
@@ -824,8 +828,10 @@ namespace DecklinkSwitcher
                         }
                         MainWindow.PushAudioPacket(_roleName, arr);
 
-                        if (OnAudioLevelArrived != null && Environment.TickCount - _lastPreviewTicks <= 200) 
+                        int nowAudioTicks = Environment.TickCount;
+                        if (OnAudioLevelArrived != null && unchecked(nowAudioTicks - _lastAudioMeterTicks) >= 80) 
                         {
+                            _lastAudioMeterTicks = nowAudioTicks;
                             unsafe 
                             {
                                 short* samples = (short*)audioPtr.ToPointer();
