@@ -585,8 +585,6 @@ namespace DecklinkSwitcher
         }
 
         public static volatile bool DeckLinkFillKeyMode = false;
-        private static byte[][]? _ndiBgraRing;
-        private static int _ndiBgraRingIdx = 0;
 
         private void ChkDeckLinkFillKey_Changed(object sender, RoutedEventArgs e)
         {
@@ -1339,85 +1337,10 @@ namespace DecklinkSwitcher
 
 
         public static void OutputProgramAudioAndVideo(IntPtr modifiedAudioBuffer, uint audioSampleCount, byte[] uyvyBytes, bool writeSystemAudio = true)
-        {
-            if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
-            {
-            if (writeSystemAudio) SystemAudioPlayer.WriteAudio(modifiedAudioBuffer, audioSampleCount);
-                if (YtStreamer.IsStreaming || YtStreamer2.IsStreaming || FbStreamer.IsStreaming || LclRecorder.IsRecording || NdiOut.IsRunning || SrtOut.IsStreaming || UdpOut.IsStreaming || HlsOut.IsStreaming)
-                {
-                    byte[] audBytes = new byte[audioSampleCount * 4];
-                    System.Runtime.InteropServices.Marshal.Copy(modifiedAudioBuffer, audBytes, 0, audBytes.Length);
-                    if (YtStreamer.IsStreaming) YtStreamer.PushFrame(audBytes, uyvyBytes);
-                    if (YtStreamer2.IsStreaming) YtStreamer2.PushFrame(audBytes, uyvyBytes);
-                    if (FbStreamer.IsStreaming) FbStreamer.PushFrame(audBytes, uyvyBytes);
-                    if (LclRecorder.IsRecording) LclRecorder.PushFrame(audBytes, uyvyBytes);
-                    if (NdiOut.IsRunning)
-                    {
-                        if (NdiOut.FillKeyAlphaMode)
-                        {
-                            byte[] srcBgra = RenderOverlaysBgra1080();
-                            if (_ndiBgraRing == null)
-                            {
-                                _ndiBgraRing = new byte[4][];
-                                for (int r = 0; r < 4; r++) _ndiBgraRing[r] = new byte[1920 * 1080 * 4];
-                            }
-                            int idx = (_ndiBgraRingIdx++) & 3;
-                            Buffer.BlockCopy(srcBgra, 0, _ndiBgraRing[idx], 0, srcBgra.Length);
-                            NdiOut.PushFrame(audBytes, _ndiBgraRing[idx]);
-                        }
-                        else
-                        {
-                            NdiOut.PushFrame(audBytes, uyvyBytes);
-                        }
-                    }
-                    if (SrtOut.IsStreaming) SrtOut.PushFrame(audBytes, uyvyBytes);
-                    if (UdpOut.IsStreaming) UdpOut.PushFrame(audBytes, uyvyBytes);
-                    if (HlsOut.IsStreaming) HlsOut.PushFrame(audBytes, uyvyBytes);
-                }
-            }
-
-            if (VirtualCamOut.IsRunning && uyvyBytes != null) VirtualCamOut.PushFrame(uyvyBytes);
-            if (SpoutOut.IsRunning && uyvyBytes != null) SpoutOut.PushFrame(uyvyBytes);
-            PushFullscreenPreviewFrame(uyvyBytes);
-        }
+            => OutputManager.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, writeSystemAudio);
 
         public static void PushFullscreenPreviewFrame(byte[]? uyvyBytes)
-        {
-            if (uyvyBytes != null && CallReturnBridge.HasAnyActivePublisher())
-            {
-                CallReturnBridge.UpdatePgmCompositedUyvy1080(uyvyBytes);
-            }
-            if (IsFullscreenPreviewActive && uyvyBytes != null && uyvyBytes.Length == 1920 * 1080 * 2 && _bmpFullscreenOutput != null)
-            {
-                if (Interlocked.CompareExchange(ref _fullscreenFramePending, 1, 0) == 0)
-                {
-                    try
-                    {
-                        if (_fullscreenBgraBuffer == null || _fullscreenBgraBuffer.Length != 1920 * 1080 * 4)
-                            _fullscreenBgraBuffer = new byte[1920 * 1080 * 4];
-
-                        ConvertUyvy1080ToBgra1080(uyvyBytes, _fullscreenBgraBuffer);
-
-                        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            try
-                            {
-                                _bmpFullscreenOutput?.WritePixels(new Int32Rect(0, 0, 1920, 1080), _fullscreenBgraBuffer, 1920 * 4, 0);
-                            }
-                            catch { }
-                            finally
-                            {
-                                Interlocked.Exchange(ref _fullscreenFramePending, 0);
-                            }
-                        }), System.Windows.Threading.DispatcherPriority.Render);
-                    }
-                    catch
-                    {
-                        Interlocked.Exchange(ref _fullscreenFramePending, 0);
-                    }
-                }
-            }
-        }
+            => OutputManager.PushFullscreenPreviewFrame(uyvyBytes);
 
     }
 }

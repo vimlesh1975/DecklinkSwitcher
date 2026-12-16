@@ -79,9 +79,10 @@ namespace DecklinkSwitcher
         public static AudioState StateSystemAudio = AudioState.AFV;
         private FullscreenPreviewWindow? _fullscreenWindow;
         public static volatile bool IsFullscreenPreviewActive = false;
-        private static System.Windows.Media.Imaging.WriteableBitmap? _bmpFullscreenOutput;
-        private static byte[]? _fullscreenBgraBuffer;
-        private static int _fullscreenFramePending = 0;
+        internal static System.Windows.Media.Imaging.WriteableBitmap? _bmpFullscreenOutput;
+        internal static System.Windows.Media.Imaging.WriteableBitmap? FullscreenBitmap => _bmpFullscreenOutput;
+        internal static byte[]? _fullscreenBgraBuffer;
+        internal static int _fullscreenFramePending = 0;
         
         private VlcMediaSource _mediaSource;
         private YouTubeSource _youtubeSource;
