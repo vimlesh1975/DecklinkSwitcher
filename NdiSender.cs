@@ -22,6 +22,7 @@ namespace DecklinkSwitcher
         private Task? _feedTask;
 
         public bool IsRunning { get; private set; }
+        public volatile bool FillKeyAlphaMode = false;
         public string StreamName { get; private set; } = "DeckLink Switcher - Program";
         public Action<string>? OnLog;
 
@@ -182,18 +183,19 @@ namespace DecklinkSwitcher
                     {
                         fixed (byte* pVid = frame)
                         {
+                            bool isBgra = frame.Length == Width * Height * 4;
                             var vf = new NdiInterop.NDIlib_video_frame_v2_t
                             {
                                 xres = Width,
                                 yres = Height,
-                                FourCC = NdiInterop.FourCC_UYVY,
+                                FourCC = isBgra ? NdiInterop.FourCC_BGRA : NdiInterop.FourCC_UYVY,
                                 frame_rate_N = FramerateN,
                                 frame_rate_D = FramerateD,
                                 picture_aspect_ratio = 16.0f / 9.0f,
                                 frame_format_type = 1, // Progressive
                                 timecode = NdiInterop.TimecodeSynthesize,
                                 p_data = (IntPtr)pVid,
-                                line_stride_in_bytes = Width * 2,
+                                line_stride_in_bytes = isBgra ? Width * 4 : Width * 2,
                                 p_metadata = IntPtr.Zero,
                                 timestamp = 0
                             };
@@ -276,7 +278,8 @@ namespace DecklinkSwitcher
                 {
                     if (_videoQueue.Count < 3)
                     {
-                        try { _videoQueue.TryAdd((byte[])blackFrame.Clone(), 0); } catch { }
+                        byte[] fallback = FillKeyAlphaMode ? new byte[Width * Height * 4] : (byte[])blackFrame.Clone();
+                        try { _videoQueue.TryAdd(fallback, 0); } catch { }
                     }
                     if (_audioQueue.Count < 5)
                     {

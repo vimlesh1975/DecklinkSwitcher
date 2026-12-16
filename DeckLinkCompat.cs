@@ -246,4 +246,24 @@ namespace DecklinkSwitcher
             else buffer = IntPtr.Zero;
         }
     }
+
+    internal sealed class DeckLinkKeyerCompat
+    {
+        private readonly IDeckLinkKeyer? _keyer;
+
+        private DeckLinkKeyerCompat(IDeckLinkKeyer keyer)
+        {
+            _keyer = keyer;
+        }
+
+        public static DeckLinkKeyerCompat? TryWrap(IDeckLink? deckLink)
+        {
+            if (deckLink is IDeckLinkKeyer keyer) return new DeckLinkKeyerCompat(keyer);
+            return null;
+        }
+
+        public void Enable(int isExternal) => _keyer?.Enable(isExternal);
+        public void SetLevel(byte level) => _keyer?.SetLevel(level);
+        public void Disable() => _keyer?.Disable();
+    }
 }

@@ -584,6 +584,49 @@ namespace DecklinkSwitcher
             }
         }
 
+        public static volatile bool DeckLinkFillKeyMode = false;
+        private static byte[][]? _ndiBgraRing;
+        private static int _ndiBgraRingIdx = 0;
+
+        private void ChkDeckLinkFillKey_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkDeckLinkFillKey?.IsChecked == true;
+            DeckLinkFillKeyMode = enabled;
+
+            var settings = AppSettings.Load();
+            settings.DeckLinkFillKeyMode = enabled;
+            settings.Save();
+
+            if (_activeOutput != null)
+            {
+                bool ok = _activeOutput.SetFillKeyMode(enabled);
+                if (enabled && !ok)
+                {
+                    TxtStatus.Text = "DeckLink card does not support External Fill+Key; using normal PGM output.";
+                    return;
+                }
+            }
+            TxtStatus.Text = enabled
+                ? "DeckLink SDI Fill + Key (CG Alpha) enabled."
+                : "DeckLink SDI Fill + Key disabled (normal PGM output).";
+        }
+
+        private void ChkNdiFillKey_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkNdiFillKey?.IsChecked == true;
+            NdiOut.FillKeyAlphaMode = enabled;
+
+            var settings = AppSettings.Load();
+            settings.NdiFillKeyMode = enabled;
+            settings.Save();
+
+            TxtStatus.Text = enabled
+                ? "NDI Fill + Key (BGRA Alpha CG) enabled."
+                : "NDI Fill + Key disabled (normal PGM UYVY).";
+        }
+
         private void BtnNdi_Click(object sender, RoutedEventArgs e)
         {
             if (NdiOut.IsRunning)
@@ -1308,7 +1351,25 @@ namespace DecklinkSwitcher
                     if (YtStreamer2.IsStreaming) YtStreamer2.PushFrame(audBytes, uyvyBytes);
                     if (FbStreamer.IsStreaming) FbStreamer.PushFrame(audBytes, uyvyBytes);
                     if (LclRecorder.IsRecording) LclRecorder.PushFrame(audBytes, uyvyBytes);
-                    if (NdiOut.IsRunning) NdiOut.PushFrame(audBytes, uyvyBytes);
+                    if (NdiOut.IsRunning)
+                    {
+                        if (NdiOut.FillKeyAlphaMode)
+                        {
+                            byte[] srcBgra = RenderOverlaysBgra1080();
+                            if (_ndiBgraRing == null)
+                            {
+                                _ndiBgraRing = new byte[4][];
+                                for (int r = 0; r < 4; r++) _ndiBgraRing[r] = new byte[1920 * 1080 * 4];
+                            }
+                            int idx = (_ndiBgraRingIdx++) & 3;
+                            Buffer.BlockCopy(srcBgra, 0, _ndiBgraRing[idx], 0, srcBgra.Length);
+                            NdiOut.PushFrame(audBytes, _ndiBgraRing[idx]);
+                        }
+                        else
+                        {
+                            NdiOut.PushFrame(audBytes, uyvyBytes);
+                        }
+                    }
                     if (SrtOut.IsStreaming) SrtOut.PushFrame(audBytes, uyvyBytes);
                     if (UdpOut.IsStreaming) UdpOut.PushFrame(audBytes, uyvyBytes);
                     if (HlsOut.IsStreaming) HlsOut.PushFrame(audBytes, uyvyBytes);

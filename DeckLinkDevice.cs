@@ -16,6 +16,11 @@ namespace DecklinkSwitcher
         private IDeckLink _deckLink;
         private DeckLinkInputCompat? _deckLinkInput;
         private DeckLinkOutputCompat? _deckLinkOutput;
+        private DeckLinkKeyerCompat? _deckLinkKeyer;
+        private volatile bool _fillKeyMode;
+        private volatile bool _fillKeyHwActive;
+        private object? _reusableFillKeyFrame;
+        private readonly object _fillKeyLock = new object();
         private bool _isCapturing = false;
         private bool _isPlaying = false;
         private int _frameCount = 0;
@@ -49,6 +54,57 @@ namespace DecklinkSwitcher
             _deckLink = deckLink;
             _deckLinkInput = DeckLinkInputCompat.TryWrap(_deckLink);
             _deckLinkOutput = DeckLinkOutputCompat.TryWrap(_deckLink);
+            _deckLinkKeyer = DeckLinkKeyerCompat.TryWrap(_deckLink);
+        }
+
+        public bool IsFillKeyMode => _fillKeyMode;
+
+        public bool SetFillKeyMode(bool enabled)
+        {
+            lock (_fillKeyLock)
+            {
+                _fillKeyMode = enabled;
+                if (!_isPlaying || _deckLinkOutput == null)
+                {
+                    _fillKeyHwActive = false;
+                    return true;
+                }
+
+                if (enabled)
+                {
+                    if (_deckLinkKeyer == null)
+                    {
+                        _fillKeyHwActive = false;
+                        MainWindow.Log($"[{_roleName}] Hardware External Keyer (IDeckLinkKeyer) is not supported by this DeckLink card. Using normal PGM output.");
+                        return false;
+                    }
+                    try
+                    {
+                        _deckLinkKeyer.Enable(1);
+                        _deckLinkKeyer.SetLevel(255);
+                        if (_reusableFillKeyFrame == null)
+                        {
+                            _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 4, _BMDPixelFormat.bmdFormat8BitBGRA, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableFillKeyFrame);
+                        }
+                        _fillKeyHwActive = _reusableFillKeyFrame != null;
+                        MainWindow.Log($"[{_roleName}] DeckLink External Fill+Key ENABLED (bmdFormat8BitBGRA).");
+                        return _fillKeyHwActive;
+                    }
+                    catch (Exception ex)
+                    {
+                        _fillKeyHwActive = false;
+                        MainWindow.Log($"[{_roleName}] Failed to enable External Fill+Key: {ex.Message}");
+                        return false;
+                    }
+                }
+                else
+                {
+                    _fillKeyHwActive = false;
+                    try { _deckLinkKeyer?.Disable(); } catch { }
+                    MainWindow.Log($"[{_roleName}] DeckLink External Fill+Key DISABLED (normal PGM UYVY).");
+                    return true;
+                }
+            }
         }
 
         private _BMDDisplayMode _currentDisplayMode = _BMDDisplayMode.bmdModeHD1080i50;
@@ -192,6 +248,10 @@ namespace DecklinkSwitcher
                 _deckLinkAudioTask = Task.Run(DeckLinkAudioOutputWorker);
                 _systemAudioTask = Task.Run(SystemAudioOutputWorker);
                 _isPlaying = true;
+                if (MainWindow.DeckLinkFillKeyMode)
+                {
+                    SetFillKeyMode(true);
+                }
                 return true;
             }
             catch (Exception ex)
@@ -217,9 +277,12 @@ namespace DecklinkSwitcher
             try { _systemAudioQueue.CompleteAdding(); } catch { }
             try { _deckLinkAudioTask?.Wait(250); } catch { }
             try { _systemAudioTask?.Wait(250); } catch { }
+            try { _deckLinkKeyer?.Disable(); } catch { }
+            _fillKeyHwActive = false;
             try { _deckLinkOutput?.DisableVideoOutput(); } catch { }
             try { _deckLinkOutput?.DisableAudioOutput(); } catch { }
             _reusableOutputFrame = null;
+            _reusableFillKeyFrame = null;
         }
 
         private void QueueAudioOutput(IntPtr audioBuffer, uint sampleCount)
@@ -268,6 +331,34 @@ namespace DecklinkSwitcher
             foreach (var packet in _systemAudioQueue.GetConsumingEnumerable())
             {
                 SystemAudioPlayer.WriteAudio(packet.Data, packet.SampleCount);
+            }
+        }
+
+        private void DisplayActiveDeckLinkFrame()
+        {
+            if (_deckLinkOutput == null) return;
+            if (_fillKeyMode && _fillKeyHwActive && _reusableFillKeyFrame != null)
+            {
+                try
+                {
+                    DeckLinkFrameCompat.StartAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                    try
+                    {
+                        DeckLinkFrameCompat.GetBytes(_reusableFillKeyFrame, out IntPtr bgraPtr);
+                        MainWindow.RenderOverlaysBgra1080(bgraPtr);
+                    }
+                    finally
+                    {
+                        DeckLinkFrameCompat.EndAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                    }
+                    _deckLinkOutput.DisplayVideoFrameSync(_reusableFillKeyFrame);
+                    return;
+                }
+                catch { }
+            }
+            if (_reusableOutputFrame != null)
+            {
+                try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
             }
         }
 
@@ -373,7 +464,7 @@ namespace DecklinkSwitcher
                         if (isBlack) MainWindow.Log("WARNING: uyvyBytes is BLANK in Task.Run!");
                     }
 
-                    try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                    DisplayActiveDeckLinkFrame();
                     if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
                     {
                         MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);
@@ -458,7 +549,7 @@ namespace DecklinkSwitcher
                         if (isBlack) MainWindow.Log("WARNING: uyvyBytes is BLANK in Task.Run!");
                     }
 
-                    try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                    DisplayActiveDeckLinkFrame();
 
 
                     if (modifiedAudioBuffer != IntPtr.Zero && mixedSampleCount > 0)
@@ -679,7 +770,7 @@ namespace DecklinkSwitcher
                         DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
                     }
 
-                    try { _deckLinkOutput.DisplayVideoFrameSync(_reusableOutputFrame); } catch { }
+                    DisplayActiveDeckLinkFrame();
                     if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
                     {
                         MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);

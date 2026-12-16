@@ -1429,6 +1429,10 @@ namespace DecklinkSwitcher
                 SrtOut.OnLog = Log;
                 SrtOut.OnStateChanged = (isStreaming) => Application.Current.Dispatcher.BeginInvoke(() => UpdateSrtUiState(isStreaming));
                 TxtNdiName.Text = string.IsNullOrWhiteSpace(settings.NdiStreamName) ? "DeckLink Switcher - Program" : settings.NdiStreamName;
+                DeckLinkFillKeyMode = settings.DeckLinkFillKeyMode;
+                NdiOut.FillKeyAlphaMode = settings.NdiFillKeyMode;
+                if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
+                if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

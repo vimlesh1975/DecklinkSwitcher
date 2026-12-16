@@ -360,6 +360,73 @@ namespace DecklinkSwitcher
             }
         }
 
+        public unsafe void BlendOntoBgra1080(byte* bgraBuffer)
+        {
+            if (!IsEnabled || bgraBuffer == null) return;
+
+            lock (_renderLock)
+            {
+                EnsureRenderedLocked(false);
+
+                byte[]? yArr = _boxY;
+                byte[]? uArr = _boxU;
+                byte[]? vArr = _boxV;
+                byte[]? aArr = _boxA;
+                int bx = _boxX, by = _boxYPos, bw = _boxW, bh = _boxH;
+                if (yArr == null || uArr == null || vArr == null || aArr == null || bw <= 0 || bh <= 0) return;
+                if (bx < 0 || bx + bw > 1920 || yArr.Length < bw * bh || aArr.Length < bw * bh) return;
+
+                for (int row = 0; row < bh; row++)
+                {
+                    int dy = by + row;
+                    if (dy < 0 || dy >= 1080) continue;
+                    byte* dstRow = bgraBuffer + dy * 1920 * 4 + bx * 4;
+                    int srcRow = row * bw;
+
+                    for (int col = 0; col < bw; col++)
+                    {
+                        int idx = srcRow + col;
+                        byte a = aArr[idx];
+                        if (a == 0) continue;
+
+                        int y = yArr[idx] - 16;
+                        int u = uArr[idx] - 128;
+                        int v = vArr[idx] - 128;
+                        int c = 298 * y;
+                        int r = (c + 409 * v + 128) >> 8;
+                        int g = (c - 100 * u - 208 * v + 128) >> 8;
+                        int b = (c + 516 * u + 128) >> 8;
+
+                        byte sb = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
+                        byte sg = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
+                        byte sr = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
+
+                        int di = col * 4;
+                        byte dstA = dstRow[di + 3];
+                        if (dstA == 0 || a == 255)
+                        {
+                            dstRow[di + 0] = sb;
+                            dstRow[di + 1] = sg;
+                            dstRow[di + 2] = sr;
+                            dstRow[di + 3] = a;
+                        }
+                        else
+                        {
+                            int invA = 255 - a;
+                            int outA = a + ((dstA * invA + 127) / 255);
+                            if (outA > 0)
+                            {
+                                dstRow[di + 0] = (byte)((sb * a * 255 + dstRow[di + 0] * dstA * invA) / (outA * 255));
+                                dstRow[di + 1] = (byte)((sg * a * 255 + dstRow[di + 1] * dstA * invA) / (outA * 255));
+                                dstRow[di + 2] = (byte)((sr * a * 255 + dstRow[di + 2] * dstA * invA) / (outA * 255));
+                                dstRow[di + 3] = (byte)outA;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         public byte[]? GetPreviewBgra480()
         {
             if (!IsEnabled) return null;
