@@ -578,6 +578,7 @@
                                                             <Image Name="PreviewClockOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewLowerThirdOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewScoreboardOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
                                                         <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -618,6 +619,7 @@
                                                     <MenuItem Header="📁 Load PNG Sequence Folder..." Click="MenuLoadStingerFolder_Click"/>
                                                     <Separator/>
                                                     <MenuItem Header="🔊 Load Audio Whoosh (.wav / .mp3)..." Click="MenuLoadStingerAudio_Click"/>
+                                                    <MenuItem Header="🔇 Remove Audio Whoosh" Click="MenuClearStingerAudio_Click"/>
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                         </Button>
@@ -720,6 +722,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
                             <Border Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
@@ -803,6 +807,19 @@
                                     <TextBlock Name="TxtPipSummary" Text="No source" Visibility="Collapsed"/>
                                     <Button Name="BtnOpenPipEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenPipEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Quick PiP Overlay DSK Editor"/>
                                     <Button Name="BtnTogglePip" Grid.Column="2" Content="PiP: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnTogglePip_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="12" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Audio-Reactive Spectrum / Waveform Overlay">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="EQ" FontSize="11" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <Button Name="BtnOpenVisualizerEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenVisualizerEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Audio Visualizer DSK Editor"/>
+                                    <Button Name="BtnToggleVisualizer" Grid.Column="2" Content="EQ: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleVisualizer_Click" Cursor="Hand"/>
                                 </Grid>
                             </Border>
                         </Grid>

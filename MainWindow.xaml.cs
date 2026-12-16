@@ -112,6 +112,7 @@ namespace DecklinkSwitcher
         public static UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
         public static HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
         public static InstantReplayEngine ReplayEngine = new InstantReplayEngine();
+        public static AudioVisualizerEngine VisualizerEngine = new AudioVisualizerEngine();
         public static volatile string ReplaySourceKey = "Input 1";
         public static SrtStreamer SrtOut = new SrtStreamer();
         
@@ -647,6 +648,15 @@ namespace DecklinkSwitcher
                     if (TxtSpoutName != null) settings.SpoutSenderName = TxtSpoutName.Text.Trim();
                     if (TxtUdpUrl != null) settings.UdpOutputUrl = TxtUdpUrl.Text.Trim();
                     if (TxtHlsPort != null && int.TryParse(TxtHlsPort.Text.Trim(), out int hlsP) && hlsP > 0) settings.HlsPort = hlsP;
+                    settings.VisualizerEnabled = VisualizerEngine.IsEnabled;
+                    settings.VisualizerStyle = (int)VisualizerEngine.Style;
+                    settings.VisualizerLabel = VisualizerEngine.LabelText;
+                    settings.VisualizerColorHex = VisualizerEngine.PrimaryColorHex;
+                    settings.VisualizerPosXPercent = VisualizerEngine.PosXPercent;
+                    settings.VisualizerPosYPercent = VisualizerEngine.PosYPercent;
+                    settings.VisualizerScalePercent = VisualizerEngine.ScalePercent;
+                    settings.VisualizerSensitivityPercent = VisualizerEngine.SensitivityPercent;
+                    settings.VisualizerOpacityPercent = VisualizerEngine.OpacityPercent;
                     if (CmbIsoAudio?.SelectedItem != null) settings.IsoRecordingAudio = CmbIsoAudio.SelectedItem.ToString() ?? "Follow Video Source";
                     if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition isoProf) settings.IsoRecordingProfile = isoProf.DisplayName;
                     if (TxtIsoDirectory != null) settings.IsoRecordingDirectory = TxtIsoDirectory.Text.Trim();
@@ -1379,6 +1389,15 @@ namespace DecklinkSwitcher
                 if (TxtSpoutName != null) TxtSpoutName.Text = string.IsNullOrWhiteSpace(settings.SpoutSenderName) ? "DeckLink Switcher PGM" : settings.SpoutSenderName;
                 if (TxtUdpUrl != null) TxtUdpUrl.Text = string.IsNullOrWhiteSpace(settings.UdpOutputUrl) ? "udp://239.255.0.1:5000?pkt_size=1316" : settings.UdpOutputUrl;
                 if (TxtHlsPort != null) TxtHlsPort.Text = (settings.HlsPort > 0 ? settings.HlsPort : 25100).ToString();
+                VisualizerEngine.Style = (VisualizerStyle)Math.Clamp(settings.VisualizerStyle, 0, 2);
+                VisualizerEngine.LabelText = settings.VisualizerLabel ?? "LIVE AUDIO";
+                VisualizerEngine.PrimaryColorHex = string.IsNullOrWhiteSpace(settings.VisualizerColorHex) ? "#38BDF8" : settings.VisualizerColorHex;
+                VisualizerEngine.PosXPercent = Math.Clamp(settings.VisualizerPosXPercent, 0, 100);
+                VisualizerEngine.PosYPercent = Math.Clamp(settings.VisualizerPosYPercent, 0, 100);
+                VisualizerEngine.ScalePercent = Math.Clamp(settings.VisualizerScalePercent > 0 ? settings.VisualizerScalePercent : 100, 40, 200);
+                VisualizerEngine.SensitivityPercent = Math.Clamp(settings.VisualizerSensitivityPercent > 0 ? settings.VisualizerSensitivityPercent : 130, 40, 260);
+                VisualizerEngine.OpacityPercent = Math.Clamp(settings.VisualizerOpacityPercent > 0 ? settings.VisualizerOpacityPercent : 92, 20, 100);
+                SetVisualizerOverlayActiveState(settings.VisualizerEnabled);
                 byte[]? replayPreviewBgra = null;
                 ReplayEngine.OnVideoFrame = (uyvy) =>
                 {

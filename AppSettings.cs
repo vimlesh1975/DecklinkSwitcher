@@ -196,6 +196,15 @@ namespace DecklinkSwitcher
         public string SpoutSenderName { get; set; } = "DeckLink Switcher PGM";
         public string UdpOutputUrl { get; set; } = "udp://239.255.0.1:5000?pkt_size=1316";
         public int HlsPort { get; set; } = 25100;
+        public bool VisualizerEnabled { get; set; } = false;
+        public int VisualizerStyle { get; set; } = 0;
+        public string VisualizerLabel { get; set; } = "LIVE AUDIO";
+        public string VisualizerColorHex { get; set; } = "#38BDF8";
+        public double VisualizerPosXPercent { get; set; } = 50.0;
+        public double VisualizerPosYPercent { get; set; } = 88.0;
+        public double VisualizerScalePercent { get; set; } = 100.0;
+        public double VisualizerSensitivityPercent { get; set; } = 130.0;
+        public double VisualizerOpacityPercent { get; set; } = 92.0;
         public string IsoRecordingAudio { get; set; } = "Follow Video Source";
         public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
         public string IsoRecordingDirectory { get; set; } = "";

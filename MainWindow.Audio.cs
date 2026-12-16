@@ -748,6 +748,7 @@ namespace DecklinkSwitcher
             int maxL = 0, maxR = 0;
             IntPtr outBuffer = System.Runtime.InteropServices.Marshal.AllocCoTaskMem(totalSamples * 2);
             MixStingerAudioInto(mixed, totalSamples);
+            VisualizerEngine.PushMixedPcm(mixed, totalSamples);
 
             unsafe
             {

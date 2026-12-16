@@ -908,6 +908,17 @@ namespace DecklinkSwitcher
             return TryDecodeStingerAudio(audioPath, setPath: true);
         }
 
+        public void ClearStingerAudio()
+        {
+            lock (_stingerAudioLock)
+            {
+                _stingerAudioPcm = null;
+                _stingerAudioCursor = int.MaxValue;
+            }
+            StingerAudioPath = "";
+            Log("[Stinger] Audio whoosh removed.");
+        }
+
         private bool TryDecodeStingerAudio(string mediaPath, bool setPath)
         {
             try
@@ -1635,6 +1646,10 @@ namespace DecklinkSwitcher
             if (IsPipOverlayEnabled)
             {
                 BlendPipOverlayUyvy(uyvyBuffer);
+            }
+            if (VisualizerEngine.IsEnabled)
+            {
+                VisualizerEngine.BlendOntoUyvy1080(uyvyBuffer);
             }
 
             if (IsNdiOverlayEnabled)
@@ -3264,6 +3279,7 @@ namespace DecklinkSwitcher
         private void TickLowerThirdAndScoreboard()
         {
             UpdatePipPreviewElement();
+            UpdateVisualizerPreviewElement();
             if (IsLowerThirdOverlayEnabled && LowerThirdAutoHideSeconds >= 1.0)
             {
                 double elapsed = (Stopwatch.GetTimestamp() - _lowerThirdShownTick) / (double)Stopwatch.Frequency;
@@ -3415,6 +3431,72 @@ namespace DecklinkSwitcher
                     }
                 }
             }
+        }
+
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpVisualizerPreview;
+        private VisualizerEditorWindow? _visualizerEditorWindow;
+
+        internal void SetVisualizerOverlayActiveState(bool enabled)
+        {
+            VisualizerEngine.IsEnabled = enabled;
+            if (enabled) VisualizerEngine.EnsureRendered(true);
+            if (BtnToggleVisualizer != null)
+            {
+                BtnToggleVisualizer.Content = enabled ? "EQ: ON" : "EQ: OFF";
+                BtnToggleVisualizer.Background = new System.Windows.Media.SolidColorBrush(enabled
+                    ? System.Windows.Media.Color.FromRgb(46, 125, 50)
+                    : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            UpdateVisualizerPreviewElement();
+            UpdatePgmPreviewSynthetic();
+        }
+
+        internal void UpdateVisualizerPreviewElement()
+        {
+            if (PreviewVisualizerOverlay == null) return;
+            if (!VisualizerEngine.IsEnabled)
+            {
+                PreviewVisualizerOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            byte[]? bgra = VisualizerEngine.GetPreviewBgra480();
+            if (bgra == null || bgra.Length < 480 * 270 * 4)
+            {
+                PreviewVisualizerOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_bmpVisualizerPreview == null)
+            {
+                _bmpVisualizerPreview = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewVisualizerOverlay.Source = _bmpVisualizerPreview;
+            }
+            _bmpVisualizerPreview.WritePixels(new Int32Rect(0, 0, 480, 270), bgra, 480 * 4, 0);
+            PreviewVisualizerOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void BtnToggleVisualizer_Click(object sender, RoutedEventArgs e)
+        {
+            SetVisualizerOverlayActiveState(!VisualizerEngine.IsEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenVisualizerEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_visualizerEditorWindow != null && _visualizerEditorWindow.IsVisible)
+            {
+                _visualizerEditorWindow.Activate();
+                return;
+            }
+            _visualizerEditorWindow = new VisualizerEditorWindow(
+                VisualizerEngine,
+                () => VisualizerEngine.IsEnabled,
+                on => { SetVisualizerOverlayActiveState(on); SaveCurrentSettings(); },
+                () => { UpdateVisualizerPreviewElement(); UpdatePgmPreviewSynthetic(); SaveCurrentSettings(); })
+            {
+                Owner = this
+            };
+            _visualizerEditorWindow.Closed += (_, __) => _visualizerEditorWindow = null;
+            _visualizerEditorWindow.Show();
         }
 
         internal unsafe void UpdatePipPreviewElement()
