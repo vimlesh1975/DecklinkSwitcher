@@ -436,7 +436,7 @@ namespace DecklinkSwitcher
                     long remaining = (long)nextTick - Stopwatch.GetTimestamp();
                     if (remaining <= 0) break;
                     double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
-                    if (remainingMs > 16.5)
+                    if (remainingMs > 2.0)
                         Thread.Sleep(1);
                     else if (remainingMs > 0.5)
                         Thread.Yield();

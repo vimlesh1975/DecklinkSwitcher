@@ -145,7 +145,8 @@ namespace DecklinkSwitcher
                         {
                             if (_videoQueue.TryTake(out byte[]? frame, 100, ct))
                             {
-                                await _videoPipe.WriteAsync(frame, 0, frame.Length, ct);
+                                try { await _videoPipe.WriteAsync(frame, 0, FrameBytes, ct); }
+                                finally { FramePool.Return(frame); }
                             }
                         }
                     }
@@ -168,10 +169,11 @@ namespace DecklinkSwitcher
 
                         while (!ct.IsCancellationRequested)
                         {
-                            byte[]? latest = _latestSourceFrame;
-                            if (latest != null && _pipeConnected && _videoQueue != null && _videoQueue.Count < 25)
+                            if (_hasStageFrame && _pipeConnected && _videoQueue != null && _videoQueue.Count < 25)
                             {
-                                _videoQueue.TryAdd(latest);
+                                byte[] buf = FramePool.Rent(FrameBytes);
+                                lock (_stageLock) { Buffer.BlockCopy(_stageFrame, 0, buf, 0, FrameBytes); }
+                                if (!_videoQueue.TryAdd(buf)) FramePool.Return(buf);
                             }
 
                             frameIdx++;
@@ -191,12 +193,19 @@ namespace DecklinkSwitcher
             }
         }
 
+        private readonly object _stageLock = new object();
+        private readonly byte[] _stageFrame = new byte[FrameBytes];
+        private volatile bool _hasStageFrame;
+        private static readonly System.Buffers.ArrayPool<byte> FramePool = System.Buffers.ArrayPool<byte>.Create(FrameBytes, 48);
+
         public void PushSourceFrame(byte[] uyvy1080)
         {
             if (!IsBuffering || uyvy1080 == null || uyvy1080.Length < FrameBytes) return;
-            byte[] copy = new byte[FrameBytes];
-            Buffer.BlockCopy(uyvy1080, 0, copy, 0, FrameBytes);
-            _latestSourceFrame = copy;
+            lock (_stageLock)
+            {
+                Buffer.BlockCopy(uyvy1080, 0, _stageFrame, 0, FrameBytes);
+                _hasStageFrame = true;
+            }
         }
 
         public void StopBuffer()
@@ -215,7 +224,7 @@ namespace DecklinkSwitcher
             _ffmpegProcess = null;
             try { _videoQueue?.Dispose(); } catch { }
             _videoQueue = null;
-            _latestSourceFrame = null;
+            _hasStageFrame = false;
             OnLog?.Invoke("[Replay] Rolling buffer stopped.");
         }
 
@@ -458,8 +467,8 @@ namespace DecklinkSwitcher
             {
                 double remaining = targetMs - sw.Elapsed.TotalMilliseconds;
                 if (remaining <= 0) break;
-                if (remaining > 18.0)
-                    Thread.Sleep((int)(remaining - 16.0));
+                if (remaining > 2.0)
+                    Thread.Sleep(1);
                 else
                     Thread.SpinWait(200);
             }
