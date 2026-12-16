@@ -5813,7 +5813,7 @@ namespace DecklinkSwitcher
             {
                 byte* pSrcBase = srcBase;
                 byte* pDstBase = dstBase;
-                Parallel.For(0, height, y =>
+                Parallel.For(0, height, MainWindow.Parallel4, y =>
                 {
                     byte* src = pSrcBase + y * width * 2;
                     byte* dst = pDstBase + y * width * 4;
@@ -5859,7 +5859,7 @@ namespace DecklinkSwitcher
         {
             const int srcW = 480, dstW = 1920, dstH = 1080;
             byte[] uyvy = new byte[dstH * dstW * 2];
-            Parallel.For(0, dstH, y =>
+            Parallel.For(0, dstH, MainWindow.Parallel4, y =>
             {
                 int srcY = _uyvyRowLut[y];
                 int dstRow = y * dstW * 2;
@@ -5898,7 +5898,7 @@ namespace DecklinkSwitcher
             {
                 IntPtr ptrBgra = (IntPtr)pBgra;
                 IntPtr ptrUyvy = (IntPtr)pUyvy;
-                Parallel.For(0, dstH, y =>
+                Parallel.For(0, dstH, MainWindow.Parallel4, y =>
                 {
                     uint* srcRow32 = (uint*)((byte*)ptrBgra + y * (dstW * 4));
                     uint* dstRow32 = (uint*)((byte*)ptrUyvy + y * (dstW * 2));
@@ -5963,7 +5963,7 @@ namespace DecklinkSwitcher
                 while (true)
                 {
                     tickCount++;
-                    bool updateIdleThumbs = (tickCount % 5) == 0;
+                    bool updateIdleThumbs = (tickCount % 25) == 0;
 
                     try
                     {

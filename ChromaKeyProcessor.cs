@@ -116,7 +116,7 @@ namespace DecklinkSwitcher
                 byte* dstBase = pDst;
                 byte* prevBase = pPrev;
 
-                Parallel.For(0, Height, y =>
+                Parallel.For(0, Height, MainWindow.Parallel4, y =>
                 {
                     byte* dstRow = dstBase + y * UyvyStride;
                     byte* bgRow = bgBase != null ? bgBase + y * UyvyStride : null;

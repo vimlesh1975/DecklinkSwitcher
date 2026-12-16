@@ -122,6 +122,7 @@ namespace DecklinkSwitcher
         internal static byte[]? LatestSrtUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestHtmlSourceUyvy = new byte[1920 * 1080 * 2];
         internal static byte[]? LatestReplayUyvy = new byte[1920 * 1080 * 2];
+        internal static readonly ParallelOptions Parallel4 = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
         internal static readonly object _pgmLock = new object();
         private static CancellationTokenSource? _streamLoopCts;
 

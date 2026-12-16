@@ -130,7 +130,7 @@ namespace DecklinkSwitcher
                         int capDstX = dstX, capDstY = dstY, capDstW = dstW, capDstH = dstH;
                         int capVisX = visX, capVisY = visY, capVisW = visW, capVisH = visH;
 
-                        Parallel.For(0, capVisH, vy =>
+                        Parallel.For(0, capVisH, MainWindow.Parallel4, vy =>
                         {
                             int boxY = (capVisY - capDstY) + vy;
                             int sy = Math.Clamp((boxY * Height) / capDstH, 0, Height - 1);

@@ -68,7 +68,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ScalePalUyvyTo1080Uyvy(byte* src, int srcRowBytes, byte* dest, int destRowBytes)
         {
-            Parallel.For(0, 1080, y =>
+            Parallel.For(0, 1080, MainWindow.Parallel4, y =>
             {
                 int srcY = (y * 576) / 1080;
                 byte* srcLine = src + (srcY * srcRowBytes);
@@ -93,7 +93,7 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            Parallel.For(0, 1080, y =>
+            Parallel.For(0, 1080, MainWindow.Parallel4, y =>
             {
                 int srcY = (y * srcH) / 1080;
                 if (srcY >= srcH) srcY = srcH - 1;

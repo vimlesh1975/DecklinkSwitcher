@@ -663,7 +663,7 @@ namespace DecklinkSwitcher
                     byte* basePtr = scan0;
                     int[] rowMinX = _rowMinX;
                     int[] rowMaxX = _rowMaxX;
-                    Parallel.For(0, FrameHeight, y =>
+                    Parallel.For(0, FrameHeight, MainWindow.Parallel4, y =>
                     {
                         uint* row32 = (uint*)(basePtr + y * stride);
                         int rMin = FrameWidth;
@@ -797,7 +797,7 @@ namespace DecklinkSwitcher
                         };
 
                         if (boxH >= 64)
-                            Parallel.For(0, boxH, convertRow);
+                            Parallel.For(0, boxH, MainWindow.Parallel4, convertRow);
                         else
                             for (int by = 0; by < boxH; by++) convertRow(by);
 
@@ -843,7 +843,7 @@ namespace DecklinkSwitcher
                             };
 
                             if (boxH >= 64)
-                                Parallel.For(0, boxH, filterRow);
+                                Parallel.For(0, boxH, MainWindow.Parallel4, filterRow);
                             else
                                 for (int by = 0; by < boxH; by++) filterRow(by);
                         }
@@ -938,7 +938,7 @@ namespace DecklinkSwitcher
                 bool useAvx2 = Avx2.IsSupported;
                 bool useSse2 = !useAvx2 && Sse2.IsSupported;
 
-                Parallel.For(1, height - 1, y =>
+                Parallel.For(1, height - 1, MainWindow.Parallel4, y =>
                 {
                     byte* sTop = srcPtr + (y - 1) * rowBytes;
                     byte* sMid = srcPtr + y * rowBytes;
