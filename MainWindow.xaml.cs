@@ -2115,6 +2115,13 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void MenuClearStingerAudio_Click(object sender, RoutedEventArgs e)
+        {
+            ClearStingerAudio();
+            SaveCurrentSettings();
+            TxtStatus.Text = "Stinger audio whoosh removed.";
+        }
+
         private void CmbStingerCutPoint_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (CmbStingerCutPoint?.SelectedItem is ComboBoxItem item &&
