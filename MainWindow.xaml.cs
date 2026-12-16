@@ -100,22 +100,22 @@ namespace DecklinkSwitcher
         private System.Collections.Generic.List<LocalAudioInput> _activeMics = new();
         private LocalAudioInput? _mainMicInput;
         private CancellationTokenSource? _syntheticCts;
-        public static YouTubeStreamer YtStreamer = new YouTubeStreamer();
-        public static YouTubeStreamer YtStreamer2 = new YouTubeStreamer();
-        public static YouTubeStreamer FbStreamer = new YouTubeStreamer();
-        public static LocalRecorder LclRecorder = new LocalRecorder();
-        public static LocalRecorder IsoRecorder = new LocalRecorder();
+        public static YouTubeStreamer YtStreamer => OutputManager.YtStreamer;
+        public static YouTubeStreamer YtStreamer2 => OutputManager.YtStreamer2;
+        public static YouTubeStreamer FbStreamer => OutputManager.FbStreamer;
+        public static LocalRecorder LclRecorder => OutputManager.LclRecorder;
+        public static LocalRecorder IsoRecorder => OutputManager.IsoRecorder;
         public static volatile string IsoRecordingSourceKey = "Input 1";
         public static volatile string IsoRecordingAudioKey = "Follow Video Source";
-        public static NdiSender NdiOut = new NdiSender();
-        public static VirtualCamSender VirtualCamOut = new VirtualCamSender();
-        public static Spout2Sender SpoutOut = new Spout2Sender();
-        public static UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
-        public static HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
-        public static InstantReplayEngine ReplayEngine = new InstantReplayEngine();
+        public static NdiSender NdiOut => OutputManager.NdiOut;
+        public static VirtualCamSender VirtualCamOut => OutputManager.VirtualCamOut;
+        public static Spout2Sender SpoutOut => OutputManager.SpoutOut;
+        public static UdpMulticastStreamer UdpOut => OutputManager.UdpOut;
+        public static HlsBrowserStreamer HlsOut => OutputManager.HlsOut;
+        public static InstantReplayEngine ReplayEngine => OutputManager.ReplayEngine;
         public static AudioVisualizerEngine VisualizerEngine = new AudioVisualizerEngine();
         public static volatile string ReplaySourceKey = "Input 1";
-        public static SrtStreamer SrtOut = new SrtStreamer();
+        public static SrtStreamer SrtOut => OutputManager.SrtOut;
         
         // Latest PGM frame (BGRA 1920x1080 or 480x270) — updated by all PGM sources, read by streaming loop
         internal static byte[]? _latestPgmFrame = null;

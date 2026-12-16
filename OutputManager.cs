@@ -11,8 +11,37 @@ namespace DecklinkSwitcher
     /// </summary>
     internal static class OutputManager
     {
+        public static readonly YouTubeStreamer YtStreamer = new YouTubeStreamer();
+        public static readonly YouTubeStreamer YtStreamer2 = new YouTubeStreamer();
+        public static readonly YouTubeStreamer FbStreamer = new YouTubeStreamer();
+        public static readonly LocalRecorder LclRecorder = new LocalRecorder();
+        public static readonly LocalRecorder IsoRecorder = new LocalRecorder();
+        public static readonly NdiSender NdiOut = new NdiSender();
+        public static readonly VirtualCamSender VirtualCamOut = new VirtualCamSender();
+        public static readonly Spout2Sender SpoutOut = new Spout2Sender();
+        public static readonly UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
+        public static readonly HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
+        public static readonly InstantReplayEngine ReplayEngine = new InstantReplayEngine();
+        public static readonly SrtStreamer SrtOut = new SrtStreamer();
+
         private static byte[][]? _ndiBgraRing;
         private static int _ndiBgraRingIdx = 0;
+
+        public static void StopAllOutputs()
+        {
+            try { YtStreamer.Stop(); } catch { }
+            try { YtStreamer2.Stop(); } catch { }
+            try { FbStreamer.Stop(); } catch { }
+            try { LclRecorder.Stop(); } catch { }
+            try { IsoRecorder.Stop(); } catch { }
+            try { SrtOut.Stop(); } catch { }
+            try { NdiOut.Stop(); } catch { }
+            try { VirtualCamOut.Stop(); } catch { }
+            try { SpoutOut.Stop(); } catch { }
+            try { UdpOut.Stop(); } catch { }
+            try { HlsOut.Stop(); } catch { }
+            try { ReplayEngine.Dispose(); } catch { }
+        }
 
         public static bool HasAnyActiveVideoOutput()
         {
