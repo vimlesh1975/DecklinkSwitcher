@@ -6,8 +6,12 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +23,7 @@ namespace DecklinkSwitcher
         private TcpListener? _listener;
         private CancellationTokenSource? _cts;
         private Task? _acceptTask;
+        private X509Certificate2? _serverCert;
         private readonly object _frameLock = new();
         private readonly byte[] _pgmBgra480 = new byte[480 * 270 * 4];
         private volatile bool _hasFrame = false;
@@ -47,12 +52,14 @@ namespace DecklinkSwitcher
         {
             Stop();
             Port = Math.Clamp(port, 1024, 65535);
+            try { _serverCert = GetOrCreateSelfSignedCert(); }
+            catch (Exception ex) { OnLog?.Invoke($"[WebRemote] HTTPS cert init warning (HTTP still active): {ex.Message}"); _serverCert = null; }
             _cts = new CancellationTokenSource();
             _listener = new TcpListener(IPAddress.Any, Port);
             _listener.Start();
             var ct = _cts.Token;
             _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
-            OnLog?.Invoke($"[WebRemote] Started on port {Port}");
+            OnLog?.Invoke($"[WebRemote] Started on port {Port} ({(_serverCert != null ? "HTTP + HTTPS" : "HTTP")})");
         }
 
         public void Stop()
@@ -63,6 +70,59 @@ namespace DecklinkSwitcher
             _cts?.Dispose();
             _cts = null;
             _acceptTask = null;
+            try { _serverCert?.Dispose(); } catch { }
+            _serverCert = null;
+        }
+
+        private static X509Certificate2 GetOrCreateSelfSignedCert()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DecklinkSwitcher");
+            Directory.CreateDirectory(dir);
+            string pfxPath = Path.Combine(dir, "webremote.pfx");
+            const string pfxPass = "decklink";
+
+            if (File.Exists(pfxPath))
+            {
+                try
+                {
+                    var existing = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, pfxPass, X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
+                    if (existing.NotAfter.ToUniversalTime() > DateTime.UtcNow.AddDays(7))
+                        return existing;
+                    existing.Dispose();
+                }
+                catch { }
+            }
+
+            using var rsa = RSA.Create(2048);
+            var req = new CertificateRequest("CN=DecklinkSwitcher WebRemote", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+            req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+            req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, false));
+
+            var san = new SubjectAlternativeNameBuilder();
+            san.AddDnsName("localhost");
+            if (!string.IsNullOrWhiteSpace(Environment.MachineName))
+                san.AddDnsName(Environment.MachineName);
+            san.AddIpAddress(IPAddress.Loopback);
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
+                            san.AddIpAddress(ua.Address);
+                    }
+                }
+            }
+            catch { }
+            req.CertificateExtensions.Add(san.Build());
+
+            using var created = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(5));
+            byte[] pfxBytes = created.Export(X509ContentType.Pfx, pfxPass);
+            File.WriteAllBytes(pfxPath, pfxBytes);
+            return X509CertificateLoader.LoadPkcs12(pfxBytes, pfxPass, X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
         }
 
         public void UpdatePgmFrame(byte[] bgra480)
@@ -131,14 +191,14 @@ namespace DecklinkSwitcher
                     {
                         if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
                         {
-                            urls.Add($"http://{ua.Address}:{port}/");
+                            urls.Add($"https://{ua.Address}:{port}/");
                         }
                     }
                 }
             }
             catch { }
             if (urls.Count == 0)
-                urls.Add($"http://localhost:{port}/");
+                urls.Add($"https://localhost:{port}/");
             return urls;
         }
 
@@ -165,7 +225,24 @@ namespace DecklinkSwitcher
                 {
                     client.ReceiveTimeout = 5000;
                     client.SendTimeout = 5000;
-                    using var stream = client.GetStream();
+                    Stream stream = client.GetStream();
+                    if (_serverCert != null)
+                    {
+                        byte[] peekBuf = new byte[1];
+                        int peeked = await client.Client.ReceiveAsync(peekBuf, SocketFlags.Peek, ct).ConfigureAwait(false);
+                        if (peeked == 1 && peekBuf[0] == 0x16)
+                        {
+                            var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+                            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                            {
+                                ServerCertificate = _serverCert,
+                                ClientCertificateRequired = false,
+                                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                            }, ct).ConfigureAwait(false);
+                            stream = ssl;
+                        }
+                    }
+                    await using var _ = stream;
                     using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
 
                     string? requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
@@ -418,7 +495,7 @@ namespace DecklinkSwitcher
             return ms.ToArray();
         }
 
-        private static async Task SendResponseAsync(NetworkStream stream, string status, string contentType, byte[] body, CancellationToken ct, string extraHeaders = "")
+        private static async Task SendResponseAsync(Stream stream, string status, string contentType, byte[] body, CancellationToken ct, string extraHeaders = "")
         {
             string headers =
                 $"HTTP/1.1 {status}\r\n" +
