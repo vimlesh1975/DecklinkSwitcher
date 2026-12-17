@@ -31,6 +31,7 @@ namespace DecklinkSwitcher
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpOverlay480;
 
         private bool _isDrawing = false;
+        private SpotlightZoomMode _activePointerEffect = SpotlightZoomMode.Off;
         private readonly List<(float X, float Y)> _currentPts = new();
         private UIElement? _activeShape;
 
@@ -80,6 +81,16 @@ namespace DecklinkSwitcher
             toolbar.Children.Add(_btnOnAir);
 
             var toolButtons = new Dictionary<TelestratorTool, Button>();
+            var spotButtons = new Dictionary<SpotlightZoomMode, Button>();
+
+            void UpdateToolHighlights()
+            {
+                foreach (var kv in toolButtons)
+                    kv.Value.Background = new SolidColorBrush(_activePointerEffect == SpotlightZoomMode.Off && kv.Key == _engine.ActiveTool ? Color.FromRgb(37, 99, 235) : Color.FromRgb(45, 55, 72));
+                foreach (var kv in spotButtons)
+                    kv.Value.Background = new SolidColorBrush(kv.Key == _activePointerEffect ? Color.FromRgb(217, 119, 6) : Color.FromRgb(45, 55, 72));
+            }
+
             void AddToolBtn(TelestratorTool tool, string label)
             {
                 var btn = new Button
@@ -94,11 +105,33 @@ namespace DecklinkSwitcher
                 };
                 btn.Click += (_, __) =>
                 {
+                    _activePointerEffect = SpotlightZoomMode.Off;
                     _engine.ActiveTool = tool;
-                    foreach (var kv in toolButtons)
-                        kv.Value.Background = new SolidColorBrush(kv.Key == tool ? Color.FromRgb(37, 99, 235) : Color.FromRgb(45, 55, 72));
+                    UpdateToolHighlights();
                 };
                 toolButtons[tool] = btn;
+                toolbar.Children.Add(btn);
+            }
+
+            void AddSpotBtn(SpotlightZoomMode mode, string label, string tip)
+            {
+                var btn = new Button
+                {
+                    Content = label,
+                    Height = 30,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(0, 0, 4, 4),
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White,
+                    Cursor = Cursors.Hand,
+                    ToolTip = tip
+                };
+                btn.Click += (_, __) =>
+                {
+                    _activePointerEffect = (_activePointerEffect == mode) ? SpotlightZoomMode.Off : mode;
+                    UpdateToolHighlights();
+                };
+                spotButtons[mode] = btn;
                 toolbar.Children.Add(btn);
             }
 
@@ -107,8 +140,10 @@ namespace DecklinkSwitcher
             AddToolBtn(TelestratorTool.Circle, "◯ Circle");
             AddToolBtn(TelestratorTool.Underline, "＿ Underline");
             AddToolBtn(TelestratorTool.Highlighter, "🖍 Highlight");
-            foreach (var kv in toolButtons)
-                kv.Value.Background = new SolidColorBrush(kv.Key == _engine.ActiveTool ? Color.FromRgb(37, 99, 235) : Color.FromRgb(45, 55, 72));
+            AddSpotBtn(SpotlightZoomMode.Spotlight, "🔦 Spot", "Click & hold on PGM to spotlight a region; release to return");
+            AddSpotBtn(SpotlightZoomMode.Magnifier, "🔍 Loupe", "Click & hold on PGM for a 2.2x circular magnifier; release to return");
+            AddSpotBtn(SpotlightZoomMode.ZoomIn, "🔎 Zoom", "Click & hold on PGM to smoothly zoom in; release to return");
+            UpdateToolHighlights();
 
             // Colors
             string[] colors = { "#FF2D2D", "#FACC15", "#22D3EE", "#4ADE80", "#FFFFFF", "#FB923C" };
@@ -238,6 +273,18 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
+            Point p = e.GetPosition(_liveDragCanvas);
+            float nx = Math.Clamp((float)(p.X / 960.0), 0f, 1f);
+            float ny = Math.Clamp((float)(p.Y / 540.0), 0f, 1f);
+
+            if (_activePointerEffect != SpotlightZoomMode.Off)
+            {
+                _isDrawing = true;
+                ProgramCompositor.SetSpotlightTarget(_activePointerEffect, nx, ny, true);
+                _liveDragCanvas.CaptureMouse();
+                return;
+            }
+
             if (!_engine.IsEnabled)
             {
                 _engine.IsEnabled = true;
@@ -245,10 +292,9 @@ namespace DecklinkSwitcher
                 _onAirToggled?.Invoke();
             }
 
-            Point p = e.GetPosition(_liveDragCanvas);
             _isDrawing = true;
             _currentPts.Clear();
-            _currentPts.Add(((float)(p.X / 960.0), (float)(p.Y / 540.0)));
+            _currentPts.Add((nx, ny));
             _liveDragCanvas.CaptureMouse();
             UpdatePreviewShape();
         }
@@ -259,6 +305,13 @@ namespace DecklinkSwitcher
             Point p = e.GetPosition(_liveDragCanvas);
             float nx = Math.Clamp((float)(p.X / 960.0), 0f, 1f);
             float ny = Math.Clamp((float)(p.Y / 540.0), 0f, 1f);
+
+            if (_activePointerEffect != SpotlightZoomMode.Off)
+            {
+                ProgramCompositor.SetSpotlightTarget(_activePointerEffect, nx, ny, true);
+                return;
+            }
+
             if (_engine.ActiveTool == TelestratorTool.Pen || _engine.ActiveTool == TelestratorTool.Highlighter)
             {
                 _currentPts.Add((nx, ny));
@@ -283,6 +336,12 @@ namespace DecklinkSwitcher
             try { _liveDragCanvas.ReleaseMouseCapture(); } catch { }
             _liveDragCanvas.Children.Clear();
             _activeShape = null;
+
+            if (_activePointerEffect != SpotlightZoomMode.Off)
+            {
+                ProgramCompositor.SetSpotlightTarget(_activePointerEffect, 0.5f, 0.5f, false);
+                return;
+            }
 
             if (_currentPts.Count > 0)
             {

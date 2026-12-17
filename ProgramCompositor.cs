@@ -5,9 +5,17 @@ using System.Threading.Tasks;
 
 namespace DecklinkSwitcher
 {
+    public enum SpotlightZoomMode
+    {
+        Off = 0,
+        Spotlight = 1,
+        Magnifier = 2,
+        ZoomIn = 3
+    }
+
     /// <summary>
     /// Dedicated video compositor responsible for rendering active DSK/CG overlays,
-    /// Fade-to-Black (FTB), and UYVY/BGRA pixel blending onto 1920x1080 buffers.
+    /// Fade-to-Black (FTB), Spotlight/Magnifier/Zoom-In, and UYVY/BGRA pixel blending onto 1920x1080 buffers.
     /// </summary>
     internal static class ProgramCompositor
     {
@@ -691,6 +699,324 @@ namespace DecklinkSwitcher
                     }
                 }
             }
+        }
+
+        // ==================== SPOTLIGHT, MAGNIFIER & ZOOM-IN ====================
+        private static readonly object _spotLock = new object();
+        private static SpotlightZoomMode _spotMode = SpotlightZoomMode.Off;
+        private static bool _spotPressed = false;
+        private static float _spotX = 0.5f;
+        private static float _spotY = 0.5f;
+        private static float _spotZoom = 2.2f;
+        private static float _spotRadiusNorm = 0.14f;
+        private static double _spotLevel = 0.0;
+        private static long _spotLastTick = Stopwatch.GetTimestamp();
+        private static byte[]? _zoomScratchUyvy;
+        private static byte[]? _zoomScratchBgra480;
+
+        public static bool IsSpotlightZoomActive
+        {
+            get
+            {
+                lock (_spotLock)
+                {
+                    return _spotMode != SpotlightZoomMode.Off && (_spotPressed || _spotLevel > 0.004);
+                }
+            }
+        }
+
+        public static void SetSpotlightTarget(SpotlightZoomMode mode, float nx, float ny, bool isPressed, float zoomFactor = 2.2f, float radiusNorm = 0.14f)
+        {
+            lock (_spotLock)
+            {
+                UpdateSpotlightLevelLocked();
+                _spotMode = mode;
+                _spotX = Math.Clamp(nx, 0f, 1f);
+                _spotY = Math.Clamp(ny, 0f, 1f);
+                _spotPressed = isPressed;
+                _spotZoom = Math.Clamp(zoomFactor, 1.3f, 4.0f);
+                _spotRadiusNorm = Math.Clamp(radiusNorm, 0.06f, 0.35f);
+            }
+        }
+
+        private static double UpdateSpotlightLevelLocked()
+        {
+            long now = Stopwatch.GetTimestamp();
+            double dt = Math.Clamp((now - _spotLastTick) / (double)Stopwatch.Frequency, 0.0, 0.15);
+            _spotLastTick = now;
+
+            const double speed = 4.8; // ~210ms smooth ease
+            if (_spotPressed && _spotMode != SpotlightZoomMode.Off)
+                _spotLevel = Math.Min(1.0, _spotLevel + dt * speed);
+            else
+                _spotLevel = Math.Max(0.0, _spotLevel - dt * speed);
+
+            // Smoothstep
+            double t = _spotLevel;
+            return t * t * (3.0 - 2.0 * t);
+        }
+
+        private static void SnapshotSpotlightState(out SpotlightZoomMode mode, out double eased, out float cx, out float cy, out float zoom, out float radNorm)
+        {
+            lock (_spotLock)
+            {
+                eased = UpdateSpotlightLevelLocked();
+                mode = _spotMode;
+                cx = _spotX;
+                cy = _spotY;
+                zoom = _spotZoom;
+                radNorm = _spotRadiusNorm;
+            }
+        }
+
+        public static unsafe void ApplySpotlightZoomUyvy(byte* uyvyBuffer)
+        {
+            if (uyvyBuffer == null) return;
+            SnapshotSpotlightState(out var mode, out double eased, out float nx, out float ny, out float maxZoom, out float radNorm);
+            if (mode == SpotlightZoomMode.Off || eased <= 0.004) return;
+
+            const int width = 1920;
+            const int height = 1080;
+            const int rowBytes = width * 2;
+            int cx = (int)Math.Round(nx * width);
+            int cy = (int)Math.Round(ny * height);
+
+            if (mode == SpotlightZoomMode.Spotlight)
+            {
+                float radius = radNorm * height;
+                float feather = 38f;
+                float rInner = Math.Max(10f, radius - feather);
+                float rOuter = radius + feather;
+                float rInnerSq = rInner * rInner;
+                float rOuterSq = rOuter * rOuter;
+                int minDimKeep = Math.Clamp((int)Math.Round((1.0 - 0.72 * eased) * 256.0), 40, 256);
+
+                Parallel.For(0, height, y =>
+                {
+                    byte* row = uyvyBuffer + y * rowBytes;
+                    float dy = y - cy;
+                    float dySq = dy * dy;
+                    for (int x = 0; x < width; x += 2)
+                    {
+                        float dx = x - cx;
+                        float dSq = dx * dx + dySq;
+                        if (dSq <= rInnerSq) continue;
+
+                        int keep;
+                        if (dSq >= rOuterSq)
+                        {
+                            keep = minDimKeep;
+                        }
+                        else
+                        {
+                            float d = MathF.Sqrt(dSq);
+                            float f = Math.Clamp((d - rInner) / (rOuter - rInner), 0f, 1f);
+                            keep = (int)(256 - (256 - minDimKeep) * f);
+                        }
+
+                        int off = x * 2;
+                        row[off + 0] = (byte)(128 + (((row[off + 0] - 128) * keep) >> 8));
+                        row[off + 1] = (byte)(16 + (((row[off + 1] - 16) * keep) >> 8));
+                        row[off + 2] = (byte)(128 + (((row[off + 2] - 128) * keep) >> 8));
+                        row[off + 3] = (byte)(16 + (((row[off + 3] - 16) * keep) >> 8));
+                    }
+                });
+                return;
+            }
+
+            if (_zoomScratchUyvy == null || _zoomScratchUyvy.Length != width * height * 2)
+                _zoomScratchUyvy = new byte[width * height * 2];
+
+            fixed (byte* scratchPtr = _zoomScratchUyvy)
+            {
+                Buffer.MemoryCopy(uyvyBuffer, scratchPtr, _zoomScratchUyvy.Length, _zoomScratchUyvy.Length);
+                byte* srcBase = scratchPtr;
+
+                if (mode == SpotlightZoomMode.ZoomIn)
+                {
+                    double z = 1.0 + (maxZoom - 1.0) * eased;
+                    double srcW = width / z;
+                    double srcH = height / z;
+                    double x0 = Math.Clamp(nx * width - srcW * 0.5, 0.0, width - srcW);
+                    double y0 = Math.Clamp(ny * height - srcH * 0.5, 0.0, height - srcH);
+
+                    Parallel.For(0, height, y =>
+                    {
+                        int sy = Math.Clamp((int)(y0 + (y * srcH) / height), 0, height - 1);
+                        byte* sRow = srcBase + sy * rowBytes;
+                        byte* dRow = uyvyBuffer + y * rowBytes;
+                        for (int x = 0; x < width; x += 2)
+                        {
+                            int sx = Math.Clamp(((int)(x0 + (x * srcW) / width)) & ~1, 0, width - 2);
+                            int sOff = sx * 2;
+                            int dOff = x * 2;
+                            dRow[dOff + 0] = sRow[sOff + 0];
+                            dRow[dOff + 1] = sRow[sOff + 1];
+                            dRow[dOff + 2] = sRow[sOff + 2];
+                            dRow[dOff + 3] = sRow[sOff + 3];
+                        }
+                    });
+                }
+                else if (mode == SpotlightZoomMode.Magnifier)
+                {
+                    double z = 1.0 + (maxZoom - 1.0) * eased;
+                    int r = (int)Math.Round(radNorm * height * eased);
+                    if (r < 8) return;
+                    int rOuter = r + 5;
+                    int rSq = r * r;
+                    int rOuterSq = rOuter * rOuter;
+                    int yStart = Math.Max(0, cy - rOuter);
+                    int yEnd = Math.Min(height - 1, cy + rOuter);
+                    int xStart = Math.Max(0, (cx - rOuter) & ~1);
+                    int xEnd = Math.Min(width - 2, (cx + rOuter) & ~1);
+
+                    for (int y = yStart; y <= yEnd; y++)
+                    {
+                        int dy = y - cy;
+                        int dySq = dy * dy;
+                        int sy = Math.Clamp((int)Math.Round(cy + dy / z), 0, height - 1);
+                        byte* sRow = srcBase + sy * rowBytes;
+                        byte* dRow = uyvyBuffer + y * rowBytes;
+
+                        for (int x = xStart; x <= xEnd; x += 2)
+                        {
+                            int dx = x - cx;
+                            int dSq = dx * dx + dySq;
+                            if (dSq > rOuterSq) continue;
+
+                            int dOff = x * 2;
+                            if (dSq >= rSq)
+                            {
+                                // Crisp white loupe ring
+                                dRow[dOff + 0] = 128;
+                                dRow[dOff + 1] = 235;
+                                dRow[dOff + 2] = 128;
+                                dRow[dOff + 3] = 235;
+                            }
+                            else
+                            {
+                                int sx = Math.Clamp(((int)Math.Round(cx + dx / z)) & ~1, 0, width - 2);
+                                int sOff = sx * 2;
+                                dRow[dOff + 0] = sRow[sOff + 0];
+                                dRow[dOff + 1] = sRow[sOff + 1];
+                                dRow[dOff + 2] = sRow[sOff + 2];
+                                dRow[dOff + 3] = sRow[sOff + 3];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        public static unsafe byte[] ApplySpotlightZoomBgra480(byte[] bgra480)
+        {
+            SnapshotSpotlightState(out var mode, out double eased, out float nx, out float ny, out float maxZoom, out float radNorm);
+            if (mode == SpotlightZoomMode.Off || eased <= 0.004) return bgra480;
+
+            const int width = 480;
+            const int height = 270;
+            const int len = width * height * 4;
+            if (_zoomScratchBgra480 == null || _zoomScratchBgra480.Length != len)
+                _zoomScratchBgra480 = new byte[len];
+            Buffer.BlockCopy(bgra480, 0, _zoomScratchBgra480, 0, len);
+
+            int cx = (int)Math.Round(nx * width);
+            int cy = (int)Math.Round(ny * height);
+
+            fixed (byte* srcBase = bgra480, dstBase = _zoomScratchBgra480)
+            {
+                if (mode == SpotlightZoomMode.Spotlight)
+                {
+                    float radius = radNorm * height;
+                    float feather = 10f;
+                    float rInner = Math.Max(3f, radius - feather);
+                    float rOuter = radius + feather;
+                    float rInnerSq = rInner * rInner;
+                    float rOuterSq = rOuter * rOuter;
+                    int minKeep = Math.Clamp((int)Math.Round((1.0 - 0.72 * eased) * 256.0), 40, 256);
+
+                    for (int y = 0; y < height; y++)
+                    {
+                        float dy = y - cy;
+                        float dySq = dy * dy;
+                        byte* row = dstBase + y * width * 4;
+                        for (int x = 0; x < width; x++)
+                        {
+                            float dx = x - cx;
+                            float dSq = dx * dx + dySq;
+                            if (dSq <= rInnerSq) continue;
+
+                            int keep = dSq >= rOuterSq
+                                ? minKeep
+                                : (int)(256 - (256 - minKeep) * Math.Clamp((MathF.Sqrt(dSq) - rInner) / (rOuter - rInner), 0f, 1f));
+                            int off = x * 4;
+                            row[off + 0] = (byte)((row[off + 0] * keep) >> 8);
+                            row[off + 1] = (byte)((row[off + 1] * keep) >> 8);
+                            row[off + 2] = (byte)((row[off + 2] * keep) >> 8);
+                        }
+                    }
+                }
+                else if (mode == SpotlightZoomMode.ZoomIn)
+                {
+                    double z = 1.0 + (maxZoom - 1.0) * eased;
+                    double srcW = width / z;
+                    double srcH = height / z;
+                    double x0 = Math.Clamp(nx * width - srcW * 0.5, 0.0, width - srcW);
+                    double y0 = Math.Clamp(ny * height - srcH * 0.5, 0.0, height - srcH);
+
+                    for (int y = 0; y < height; y++)
+                    {
+                        int sy = Math.Clamp((int)(y0 + (y * srcH) / height), 0, height - 1);
+                        uint* sRow = (uint*)(srcBase + sy * width * 4);
+                        uint* dRow = (uint*)(dstBase + y * width * 4);
+                        for (int x = 0; x < width; x++)
+                        {
+                            int sx = Math.Clamp((int)(x0 + (x * srcW) / width), 0, width - 1);
+                            dRow[x] = sRow[sx];
+                        }
+                    }
+                }
+                else if (mode == SpotlightZoomMode.Magnifier)
+                {
+                    double z = 1.0 + (maxZoom - 1.0) * eased;
+                    int r = (int)Math.Round(radNorm * height * eased);
+                    if (r >= 2)
+                    {
+                        int rOuter = r + 2;
+                        int rSq = r * r;
+                        int rOuterSq = rOuter * rOuter;
+                        int yStart = Math.Max(0, cy - rOuter);
+                        int yEnd = Math.Min(height - 1, cy + rOuter);
+                        int xStart = Math.Max(0, cx - rOuter);
+                        int xEnd = Math.Min(width - 1, cx + rOuter);
+
+                        for (int y = yStart; y <= yEnd; y++)
+                        {
+                            int dy = y - cy;
+                            int dySq = dy * dy;
+                            int sy = Math.Clamp((int)Math.Round(cy + dy / z), 0, height - 1);
+                            uint* sRow = (uint*)(srcBase + sy * width * 4);
+                            uint* dRow = (uint*)(dstBase + y * width * 4);
+                            for (int x = xStart; x <= xEnd; x++)
+                            {
+                                int dx = x - cx;
+                                int dSq = dx * dx + dySq;
+                                if (dSq > rOuterSq) continue;
+                                if (dSq >= rSq)
+                                {
+                                    dRow[x] = 0xFFFFFFFFu;
+                                }
+                                else
+                                {
+                                    int sx = Math.Clamp((int)Math.Round(cx + dx / z), 0, width - 1);
+                                    dRow[x] = sRow[sx];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return _zoomScratchBgra480;
         }
     }
 }

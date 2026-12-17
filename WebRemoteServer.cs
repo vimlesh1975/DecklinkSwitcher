@@ -278,6 +278,16 @@ namespace DecklinkSwitcher
                         string resp = $"{{\"ok\":true,\"on\":{(MainWindow.Telestrator.IsEnabled ? "true" : "false")}}}";
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/telestrator/spotlight" && (method == "POST" || method == "GET"))
+                    {
+                        int modeInt = ParseQueryInt(query, "mode", 0);
+                        float x = float.TryParse(ParseQueryString(query, "x"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float px) ? px : 0.5f;
+                        float y = float.TryParse(ParseQueryString(query, "y"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float py) ? py : 0.5f;
+                        bool pressed = ParseQueryInt(query, "pressed", 0) == 1;
+                        var sMode = Enum.IsDefined(typeof(SpotlightZoomMode), modeInt) ? (SpotlightZoomMode)modeInt : SpotlightZoomMode.Off;
+                        ProgramCompositor.SetSpotlightTarget(sMode, x, y, pressed);
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
                     else
                     {
                         await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("Not Found"), ct).ConfigureAwait(false);
@@ -550,6 +560,9 @@ namespace DecklinkSwitcher
       <button class=""tab"" id=""dt2"" onclick=""setDrawTool(2)"">◯ Circle</button>
       <button class=""tab"" id=""dt3"" onclick=""setDrawTool(3)"">＿ Line</button>
       <button class=""tab"" id=""dt4"" onclick=""setDrawTool(4)"">🖍 Hi</button>
+      <button class=""tab"" id=""ds1"" onclick=""setSpotTool(1)"">🔦 Spot</button>
+      <button class=""tab"" id=""ds2"" onclick=""setSpotTool(2)"">🔍 Loupe</button>
+      <button class=""tab"" id=""ds3"" onclick=""setSpotTool(3)"">🔎 Zoom</button>
       <select id=""drawColor"" style=""background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:6px;padding:5px;"">
         <option value=""#FF2D2D"">Red</option>
         <option value=""#FACC15"">Yellow</option>
@@ -898,11 +911,23 @@ setInterval(() => {
 }, 250);
 
 let drawTool = 0;
+let spotTool = 0;
 let drawing = false;
 let drawPts = [];
+let lastSpotSend = 0;
 function setDrawTool(t) {
+  spotTool = 0;
   drawTool = t;
   for (let i = 0; i <= 4; i++) document.getElementById('dt' + i).classList.toggle('active', i === t);
+  for (let i = 1; i <= 3; i++) document.getElementById('ds' + i).classList.toggle('active', false);
+}
+function setSpotTool(m) {
+  spotTool = (spotTool === m) ? 0 : m;
+  for (let i = 0; i <= 4; i++) document.getElementById('dt' + i).classList.toggle('active', spotTool === 0 && i === drawTool);
+  for (let i = 1; i <= 3; i++) document.getElementById('ds' + i).classList.toggle('active', spotTool === i);
+}
+function sendSpot(pt, pressed) {
+  fetch('/api/telestrator/spotlight?mode=' + spotTool + '&x=' + pt[0].toFixed(4) + '&y=' + pt[1].toFixed(4) + '&pressed=' + (pressed ? 1 : 0), { method: 'POST' }).catch(()=>{});
 }
 async function drawAction(act) {
   try { await fetch('/api/telestrator/action?act=' + encodeURIComponent(act), { method: 'POST' }); } catch {}
@@ -941,12 +966,26 @@ function redrawTempCanvas() {
 dCanvas.addEventListener('pointerdown', ev => {
   dCanvas.setPointerCapture(ev.pointerId);
   drawing = true;
-  drawPts = [getCanvasNorm(ev)];
+  const pt = getCanvasNorm(ev);
+  if (spotTool > 0) {
+    lastSpotSend = Date.now();
+    sendSpot(pt, true);
+    return;
+  }
+  drawPts = [pt];
   redrawTempCanvas();
 });
 dCanvas.addEventListener('pointermove', ev => {
   if (!drawing) return;
   const pt = getCanvasNorm(ev);
+  if (spotTool > 0) {
+    const now = Date.now();
+    if (now - lastSpotSend >= 45) {
+      lastSpotSend = now;
+      sendSpot(pt, true);
+    }
+    return;
+  }
   if (drawTool === 0 || drawTool === 4) drawPts.push(pt);
   else if (drawPts.length === 1) drawPts.push(pt);
   else drawPts[drawPts.length - 1] = pt;
@@ -955,6 +994,10 @@ dCanvas.addEventListener('pointermove', ev => {
 async function endDraw() {
   if (!drawing) return;
   drawing = false;
+  if (spotTool > 0) {
+    sendSpot([0.5, 0.5], false);
+    return;
+  }
   dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
   if (drawPts.length > 0) {
     const payload = {

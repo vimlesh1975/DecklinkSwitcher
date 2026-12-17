@@ -1285,6 +1285,11 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (ProgramCompositor.IsSpotlightZoomActive)
+            {
+                toDraw = ProgramCompositor.ApplySpotlightZoomBgra480(toDraw);
+            }
+
             bmp.WritePixels(new Int32Rect(0, 0, 480, 270), toDraw, 480 * 4, 0);
         }
 
@@ -1367,6 +1372,11 @@ namespace DecklinkSwitcher
 
             ApplyMixTransitionUyvy(uyvyBuffer);
 
+            if (ProgramCompositor.IsSpotlightZoomActive)
+            {
+                ProgramCompositor.ApplySpotlightZoomUyvy(uyvyBuffer);
+            }
+
             if (IsPipOverlayEnabled)
             {
                 BlendPipOverlayUyvy(uyvyBuffer);
@@ -1440,7 +1450,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
