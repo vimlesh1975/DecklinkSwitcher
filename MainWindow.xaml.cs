@@ -114,6 +114,7 @@ namespace DecklinkSwitcher
         public static HlsBrowserStreamer HlsOut => OutputManager.HlsOut;
         public static InstantReplayEngine ReplayEngine => OutputManager.ReplayEngine;
         public static AudioVisualizerEngine VisualizerEngine = new AudioVisualizerEngine();
+        public static TelestratorEngine Telestrator = new TelestratorEngine();
         public static volatile string ReplaySourceKey = "Input 1";
         public static SrtStreamer SrtOut => OutputManager.SrtOut;
         

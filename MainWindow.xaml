@@ -580,6 +580,7 @@
                                                             <Image Name="PreviewLowerThirdOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewScoreboardOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <Image Name="PreviewTelestratorOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
                                                         <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -725,6 +726,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
                             <Border Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
@@ -821,6 +824,19 @@
                                     <TextBlock Grid.Column="0" Text="EQ" FontSize="11" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <Button Name="BtnOpenVisualizerEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenVisualizerEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Audio Visualizer DSK Editor"/>
                                     <Button Name="BtnToggleVisualizer" Grid.Column="2" Content="EQ: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleVisualizer_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="14" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Telestrator Draw Pad (Mouse / Pen / Touch / Web Remote)">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="DRAW" FontSize="11" FontWeight="Black" Foreground="#f87171" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <Button Name="BtnOpenTelestrator" Grid.Column="1" Content="Pad" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenTelestrator_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Live Telestrator Draw Pad"/>
+                                    <Button Name="BtnToggleTelestrator" Grid.Column="2" Content="DRAW: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleTelestrator_Click" Cursor="Hand"/>
                                 </Grid>
                             </Border>
                         </Grid>

@@ -1430,12 +1430,17 @@ namespace DecklinkSwitcher
                 BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
             }
 
+            if (Telestrator.IsEnabled)
+            {
+                Telestrator.BlendOntoUyvy1080(uyvyBuffer);
+            }
+
             ApplyFtbUyvy(uyvyBuffer);
         }
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1481,6 +1486,7 @@ namespace DecklinkSwitcher
             if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
             if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
             if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+            if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
         }
 
         public static void RenderOverlaysBgra1080(IntPtr destBgra) => ProgramCompositor.RenderOverlaysBgra1080(destBgra);
@@ -2943,6 +2949,7 @@ namespace DecklinkSwitcher
         {
             UpdatePipPreviewElement();
             UpdateVisualizerPreviewElement();
+            UpdateTelestratorPreviewElement();
             if (IsLowerThirdOverlayEnabled && LowerThirdAutoHideSeconds >= 1.0)
             {
                 double elapsed = (Stopwatch.GetTimestamp() - _lowerThirdShownTick) / (double)Stopwatch.Frequency;
@@ -3080,6 +3087,68 @@ namespace DecklinkSwitcher
             };
             _visualizerEditorWindow.Closed += (_, __) => _visualizerEditorWindow = null;
             _visualizerEditorWindow.Show();
+        }
+
+        private TelestratorWindow? _telestratorWindow;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpTelestratorPreview;
+
+        internal void SetTelestratorActiveState(bool enabled)
+        {
+            Telestrator.IsEnabled = enabled;
+            if (BtnToggleTelestrator != null)
+            {
+                BtnToggleTelestrator.Content = enabled ? "DRAW: ON" : "DRAW: OFF";
+                BtnToggleTelestrator.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _telestratorWindow?.RefreshOnAirButton();
+            UpdateTelestratorPreviewElement();
+        }
+
+        internal void UpdateTelestratorPreviewElement()
+        {
+            if (PreviewTelestratorOverlay == null) return;
+            if (!Telestrator.IsEnabled)
+            {
+                PreviewTelestratorOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            byte[]? bgra = Telestrator.GetPreviewBgra480();
+            if (bgra == null || bgra.Length < 480 * 270 * 4)
+            {
+                PreviewTelestratorOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_bmpTelestratorPreview == null)
+            {
+                _bmpTelestratorPreview = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewTelestratorOverlay.Source = _bmpTelestratorPreview;
+            }
+            _bmpTelestratorPreview.WritePixels(new Int32Rect(0, 0, 480, 270), bgra, 480 * 4, 0);
+            PreviewTelestratorOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void BtnToggleTelestrator_Click(object sender, RoutedEventArgs e)
+        {
+            SetTelestratorActiveState(!Telestrator.IsEnabled);
+        }
+
+        private void BtnOpenTelestrator_Click(object sender, RoutedEventArgs e)
+        {
+            if (_telestratorWindow != null && _telestratorWindow.IsVisible)
+            {
+                _telestratorWindow.Activate();
+                return;
+            }
+            _telestratorWindow = new TelestratorWindow(
+                Telestrator,
+                () => PreviewOutput?.Source,
+                () => SetTelestratorActiveState(Telestrator.IsEnabled))
+            {
+                Owner = this
+            };
+            _telestratorWindow.Closed += (_, __) => _telestratorWindow = null;
+            _telestratorWindow.Show();
         }
 
         internal unsafe void UpdatePipPreviewElement()

@@ -169,9 +169,30 @@ namespace DecklinkSwitcher
                     string? requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(requestLine)) return;
 
-                    // Drain headers
+                    // Drain headers and capture Content-Length
                     string? line;
-                    while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct).ConfigureAwait(false))) { }
+                    int contentLength = 0;
+                    while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(ct).ConfigureAwait(false)))
+                    {
+                        if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int.TryParse(line.Substring(15).Trim(), out contentLength);
+                        }
+                    }
+
+                    string body = "";
+                    if (contentLength > 0 && contentLength <= 65536)
+                    {
+                        char[] buf = new char[contentLength];
+                        int readTotal = 0;
+                        while (readTotal < contentLength)
+                        {
+                            int r = await reader.ReadAsync(buf, readTotal, contentLength - readTotal).ConfigureAwait(false);
+                            if (r <= 0) break;
+                            readTotal += r;
+                        }
+                        body = new string(buf, 0, readTotal);
+                    }
 
                     var parts = requestLine.Split(' ');
                     if (parts.Length < 2) return;
@@ -236,6 +257,27 @@ namespace DecklinkSwitcher
                             ToggleOutput?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/telestrator/stroke" && method == "POST")
+                    {
+                        bool ok = TryAddTelestratorStrokeJson(body);
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(ok ? "{\"ok\":true}" : "{\"ok\":false}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/telestrator/action" && (method == "POST" || method == "GET"))
+                    {
+                        string act = ParseQueryString(query, "act").ToLowerInvariant();
+                        if (act == "undo") MainWindow.Telestrator.Undo();
+                        else if (act == "clear") MainWindow.Telestrator.Clear();
+                        else if (act == "toggle" || act == "on" || act == "off")
+                        {
+                            bool next = act == "on" ? true : (act == "off" ? false : !MainWindow.Telestrator.IsEnabled);
+                            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                            {
+                                (System.Windows.Application.Current?.MainWindow as MainWindow)?.SetTelestratorActiveState(next);
+                            });
+                        }
+                        string resp = $"{{\"ok\":true,\"on\":{(MainWindow.Telestrator.IsEnabled ? "true" : "false")}}}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
                     else
                     {
                         await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.ASCII.GetBytes("Not Found"), ct).ConfigureAwait(false);
@@ -243,6 +285,54 @@ namespace DecklinkSwitcher
                 }
                 catch { }
             }
+        }
+
+        private static bool TryAddTelestratorStrokeJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return false;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                int toolInt = root.TryGetProperty("tool", out var tEl) && tEl.TryGetInt32(out int ti) ? ti : 0;
+                string color = root.TryGetProperty("color", out var cEl) ? (cEl.GetString() ?? "#FF2D2D") : "#FF2D2D";
+                float width = root.TryGetProperty("width", out var wEl) && wEl.TryGetDouble(out double wd) ? (float)wd : 8f;
+                double fade = root.TryGetProperty("fade", out var fEl) && fEl.TryGetDouble(out double fd) ? fd : 4.0;
+
+                var pts = new System.Collections.Generic.List<(float X, float Y)>();
+                if (root.TryGetProperty("pts", out var ptsEl) && ptsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var p in ptsEl.EnumerateArray())
+                    {
+                        if (p.ValueKind == System.Text.Json.JsonValueKind.Array && p.GetArrayLength() >= 2)
+                        {
+                            float x = Math.Clamp((float)p[0].GetDouble(), 0f, 1f);
+                            float y = Math.Clamp((float)p[1].GetDouble(), 0f, 1f);
+                            pts.Add((x, y));
+                        }
+                    }
+                }
+                if (pts.Count == 0) return false;
+
+                if (!MainWindow.Telestrator.IsEnabled)
+                {
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        (System.Windows.Application.Current?.MainWindow as MainWindow)?.SetTelestratorActiveState(true);
+                    });
+                }
+
+                MainWindow.Telestrator.AddStroke(new TelestratorStroke
+                {
+                    Tool = Enum.IsDefined(typeof(TelestratorTool), toolInt) ? (TelestratorTool)toolInt : TelestratorTool.Pen,
+                    ColorHex = color,
+                    Thickness = Math.Clamp(width, 2f, 40f),
+                    FadeSeconds = Math.Clamp(fade, 0.0, 60.0),
+                    Points = pts
+                });
+                return true;
+            }
+            catch { return false; }
         }
 
         private byte[] EncodePgmJpeg()
@@ -421,6 +511,7 @@ namespace DecklinkSwitcher
     <div class=""tabs"">
       <button class=""audio-btn"" id=""btnAudio"" onclick=""togglePgmAudio()"">🔇 Audio: OFF</button>
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
+      <button class=""tab"" id=""tabDraw"" onclick=""setMode('draw')"">✏️ Draw</button>
       <button class=""tab"" id=""tabTally"" onclick=""setMode('tally')"">🔴 Tally</button>
     </div>
   </div>
@@ -451,6 +542,36 @@ namespace DecklinkSwitcher
     <div class=""grid"" id=""sourceGrid""></div>
   </div>
 
+  <div class=""main"" id=""drawWrapper"" style=""display:none;"">
+    <div style=""display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;"">
+      <button class=""ov-btn"" id=""btnDrawOnAir"" onclick=""drawAction('toggle')"">DRAW: ON/OFF</button>
+      <button class=""tab active"" id=""dt0"" onclick=""setDrawTool(0)"">✏ Pen</button>
+      <button class=""tab"" id=""dt1"" onclick=""setDrawTool(1)"">↗ Arrow</button>
+      <button class=""tab"" id=""dt2"" onclick=""setDrawTool(2)"">◯ Circle</button>
+      <button class=""tab"" id=""dt3"" onclick=""setDrawTool(3)"">＿ Line</button>
+      <button class=""tab"" id=""dt4"" onclick=""setDrawTool(4)"">🖍 Hi</button>
+      <select id=""drawColor"" style=""background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:6px;padding:5px;"">
+        <option value=""#FF2D2D"">Red</option>
+        <option value=""#FACC15"">Yellow</option>
+        <option value=""#22D3EE"">Cyan</option>
+        <option value=""#4ADE80"">Green</option>
+        <option value=""#FFFFFF"">White</option>
+      </select>
+      <select id=""drawFade"" style=""background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:6px;padding:5px;"">
+        <option value=""0"">Hold</option>
+        <option value=""2"">Fade 2s</option>
+        <option value=""4"" selected>Fade 4s</option>
+        <option value=""6"">Fade 6s</option>
+      </select>
+      <button class=""reorg-btn"" onclick=""drawAction('undo')"">↶ Undo</button>
+      <button class=""reorg-btn"" style=""background:#b91c1c;color:#fff;"" onclick=""drawAction('clear')"">🗑 Clear</button>
+    </div>
+    <div style=""position:relative;width:100%;max-width:720px;margin:0 auto;aspect-ratio:16/9;background:#000;border:2px solid #3b82f6;border-radius:10px;overflow:hidden;"">
+      <img id=""drawPgmImg"" style=""width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;user-select:none;"">
+      <canvas id=""drawCanvas"" width=""960"" height=""540"" style=""position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;""></canvas>
+    </div>
+  </div>
+
   <div class=""main"" id=""tallyWrapper"" style=""display:none;"">
     <div style=""display:flex;align-items:center;justify-content:center;gap:10px;"">
       <label for=""tallySelect"" style=""font-weight:700;"">Monitor Source:</label>
@@ -471,8 +592,10 @@ function setMode(m) {
   mode = m;
   localStorage.setItem('remoteMode', m);
   document.getElementById('switcherView').style.display = m === 'switcher' ? 'flex' : 'none';
+  document.getElementById('drawWrapper').style.display = m === 'draw' ? 'flex' : 'none';
   document.getElementById('tallyWrapper').style.display = m === 'tally' ? 'flex' : 'none';
   document.getElementById('tabSwitcher').classList.toggle('active', m === 'switcher');
+  document.getElementById('tabDraw').classList.toggle('active', m === 'draw');
   document.getElementById('tabTally').classList.toggle('active', m === 'tally');
   render();
 }
@@ -769,8 +892,84 @@ setInterval(pollState, 350);
 setInterval(() => {
   if (mode === 'switcher' && document.getElementById('chkPreview').checked) {
     document.getElementById('pgmImg').src = '/api/pgm.jpg?t=' + Date.now();
+  } else if (mode === 'draw') {
+    document.getElementById('drawPgmImg').src = '/api/pgm.jpg?t=' + Date.now();
   }
 }, 250);
+
+let drawTool = 0;
+let drawing = false;
+let drawPts = [];
+function setDrawTool(t) {
+  drawTool = t;
+  for (let i = 0; i <= 4; i++) document.getElementById('dt' + i).classList.toggle('active', i === t);
+}
+async function drawAction(act) {
+  try { await fetch('/api/telestrator/action?act=' + encodeURIComponent(act), { method: 'POST' }); } catch {}
+}
+const dCanvas = document.getElementById('drawCanvas');
+const dCtx = dCanvas.getContext('2d');
+function getCanvasNorm(ev) {
+  const r = dCanvas.getBoundingClientRect();
+  return [Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height))];
+}
+function redrawTempCanvas() {
+  dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
+  if (drawPts.length === 0) return;
+  const col = document.getElementById('drawColor').value;
+  dCtx.strokeStyle = col;
+  dCtx.lineWidth = drawTool === 4 ? 14 : 6;
+  dCtx.lineCap = 'round';
+  dCtx.lineJoin = 'round';
+  dCtx.globalAlpha = drawTool === 4 ? 0.5 : 1.0;
+  dCtx.beginPath();
+  if (drawTool === 0 || drawTool === 4) {
+    dCtx.moveTo(drawPts[0][0] * 960, drawPts[0][1] * 540);
+    for (let i = 1; i < drawPts.length; i++) dCtx.lineTo(drawPts[i][0] * 960, drawPts[i][1] * 540);
+  } else if (drawPts.length >= 2) {
+    const p0 = drawPts[0], p1 = drawPts[drawPts.length - 1];
+    if (drawTool === 2) {
+      dCtx.ellipse(((p0[0] + p1[0]) / 2) * 960, ((p0[1] + p1[1]) / 2) * 540, Math.abs(p1[0] - p0[0]) * 480, Math.abs(p1[1] - p0[1]) * 270, 0, 0, Math.PI * 2);
+    } else {
+      dCtx.moveTo(p0[0] * 960, p0[1] * 540);
+      dCtx.lineTo(p1[0] * 960, (drawTool === 3 ? p0[1] : p1[1]) * 540);
+    }
+  }
+  dCtx.stroke();
+  dCtx.globalAlpha = 1.0;
+}
+dCanvas.addEventListener('pointerdown', ev => {
+  dCanvas.setPointerCapture(ev.pointerId);
+  drawing = true;
+  drawPts = [getCanvasNorm(ev)];
+  redrawTempCanvas();
+});
+dCanvas.addEventListener('pointermove', ev => {
+  if (!drawing) return;
+  const pt = getCanvasNorm(ev);
+  if (drawTool === 0 || drawTool === 4) drawPts.push(pt);
+  else if (drawPts.length === 1) drawPts.push(pt);
+  else drawPts[drawPts.length - 1] = pt;
+  redrawTempCanvas();
+});
+async function endDraw() {
+  if (!drawing) return;
+  drawing = false;
+  dCtx.clearRect(0, 0, dCanvas.width, dCanvas.height);
+  if (drawPts.length > 0) {
+    const payload = {
+      tool: drawTool,
+      color: document.getElementById('drawColor').value,
+      width: 8,
+      fade: parseFloat(document.getElementById('drawFade').value || '4'),
+      pts: drawPts
+    };
+    drawPts = [];
+    try { await fetch('/api/telestrator/stroke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); } catch {}
+  }
+}
+dCanvas.addEventListener('pointerup', endDraw);
+dCanvas.addEventListener('pointercancel', endDraw);
 </script>
 </body>
 </html>";
