@@ -12,7 +12,7 @@ namespace DecklinkSwitcher
 {
     public partial class MainWindow : Window
     {
-        private int _activeSourceType = 0; // 0=Device, 1=ColorBars, 2=Matte, 3=Media, 4=Screen, 5=Webcam, 6=YouTube, 7=HTML, 8=NDI, 9=Multi-Box
+        internal int _activeSourceType = 0; // 0=Device, 1=ColorBars, 2=Matte, 3=Media, 4=Screen, 5=Webcam, 6=YouTube, 7=HTML, 8=NDI, 9=Multi-Box
         public static int ActiveSourceType = 0;
         public static string ActiveInputName = "";
 
@@ -21,20 +21,20 @@ namespace DecklinkSwitcher
         internal static byte[]? LatestMediaCompositeUyvy;
         internal static System.Collections.Generic.List<CompositeLayerConfig> CompositeLayers = CompositeSceneCompositor.CreateDefaultLayers();
         internal static string CompositeBackgroundHex = "#000000";
-        private static volatile bool _isCompositeEditorOpen = false;
-        private static string? _editingCompositeSceneId = null;
-        private string? _activeCompositeSceneId = null;
+        internal static volatile bool _isCompositeEditorOpen = false;
+        internal static string? _editingCompositeSceneId = null;
+        internal string? _activeCompositeSceneId = null;
 
         private static readonly object _extraSourcesLock = new object();
         private static readonly System.Collections.Generic.List<DynamicExtraSource> _extraSources = new();
-        private static DynamicExtraSource? _activeExtraSource = null;
+        internal static DynamicExtraSource? _activeExtraSource = null;
 
         private static DynamicExtraSource[] GetExtraSourcesSnapshot()
         {
             lock (_extraSourcesLock) return _extraSources.ToArray();
         }
 
-        private sealed class DynamicExtraSource
+        internal sealed class DynamicExtraSource
         {
             public ExtraSourceConfig Config { get; }
             public System.Windows.Controls.Border TileBorder { get; set; } = null!;
@@ -76,7 +76,7 @@ namespace DecklinkSwitcher
             public Button CutButton { get; init; } = null!;
         }
 
-        private static readonly System.Collections.Generic.List<DynamicCompositeScene> _extraCompositeScenes = new();
+        internal static readonly System.Collections.Generic.List<DynamicCompositeScene> _extraCompositeScenes = new();
 
         private static readonly byte[] _compositeWorkUyvy = new byte[1920 * 1080 * 2];
         private static readonly byte[] _compositePreview480 = new byte[480 * 270 * 4];
@@ -373,7 +373,7 @@ namespace DecklinkSwitcher
             return buf;
         }
 
-        private byte[]? ResolveCompositeSourceUyvy1080(string sourceKey)
+        internal byte[]? ResolveCompositeSourceUyvy1080(string sourceKey)
         {
             foreach (var input in DynamicInputs)
             {
@@ -437,7 +437,7 @@ namespace DecklinkSwitcher
         private readonly byte[] _compositeEditWorkUyvy = new byte[1920 * 1080 * 2];
         private readonly byte[] _compositeEditPreview480 = new byte[480 * 270 * 4];
 
-        private void RefreshCompositeScene(
+        internal void RefreshCompositeScene(
             System.Collections.Generic.List<CompositeLayerConfig> layers,
             string bgHex,
             System.Windows.Media.Imaging.WriteableBitmap? tileBmp,
@@ -482,59 +482,7 @@ namespace DecklinkSwitcher
         }
 
         private void RefreshCompositeFrame(bool updatePgmPreview)
-        {
-            string? activeId = _activeCompositeSceneId;
-            DynamicCompositeScene? activeExtra = null;
-            if (!string.IsNullOrEmpty(activeId))
-            {
-                for (int i = 0; i < _extraCompositeScenes.Count; i++)
-                {
-                    if (_extraCompositeScenes[i].Config.Id == activeId)
-                    {
-                        activeExtra = _extraCompositeScenes[i];
-                        break;
-                    }
-                }
-            }
-
-            if (activeExtra != null)
-            {
-                RefreshCompositeScene(activeExtra.Config.Layers, activeExtra.Config.BackgroundHex, activeExtra.PreviewBmp, true, updatePgmPreview);
-            }
-            else
-            {
-                RefreshCompositeScene(CompositeLayers, CompositeBackgroundHex, _bmpComposite, _activeSourceType == 9 || string.IsNullOrEmpty(activeId), updatePgmPreview && activeId == null);
-            }
-
-            // If editing a different scene in the editor, keep its preview live too
-            if (_isCompositeEditorOpen && !string.IsNullOrEmpty(_editingCompositeSceneId) && _editingCompositeSceneId != activeId)
-            {
-                for (int i = 0; i < _extraCompositeScenes.Count; i++)
-                {
-                    var sc = _extraCompositeScenes[i];
-                    if (sc.Config.Id == _editingCompositeSceneId)
-                    {
-                        RefreshCompositeScene(sc.Config.Layers, sc.Config.BackgroundHex, sc.PreviewBmp, false, false);
-                        break;
-                    }
-                }
-            }
-            else if (_isCompositeEditorOpen && _editingCompositeSceneId == null && activeExtra != null)
-            {
-                RefreshCompositeScene(CompositeLayers, CompositeBackgroundHex, _bmpComposite, false, false);
-            }
-
-            // Refresh background thumbnails when not on Multi-Box PGM
-            if (!updatePgmPreview)
-            {
-                for (int i = 0; i < _extraCompositeScenes.Count; i++)
-                {
-                    var sc = _extraCompositeScenes[i];
-                    if (sc != activeExtra)
-                        RefreshCompositeScene(sc.Config.Layers, sc.Config.BackgroundHex, sc.PreviewBmp, false, false);
-                }
-            }
-        }
+            => SourceManager.RefreshCompositeFrame(this, updatePgmPreview);
 
         private void BtnComposite_Click(object? sender, RoutedEventArgs? e)
         {
@@ -1090,39 +1038,7 @@ namespace DecklinkSwitcher
         }
 
         private void RefreshChromaKeySingle(DynamicExtraSource extra, bool isPgm)
-        {
-            byte[]? fg = string.IsNullOrWhiteSpace(extra.Config.ChromaFgSource)
-                ? null
-                : ResolveCompositeSourceUyvy1080(extra.Config.ChromaFgSource);
-            byte[]? bg = (string.IsNullOrWhiteSpace(extra.Config.ChromaBgSource) ||
-                          string.Equals(extra.Config.ChromaBgSource, "Solid Color", StringComparison.OrdinalIgnoreCase))
-                ? null
-                : ResolveCompositeSourceUyvy1080(extra.Config.ChromaBgSource);
-
-            ChromaKeyProcessor.Composite(fg, bg, extra.Uyvy1080, extra.Preview480, extra.Config);
-            extra.HasFrame = true;
-
-            if (isPgm)
-            {
-                lock (_pgmLock)
-                {
-                    if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
-                        LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
-                    Buffer.BlockCopy(extra.Uyvy1080, 0, LatestExtraSourceUyvy, 0, extra.Uyvy1080.Length);
-                }
-            }
-
-            byte[] prevCopy = new byte[extra.Preview480.Length];
-            Buffer.BlockCopy(extra.Preview480, 0, prevCopy, 0, prevCopy.Length);
-            Application.Current?.Dispatcher.BeginInvoke(() =>
-            {
-                extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prevCopy, 480 * 4, 0);
-                if (isPgm && _activeSourceType == 10 && _activeExtraSource == extra)
-                {
-                    WritePgmPreviewFrame(prevCopy);
-                }
-            });
-        }
+            => SourceManager.RefreshChromaKeySingle(this, extra, isPgm);
 
         private void RefreshAllChromaKeyThumbnails(ref int tick, bool force = false)
         {
@@ -5675,66 +5591,7 @@ namespace DecklinkSwitcher
             return frame;
         }
 
-        private void UpdatePgmPreviewSynthetic()
-        {
-            if (_activeSourceType == 0 || _bmpOutput == null) return;
-
-            byte[] pixels = new byte[480 * 270 * 4];
-            
-            if (_activeSourceType == 2) // Matte
-            {
-                byte r = MatteR, g = MatteG, b = MatteB;
-                
-                for (int i = 0; i < pixels.Length; i += 4)
-                {
-                    pixels[i] = b; // B
-                    pixels[i+1] = g; // G
-                    pixels[i+2] = r; // R
-                    pixels[i+3] = 255; // A
-                }
-            }
-            else if (_activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12) // Media, Desktop, Webcam, YouTube, HTML, NDI, Extra Source, SRT, or Instant Replay
-            {
-                // Handled continuously by streaming/capture callbacks
-                return;
-            }
-            else if (_activeSourceType == 1) // Color Bars
-            {
-                byte[,] colors = new byte[8, 3] {
-                    { 255, 255, 255 }, // White
-                    { 0, 255, 255 },   // Yellow
-                    { 255, 255, 0 },   // Cyan
-                    { 0, 255, 0 },     // Green
-                    { 255, 0, 255 },   // Magenta
-                    { 0, 0, 255 },     // Red
-                    { 255, 0, 0 },     // Blue
-                    { 0, 0, 0 }        // Black
-                };
-                
-                for (int y = 0; y < 270; y++)
-                {
-                    for (int x = 0; x < 480; x++)
-                    {
-                        int barIndex = (x * 8) / 480;
-                        int offset = (y * 480 + x) * 4;
-                        pixels[offset] = colors[barIndex, 0]; // B
-                        pixels[offset+1] = colors[barIndex, 1]; // G
-                        pixels[offset+2] = colors[barIndex, 2]; // R
-                        pixels[offset+3] = 255; // A
-                    }
-                }
-            }
-
-            // Store directly (no UI thread needed) so stream loop has it immediately
-            
-
-            Application.Current.Dispatcher.BeginInvoke(() => {
-                if (_bmpOutput != null)
-                {
-                    WritePgmPreviewFrame(pixels);
-                }
-            });
-        }
+        private void UpdatePgmPreviewSynthetic() => SourceManager.UpdatePgmPreviewSynthetic(this);
 
 
         private void UpdateMiniPreviewsSynthetic()
@@ -5774,135 +5631,23 @@ namespace DecklinkSwitcher
 
 
 
-        internal static unsafe void ConvertUyvy1080ToBgra480(byte[] uyvy, byte[] bgra480)
-        {
-            if (uyvy == null || bgra480 == null || uyvy.Length < 1920 * 1080 * 2 || bgra480.Length < 480 * 270 * 4) return;
-            fixed (byte* srcBase = uyvy)
-            fixed (byte* dstBase = bgra480)
-            {
-                for (int y = 0; y < 270; y++)
-                {
-                    byte* srcRow = srcBase + (y * 4) * (1920 * 2);
-                    byte* dstRow = dstBase + y * (480 * 4);
-                    for (int x = 0; x < 480; x++)
-                    {
-                        byte* p = srcRow + (x * 4) * 2;
-                        int u = p[0] - 128;
-                        int y0 = p[1] - 16;
-                        int v = p[2] - 128;
-                        int c = 298 * y0;
-                        int r = (c + 409 * v + 128) >> 8;
-                        int g = (c - 100 * u - 208 * v + 128) >> 8;
-                        int b = (c + 516 * u + 128) >> 8;
-                        int di = x * 4;
-                        dstRow[di] = (byte)(b < 0 ? 0 : (b > 255 ? 255 : b));
-                        dstRow[di + 1] = (byte)(g < 0 ? 0 : (g > 255 ? 255 : g));
-                        dstRow[di + 2] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
-                        dstRow[di + 3] = 255;
-                    }
-                }
-            }
-        }
+        internal static void ConvertUyvy1080ToBgra480(byte[] uyvy, byte[] bgra480)
+            => SourceManager.ConvertUyvy1080ToBgra480(uyvy, bgra480);
 
         internal static void ConvertUyvy1080ToBgra1080(byte[] uyvy, byte[] bgra)
             => SourceManager.ConvertUyvy1080ToBgra1080(uyvy, bgra);
 
         internal static byte[] ConvertBgraToUyvy1080(byte[] bgra)
-        {
-            const int srcW = 480, dstW = 1920, dstH = 1080;
-            byte[] uyvy = new byte[dstH * dstW * 2];
-            Parallel.For(0, dstH, MainWindow.Parallel4, y =>
-            {
-                int srcY = _uyvyRowLut[y];
-                int dstRow = y * dstW * 2;
-                int srcRow = srcY * srcW * 4;
-                for (int x = 0; x < dstW; x += 2)
-                {
-                    int o1 = srcRow + _uyvyColLut[x] * 4;
-                    byte b1 = bgra[o1], g1 = bgra[o1+1], r1 = bgra[o1+2];
-                    int o2 = srcRow + _uyvyColLut[x+1] * 4;
-                    byte b2 = bgra[o2], g2 = bgra[o2+1], r2 = bgra[o2+2];
-                    int Y1=((66*r1+129*g1+25*b1+128)>>8)+16, U1=((-38*r1-74*g1+112*b1+128)>>8)+128, V1=((112*r1-94*g1-18*b1+128)>>8)+128, Y2=((66*r2+129*g2+25*b2+128)>>8)+16;
-                    if (Y1<16) Y1=16; else if (Y1>235) Y1=235;
-                    if (Y2<16) Y2=16; else if (Y2>235) Y2=235;
-                    if (U1<16) U1=16; else if (U1>240) U1=240;
-                    if (V1<16) V1=16; else if (V1>240) V1=240;
-                    int d = dstRow + x*2;
-                    uyvy[d]=(byte)U1; uyvy[d+1]=(byte)Y1; uyvy[d+2]=(byte)V1; uyvy[d+3]=(byte)Y2;
-                }
-            });
-            return uyvy;
-        }
+            => SourceManager.ConvertBgraToUyvy1080(bgra);
 
         internal static byte[] ConvertBgra1080ToUyvy1080(byte[] bgra)
-        {
-            byte[] uyvy = new byte[1080 * 1920 * 2];
-            ConvertBgra1080ToUyvy1080(bgra, uyvy);
-            return uyvy;
-        }
+            => SourceManager.ConvertBgra1080ToUyvy1080(bgra);
 
-        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-        internal static unsafe void ConvertBgra1080ToUyvy1080(byte[] bgra, byte[] uyvy)
-        {
-            const int dstW = 1920, dstH = 1080;
-            fixed (byte* pBgra = bgra)
-            fixed (byte* pUyvy = uyvy)
-            {
-                IntPtr ptrBgra = (IntPtr)pBgra;
-                IntPtr ptrUyvy = (IntPtr)pUyvy;
-                Parallel.For(0, dstH, MainWindow.Parallel4, y =>
-                {
-                    uint* srcRow32 = (uint*)((byte*)ptrBgra + y * (dstW * 4));
-                    uint* dstRow32 = (uint*)((byte*)ptrUyvy + y * (dstW * 2));
-                    int pairs = dstW >> 1;
-                    for (int p = 0; p < pairs; p++)
-                    {
-                        uint px1 = srcRow32[p * 2];
-                        uint px2 = srcRow32[p * 2 + 1];
-
-                        int b1 = (int)(px1 & 0xFF);
-                        int g1 = (int)((px1 >> 8) & 0xFF);
-                        int r1 = (int)((px1 >> 16) & 0xFF);
-
-                        int b2 = (int)(px2 & 0xFF);
-                        int g2 = (int)((px2 >> 8) & 0xFF);
-                        int r2 = (int)((px2 >> 16) & 0xFF);
-
-                        int rAvg = (r1 + r2) >> 1;
-                        int gAvg = (g1 + g2) >> 1;
-                        int bAvg = (b1 + b2) >> 1;
-
-                        int Y1 = ((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16;
-                        int U1 = ((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128;
-                        int V1 = ((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128;
-                        int Y2 = ((66 * r2 + 129 * g2 + 25 * b2 + 128) >> 8) + 16;
-
-                        if (Y1 < 16) Y1 = 16; else if (Y1 > 235) Y1 = 235;
-                        if (Y2 < 16) Y2 = 16; else if (Y2 > 235) Y2 = 235;
-                        if (U1 < 16) U1 = 16; else if (U1 > 240) U1 = 240;
-                        if (V1 < 16) V1 = 16; else if (V1 > 240) V1 = 240;
-
-                        dstRow32[p] = (uint)(U1 | (Y1 << 8) | (V1 << 16) | (Y2 << 24));
-                    }
-                });
-            }
-        }
+        internal static void ConvertBgra1080ToUyvy1080(byte[] bgra, byte[] uyvy)
+            => SourceManager.ConvertBgra1080ToUyvy1080(bgra, uyvy);
 
         private static void WaitUntilNextFrameTick(long nextTick, CancellationToken token = default)
-        {
-            while (!token.IsCancellationRequested)
-            {
-                long remaining = nextTick - Stopwatch.GetTimestamp();
-                if (remaining <= 0) break;
-                double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
-                if (remainingMs > 2.0)
-                    Thread.Sleep(1);
-                else if (remainingMs > 0.5)
-                    Thread.Yield();
-                else
-                    Thread.SpinWait(50);
-            }
-        }
+            => SourceManager.WaitUntilNextFrameTick(nextTick, token);
 
         private void StartDesktopCaptureLoop()
         {
@@ -6018,11 +5763,7 @@ namespace DecklinkSwitcher
             }, TaskCreationOptions.LongRunning);
         }
 
-        // Pre-computed lookup tables for fast BGRA->UYVY scaling 480x270 -> 1920x1080
-        private static readonly int[] _uyvyRowLut = BuildRowLut();
-        private static readonly int[] _uyvyColLut = BuildColLut();
-        private static int[] BuildRowLut() { var t = new int[1080]; for (int y = 0; y < 1080; y++) t[y] = Math.Min((int)(y * 270.0f / 1080f), 269); return t; }
-        private static int[] BuildColLut() { var t = new int[1920]; for (int x = 0; x < 1920; x++) t[x] = Math.Min((int)(x * 480.0f / 1920f), 479); return t; }
+        // Pixel conversion helpers moved to SourceManager.cs
 
         public static _BMDDisplayMode ParseDisplayMode(string formatStr) => SourceManager.ParseDisplayMode(formatStr);
 

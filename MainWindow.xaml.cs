@@ -53,7 +53,7 @@ namespace DecklinkSwitcher
         private DeckLinkDevice _activeOutput;
         
 
-        private System.Windows.Media.Imaging.WriteableBitmap _bmpOutput;
+        internal System.Windows.Media.Imaging.WriteableBitmap _bmpOutput;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpColorBars;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpMatte;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpMedia;
@@ -67,7 +67,7 @@ namespace DecklinkSwitcher
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlSource;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlOverlay;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpNdiOverlay;
-        private System.Windows.Media.Imaging.WriteableBitmap _bmpComposite;
+        internal System.Windows.Media.Imaging.WriteableBitmap _bmpComposite;
         private NdiOverlaySource _ndiOverlaySource = new NdiOverlaySource();
         public static volatile bool IsNdiOverlayEnabled = false;
         internal static volatile PreparedHtmlOverlayFrame? CurrentNdiOverlay = null;
