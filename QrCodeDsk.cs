@@ -83,7 +83,7 @@ namespace DecklinkSwitcher
 
         public static bool[,] Encode(string text)
         {
-            byte[] utf8 = Encoding.UTF8.GetBytes(string.IsNullOrEmpty(text) ? "https://example.com" : text);
+            byte[] utf8 = Encoding.UTF8.GetBytes(string.IsNullOrEmpty(text) ? "https://github.com/vimlesh1975/DecklinkSwitcher" : text);
             int ver = 1;
             for (; ver <= 8; ver++)
             {

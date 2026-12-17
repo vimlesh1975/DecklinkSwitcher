@@ -3176,7 +3176,7 @@ namespace DecklinkSwitcher
 
         // ==================== QR CODE & LINK OVERLAY ====================
         public static volatile bool IsQrOverlayEnabled = false;
-        public static string QrUrlText = "https://example.com";
+        public static string QrUrlText = "https://github.com/vimlesh1975/DecklinkSwitcher";
         public static string QrLabelText = "SCAN FOR LINK";
         public static double QrXPercent = 96.0;
         public static double QrYPercent = 86.0;
