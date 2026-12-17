@@ -34,6 +34,8 @@ namespace DecklinkSwitcher
         public Func<int, int, bool>? MoveSourceByNumbers { get; set; }
         public Action<string>? ToggleOverlay { get; set; }
         public Action<string>? ToggleOutput { get; set; }
+        public Func<string, bool>? TogglePcVoice { get; set; }
+        public Action<string>? ExecuteVoiceAction { get; set; }
         public Func<byte[]?>? CaptureCompositePgm480 { get; set; }
         public Action<string>? OnLog { get; set; }
         private long _lastCompositeCaptureTick = 0;
@@ -256,6 +258,22 @@ namespace DecklinkSwitcher
                         if (!string.IsNullOrEmpty(target))
                             ToggleOutput?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/voice" && (method == "POST" || method == "GET"))
+                    {
+                        string action = ParseQueryString(query, "action").ToLowerInvariant();
+                        string cmd = ParseQueryString(query, "cmd");
+                        if (!string.IsNullOrEmpty(cmd))
+                        {
+                            ExecuteVoiceAction?.Invoke(cmd);
+                            await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            bool isOn = TogglePcVoice?.Invoke(string.IsNullOrEmpty(action) ? "toggle" : action) ?? false;
+                            string resp = $"{{\"ok\":true,\"pcVoiceOn\":{(isOn ? "true" : "false")}}}";
+                            await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                        }
                     }
                     else if (path == "/api/telestrator/stroke" && method == "POST")
                     {
@@ -520,6 +538,8 @@ namespace DecklinkSwitcher
     </div>
     <div class=""tabs"">
       <button class=""audio-btn"" id=""btnAudio"" onclick=""togglePgmAudio()"">🔇 Audio: OFF</button>
+      <button class=""audio-btn"" id=""btnPcVoice"" onclick=""togglePcVoice()"" title=""Toggle switcher PC microphone voice commands"">🎤 PC Voice: OFF</button>
+      <button class=""audio-btn"" id=""btnWebVoice"" onclick=""toggleWebVoice()"" title=""Use this browser/phone microphone (requires localhost or HTTPS)"">🎙 Mic: OFF</button>
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
       <button class=""tab"" id=""tabDraw"" onclick=""setMode('draw')"">✏️ Draw</button>
       <button class=""tab"" id=""tabTally"" onclick=""setMode('tally')"">🔴 Tally</button>
@@ -722,12 +742,121 @@ async function toggleOutput(target) {
   } catch (e) {}
 }
 
+async function togglePcVoice() {
+  try {
+    await fetch('/api/voice?action=toggle', { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
+let webSpeechRec = null;
+let webSpeechActive = false;
+const VOICE_NUM_WORDS = {
+  one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10,
+  eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20
+};
+const VOICE_NAMED = {
+  'media':'source:media', 'screen':'source:screen', 'desktop':'source:screen', 'webcam':'source:webcam',
+  'color bars':'source:colorbars', 'bars':'source:colorbars', 'matte':'source:matte', 'youtube':'source:youtube',
+  'ndi':'source:ndi', 'srt':'source:srt', 'html':'source:html', 'web':'source:html',
+  'composite':'source:composite', 'multibox':'source:composite'
+};
+
+function updateWebVoiceBtn(label) {
+  const b = document.getElementById('btnWebVoice');
+  if (!b) return;
+  b.classList.toggle('on', webSpeechActive);
+  b.textContent = label || (webSpeechActive ? '🎙 Mic: ON' : '🎙 Mic: OFF');
+}
+
+function handleWebVoicePhrase(raw) {
+  const t = (raw || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return;
+  if (t.includes('fade to black')) { fetch('/api/voice?cmd=action:ftb', { method: 'POST' }); return; }
+  if (t.includes('start recording')) { fetch('/api/voice?cmd=action:rec_start', { method: 'POST' }); return; }
+  if (t.includes('stop recording')) { fetch('/api/voice?cmd=action:rec_stop', { method: 'POST' }); return; }
+
+  const mNum = t.match(/\b(?:take|cut|input|camera)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/);
+  if (mNum) {
+    const token = mNum[1];
+    const num = /^\d+$/.test(token) ? parseInt(token, 10) : VOICE_NUM_WORDS[token];
+    if (num >= 1 && num <= 20) {
+      updateWebVoiceBtn('🎙 ""' + mNum[0] + '""');
+      switchSource(num);
+      return;
+    }
+  }
+  for (const [phrase, cmd] of Object.entries(VOICE_NAMED)) {
+    if (t.includes('take ' + phrase) || t.includes('cut ' + phrase)) {
+      updateWebVoiceBtn('🎙 ""' + phrase + '""');
+      fetch('/api/voice?cmd=' + encodeURIComponent(cmd), { method: 'POST' }).then(() => pollState());
+      return;
+    }
+  }
+}
+
+function toggleWebVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    alert('Browser SpeechRecognition is not supported in this browser (use Chrome/Edge on localhost or HTTPS, or use PC Voice).');
+    return;
+  }
+  if (webSpeechActive && webSpeechRec) {
+    webSpeechActive = false;
+    try { webSpeechRec.stop(); } catch (e) {}
+    webSpeechRec = null;
+    updateWebVoiceBtn();
+    return;
+  }
+  if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    alert('Browser mic requires HTTPS or localhost. On LAN http://, use the ""PC Voice"" button instead (or enable chrome://flags/#unsafely-treat-insecure-origin-as-secure).');
+    return;
+  }
+  try {
+    webSpeechRec = new SR();
+    webSpeechRec.lang = 'en-US';
+    webSpeechRec.continuous = true;
+    webSpeechRec.interimResults = false;
+    webSpeechRec.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal && ev.results[i][0]) {
+          handleWebVoicePhrase(ev.results[i][0].transcript);
+        }
+      }
+    };
+    webSpeechRec.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        webSpeechActive = false;
+        updateWebVoiceBtn('🎙 Blocked');
+      }
+    };
+    webSpeechRec.onend = () => {
+      if (webSpeechActive && webSpeechRec) {
+        try { webSpeechRec.start(); } catch (e) { webSpeechActive = false; updateWebVoiceBtn(); }
+      }
+    };
+    webSpeechActive = true;
+    webSpeechRec.start();
+    updateWebVoiceBtn();
+  } catch (e) {
+    webSpeechActive = false;
+    updateWebVoiceBtn();
+  }
+}
+
 function render() {
   if (!lastState) return;
   document.getElementById('pgmNum').textContent = lastState.activeNumber ? ('#' + lastState.activeNumber) : '#-';
   document.getElementById('pgmName').textContent = lastState.activeName || 'Unknown';
   document.getElementById('mL').style.height = Math.min(100, Math.max(0, lastState.audioL || 0)) + '%';
   document.getElementById('mR').style.height = Math.min(100, Math.max(0, lastState.audioR || 0)) + '%';
+
+  const bPcV = document.getElementById('btnPcVoice');
+  if (bPcV) {
+    const vOn = !!lastState.pcVoiceOn;
+    bPcV.classList.toggle('on', vOn);
+    bPcV.textContent = vOn ? '🎤 PC Voice: ON' : '🎤 PC Voice: OFF';
+  }
 
   const o = lastState.outputs || {};
   const outDefs = [

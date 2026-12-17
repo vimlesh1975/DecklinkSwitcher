@@ -833,6 +833,11 @@ namespace DecklinkSwitcher
 
         private void BtnVoiceControl_Click(object sender, RoutedEventArgs e)
         {
+            SetVoiceControlEnabled(!(_voiceController?.IsListening == true), showPopupOnError: true);
+        }
+
+        internal bool SetVoiceControlEnabled(bool enable, bool showPopupOnError = false)
+        {
             if (_voiceController == null)
             {
                 _voiceController = new VoiceCommandController();
@@ -843,26 +848,27 @@ namespace DecklinkSwitcher
                 };
             }
 
-            if (_voiceController.IsListening)
+            if (!enable)
             {
                 _voiceController.Stop();
                 UpdateVoiceButtonUi(false);
                 TxtStatus.Text = "Voice commands OFF.";
+                return false;
+            }
+
+            bool started = _voiceController.Start();
+            UpdateVoiceButtonUi(started);
+            if (started)
+            {
+                TxtStatus.Text = "Voice commands ON (say e.g. 'Take 1', 'Take 2').";
             }
             else
             {
-                bool started = _voiceController.Start();
-                UpdateVoiceButtonUi(started);
-                if (started)
-                {
-                    TxtStatus.Text = "Voice commands ON (say e.g. 'Take 1', 'Take 2').";
-                }
-                else
-                {
-                    TxtStatus.Text = $"Voice failed: {_voiceController.LastError}";
+                TxtStatus.Text = $"Voice failed: {_voiceController.LastError}";
+                if (showPopupOnError)
                     System.Windows.MessageBox.Show($"Could not start Voice Commands:\n{_voiceController.LastError}", "Voice Commands", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
             }
+            return started;
         }
 
         private void UpdateVoiceButtonUi(bool isOn)

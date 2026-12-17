@@ -4827,6 +4827,7 @@ namespace DecklinkSwitcher
                 activeName,
                 audioL = _webRemoteServer?.AudioLevelL ?? 0,
                 audioR = _webRemoteServer?.AudioLevelR ?? 0,
+                pcVoiceOn = _voiceController?.IsListening == true,
                 sources = sourcesList,
                 overlays = new
                 {
@@ -4956,7 +4957,13 @@ namespace DecklinkSwitcher
                                 BtnSrt?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
-                    })
+                    }),
+                    TogglePcVoice = action => Dispatcher.Invoke(() =>
+                    {
+                        bool next = action == "start" ? true : (action == "stop" ? false : !(_voiceController?.IsListening == true));
+                        return SetVoiceControlEnabled(next, showPopupOnError: false);
+                    }),
+                    ExecuteVoiceAction = cmd => Dispatcher.Invoke(() => HandleVoiceCommand(cmd, "Web Voice", 1.0f))
                 };
                 _webRemoteServer.Start(port);
                 ActiveWebRemoteServer = _webRemoteServer;
