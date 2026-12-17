@@ -95,6 +95,7 @@ namespace DecklinkSwitcher
         public static AudioState StateSrt = AudioState.AFV;
         public static AudioState StateHtml = AudioState.AFV;
         private WebRemoteServer? _webRemoteServer;
+        private VoiceCommandController? _voiceController;
         private long _lastWebRemoteFrameTick = 0;
         private string _pendingRestoreSourceId = "";
         private System.Collections.Generic.List<LocalAudioInput> _activeMics = new();
@@ -830,6 +831,109 @@ namespace DecklinkSwitcher
 
         private bool _isClosingStarted = false;
 
+        private void BtnVoiceControl_Click(object sender, RoutedEventArgs e)
+        {
+            if (_voiceController == null)
+            {
+                _voiceController = new VoiceCommandController();
+                _voiceController.LogMessage += msg => Log(msg);
+                _voiceController.CommandRecognized += (actionKey, text, confidence) =>
+                {
+                    Dispatcher.BeginInvoke(() => HandleVoiceCommand(actionKey, text, confidence));
+                };
+            }
+
+            if (_voiceController.IsListening)
+            {
+                _voiceController.Stop();
+                UpdateVoiceButtonUi(false);
+                TxtStatus.Text = "Voice commands OFF.";
+            }
+            else
+            {
+                bool started = _voiceController.Start();
+                UpdateVoiceButtonUi(started);
+                if (started)
+                {
+                    TxtStatus.Text = "Voice commands ON (say e.g. 'Take 1', 'Take 2').";
+                }
+                else
+                {
+                    TxtStatus.Text = $"Voice failed: {_voiceController.LastError}";
+                    System.Windows.MessageBox.Show($"Could not start Voice Commands:\n{_voiceController.LastError}", "Voice Commands", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+        }
+
+        private void UpdateVoiceButtonUi(bool isOn)
+        {
+            if (BtnVoiceControl == null) return;
+            BtnVoiceControl.Content = isOn ? "🎤 Voice ON" : "🎤 Voice";
+            BtnVoiceControl.Background = isOn
+                ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50))
+                : (System.Windows.Media.Brush)FindResource("ButtonAltBg");
+        }
+
+        private void HandleVoiceCommand(string actionKey, string recognizedText, float confidence)
+        {
+            if (actionKey.StartsWith("take:", StringComparison.Ordinal))
+            {
+                if (int.TryParse(actionKey.Substring(5), out int sourceNum))
+                {
+                    if (SwitchToSourceByNumber(sourceNum))
+                        TxtStatus.Text = $"Voice: \"{recognizedText}\" ({confidence:P0}) -> Source {sourceNum}";
+                    else
+                        TxtStatus.Text = $"Voice: Source {sourceNum} not available.";
+                }
+                return;
+            }
+
+            switch (actionKey)
+            {
+                case "source:media":
+                    BtnMedia_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:screen":
+                    if (DynamicScreens.Count > 0) SwitchToScreen(DynamicScreens[0]);
+                    break;
+                case "source:webcam":
+                    if (DynamicWebcams.Count > 0) SwitchToWebcam(DynamicWebcams[0]);
+                    break;
+                case "source:colorbars":
+                    BtnColorBars_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:matte":
+                    BtnMatte_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:youtube":
+                    BtnYouTube_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:ndi":
+                    BtnNdi_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:srt":
+                    BtnSrt_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:html":
+                    BtnHtmlSource_Click(this, new RoutedEventArgs());
+                    break;
+                case "source:composite":
+                    BtnComposite_Click(this, new RoutedEventArgs());
+                    break;
+                case "action:ftb":
+                    BtnFtb_Click(this, new RoutedEventArgs());
+                    break;
+                case "action:rec_start":
+                    if (!LclRecorder.IsRecording) BtnRecord_Click(this, new RoutedEventArgs());
+                    break;
+                case "action:rec_stop":
+                    if (LclRecorder.IsRecording) BtnRecord_Click(this, new RoutedEventArgs());
+                    break;
+            }
+
+            TxtStatus.Text = $"Voice: \"{recognizedText}\" ({confidence:P0})";
+        }
+
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             if (_isClosingStarted)
@@ -902,6 +1006,7 @@ namespace DecklinkSwitcher
                 HtmlBrowserSource.ShutdownCef();
                 _systemAudioSource?.Dispose();
                 try { _webRemoteServer?.Dispose(); } catch { }
+                try { _voiceController?.Dispose(); } catch { }
                 try { _mainMicInput?.Dispose(); } catch { }
                 foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
                 SystemAudioPlayer.Shutdown();
