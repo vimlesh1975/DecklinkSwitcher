@@ -378,6 +378,7 @@ namespace DecklinkSwitcher
             EnsureTelemetryTimer();
             _ftbBlinkPhase = true;
             UpdateFtbButtonState(toggleBlink: false);
+            AsRunLogger.RecordEvent("FTB", "Program", IsFtbActive ? "ON" : "OFF");
             Log(IsFtbActive ? "Fade to Black (FTB) ON" : "Fade to Black (FTB) OFF");
         }
 
@@ -1170,6 +1171,20 @@ namespace DecklinkSwitcher
         private void BtnFullscreenPreview_Click(object sender, RoutedEventArgs e)
         {
             ToggleFullscreenPreview();
+        }
+
+        private AsRunLogWindow? _asRunLogWindow;
+
+        private void BtnAsRunLog_Click(object sender, RoutedEventArgs e)
+        {
+            if (_asRunLogWindow != null && _asRunLogWindow.IsVisible)
+            {
+                _asRunLogWindow.Activate();
+                return;
+            }
+            _asRunLogWindow = new AsRunLogWindow { Owner = this };
+            _asRunLogWindow.Closed += (_, __) => _asRunLogWindow = null;
+            _asRunLogWindow.Show();
         }
 
         private MultiviewerWindow? _multiviewerWindow;

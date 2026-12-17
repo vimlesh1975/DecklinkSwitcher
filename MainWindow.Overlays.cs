@@ -2037,7 +2037,9 @@ namespace DecklinkSwitcher
 
         internal void SetTickerOverlayActiveState(bool enabled)
         {
+            bool changed = IsTickerOverlayEnabled != enabled;
             IsTickerOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "TICKER", enabled ? "ON" : "OFF");
             if (enabled)
             {
                 _tickerStartTick = Stopwatch.GetTimestamp();
@@ -2591,7 +2593,9 @@ namespace DecklinkSwitcher
 
         internal void SetClockOverlayActiveState(bool enabled)
         {
+            bool changed = IsClockOverlayEnabled != enabled;
             IsClockOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "CLOCK", enabled ? "ON" : "OFF");
             if (enabled)
             {
                 _clockStartTick = Stopwatch.GetTimestamp();
@@ -2804,7 +2808,9 @@ namespace DecklinkSwitcher
 
         internal void SetLowerThirdOverlayActiveState(bool enabled)
         {
+            bool changed = IsLowerThirdOverlayEnabled != enabled;
             IsLowerThirdOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "LOWER3RD", enabled ? "ON" : "OFF");
             if (enabled)
             {
                 _lowerThirdShownTick = Stopwatch.GetTimestamp();
@@ -2935,7 +2941,9 @@ namespace DecklinkSwitcher
 
         internal void SetScoreboardOverlayActiveState(bool enabled)
         {
+            bool changed = IsScoreboardOverlayEnabled != enabled;
             IsScoreboardOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "SCOREBOARD", enabled ? "ON" : "OFF");
             if (enabled)
             {
                 if (_currentScoreboardPill == null) RebuildScoreboardPill();
@@ -3051,7 +3059,9 @@ namespace DecklinkSwitcher
 
         internal void SetVisualizerOverlayActiveState(bool enabled)
         {
+            bool changed = VisualizerEngine.IsEnabled != enabled;
             VisualizerEngine.IsEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "EQ", enabled ? "ON" : "OFF");
             if (enabled) VisualizerEngine.EnsureRendered(true);
             if (BtnToggleVisualizer != null)
             {
@@ -3117,7 +3127,9 @@ namespace DecklinkSwitcher
 
         internal void SetTelestratorActiveState(bool enabled)
         {
+            bool changed = Telestrator.IsEnabled != enabled;
             Telestrator.IsEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "DRAW", enabled ? "ON" : "OFF");
             if (BtnToggleTelestrator != null)
             {
                 BtnToggleTelestrator.Content = enabled ? "DRAW: ON" : "DRAW: OFF";
@@ -3202,9 +3214,11 @@ namespace DecklinkSwitcher
 
         internal void SetQrOverlayActiveState(bool enabled)
         {
+            bool changed = IsQrOverlayEnabled != enabled;
             if (enabled && _currentQrPill == null)
                 RefreshQrOverlayContent(save: false);
             IsQrOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "QR", enabled ? "ON" : "OFF", QrUrlText);
             if (BtnToggleQr != null)
             {
                 BtnToggleQr.Content = enabled ? "QR: ON" : "QR: OFF";
@@ -3327,8 +3341,10 @@ namespace DecklinkSwitcher
 
         internal void SetPipOverlayActiveState(bool enabled)
         {
+            bool changed = IsPipOverlayEnabled != enabled;
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
             IsPipOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "PiP", enabled ? "ON" : "OFF", PipSource);
             if (enabled)
                 EnsureTickerPreviewTimer();
             if (BtnTogglePip != null)

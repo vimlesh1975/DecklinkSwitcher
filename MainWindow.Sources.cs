@@ -286,7 +286,12 @@ namespace DecklinkSwitcher
                 _ => ActiveInputName
             };
             int? srcNum = GetActiveSourceNumber();
-            TxtPgmActiveSource.Text = string.IsNullOrWhiteSpace(pgmName) ? "Unknown" : pgmName;
+            string finalPgmName = string.IsNullOrWhiteSpace(pgmName) ? "Unknown" : pgmName;
+            TxtPgmActiveSource.Text = finalPgmName;
+            string transDesc = ActiveTransitionType == TransitionType.Cut
+                ? "Cut"
+                : $"{ActiveTransitionType} ({MixDurationSeconds:0.##}s)";
+            AsRunLogger.RecordProgramSwitch(srcNum.HasValue ? $"#{srcNum.Value} {finalPgmName}" : finalPgmName, transDesc);
             if (TxtPgmSourceNumber != null)
             {
                 TxtPgmSourceNumber.Text = srcNum.HasValue ? srcNum.Value.ToString() : "";
