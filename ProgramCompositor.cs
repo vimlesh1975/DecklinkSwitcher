@@ -410,6 +410,288 @@ namespace DecklinkSwitcher
                 }
             }
         }
+
+        public static void RgbToYuvBt709(byte r, byte g, byte b, out byte y, out byte u, out byte v)
+        {
+            int yv = (int)Math.Round(16.0 + 0.1826 * r + 0.6142 * g + 0.0620 * b);
+            int uv = (int)Math.Round(128.0 - 0.1006 * r - 0.3386 * g + 0.4392 * b);
+            int vv = (int)Math.Round(128.0 + 0.4392 * r - 0.3989 * g - 0.0403 * b);
+            y = (byte)Math.Clamp(yv, 16, 235);
+            u = (byte)Math.Clamp(uv, 16, 240);
+            v = (byte)Math.Clamp(vv, 16, 240);
+        }
+
+        public static unsafe void BlendTickerUyvy(byte* uyvyBuffer)
+        {
+            var strip = MainWindow._currentTickerStrip;
+            if (strip == null || strip.StripWidth <= 0 || strip.BarHeight <= 0) return;
+
+            int barH = Math.Min(1080, strip.BarHeight);
+            int stripW = strip.StripWidth;
+            int startY = (int)Math.Round((1080 - barH) * (Math.Clamp(MainWindow.TickerYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - barH);
+
+            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._tickerStartTick) / (double)Stopwatch.Frequency;
+            int scrollX = (int)(elapsed * Math.Max(10.0, MainWindow.TickerSpeedPx)) % stripW;
+            if (scrollX < 0) scrollX += stripW;
+
+            fixed (byte* pY = strip.Y, pU = strip.U, pV = strip.V, pA = strip.A)
+            {
+                for (int y = 0; y < barH; y++)
+                {
+                    byte* dstRow = uyvyBuffer + ((startY + y) * 1920 * 2);
+                    int srcRowOffset = y * stripW;
+                    for (int x = 0; x < 1920; x += 2)
+                    {
+                        int sx0 = scrollX + x;
+                        if (sx0 >= stripW) sx0 -= stripW;
+                        int sx1 = sx0 + 1;
+                        if (sx1 >= stripW) sx1 -= stripW;
+
+                        int sIdx0 = srcRowOffset + sx0;
+                        int sIdx1 = srcRowOffset + sx1;
+                        int a0 = pA[sIdx0];
+                        int a1 = pA[sIdx1];
+                        if ((a0 | a1) == 0) continue;
+
+                        byte* d = dstRow + (x * 2);
+                        int inv0 = 255 - a0;
+                        int inv1 = 255 - a1;
+
+                        d[1] = (byte)((d[1] * inv0 + pY[sIdx0] * a0 + 127) / 255);
+                        d[3] = (byte)((d[3] * inv1 + pY[sIdx1] * a1 + 127) / 255);
+
+                        int wSum = a0 + a1;
+                        int uAvg = (pU[sIdx0] * a0 + pU[sIdx1] * a1) / wSum;
+                        int vAvg = (pV[sIdx0] * a0 + pV[sIdx1] * a1) / wSum;
+                        int aChroma = (a0 + a1 + 2 * Math.Max(a0, a1)) >> 2;
+                        int invC = 255 - aChroma;
+                        d[0] = (byte)((d[0] * invC + uAvg * aChroma + 127) / 255);
+                        d[2] = (byte)((d[2] * invC + vAvg * aChroma + 127) / 255);
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendTickerBgra(byte* bgraBuffer)
+        {
+            var strip = MainWindow._currentTickerStrip;
+            if (strip == null || strip.StripWidth <= 0 || strip.BarHeight <= 0) return;
+
+            int barH = Math.Min(1080, strip.BarHeight);
+            int stripW = strip.StripWidth;
+            int startY = (int)Math.Round((1080 - barH) * (Math.Clamp(MainWindow.TickerYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - barH);
+
+            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._tickerStartTick) / (double)Stopwatch.Frequency;
+            int scrollX = (int)(elapsed * Math.Max(10.0, MainWindow.TickerSpeedPx)) % stripW;
+            if (scrollX < 0) scrollX += stripW;
+
+            fixed (byte* pY = strip.Y, pU = strip.U, pV = strip.V, pA = strip.A)
+            {
+                for (int y = 0; y < barH; y++)
+                {
+                    byte* dstRow = bgraBuffer + (startY + y) * 1920 * 4;
+                    int srcRowOffset = y * stripW;
+                    for (int x = 0; x < 1920; x++)
+                    {
+                        int sx = scrollX + x;
+                        if (sx >= stripW) sx -= stripW;
+                        int idx = srcRowOffset + sx;
+                        byte a = pA[idx];
+                        if (a > 0)
+                        {
+                            BlendYuvPixelOntoBgra(dstRow + x * 4, pY[idx], pU[idx], pV[idx], a);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendBreakingNewsUyvy(byte* uyvyBuffer)
+        {
+            MainWindow.GetActiveBreakingSlide(out var slide, out double wipe);
+            if (slide == null) return;
+
+            int revealW = (int)(slide.Width * wipe) & ~1;
+            if (revealW <= 0) return;
+
+            int startY = (int)Math.Round((1080 - slide.Height) * (Math.Clamp(MainWindow.BreakingNewsYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - slide.Height);
+
+            fixed (byte* pY = slide.Y, pU = slide.U, pV = slide.V, pA = slide.A)
+            {
+                for (int y = 0; y < slide.Height; y++)
+                {
+                    byte* dstRow = uyvyBuffer + ((startY + y) * 1920 * 2) + (slide.StartX * 2);
+                    int srcRow = y * slide.Width;
+                    for (int x = 0; x < revealW; x += 2)
+                    {
+                        int sIdx0 = srcRow + x;
+                        int sIdx1 = sIdx0 + 1;
+                        int a0 = pA[sIdx0];
+                        int a1 = pA[sIdx1];
+                        if ((a0 | a1) == 0) continue;
+
+                        byte* d = dstRow + (x * 2);
+                        int inv0 = 255 - a0;
+                        int inv1 = 255 - a1;
+
+                        d[1] = (byte)((d[1] * inv0 + pY[sIdx0] * a0 + 127) / 255);
+                        d[3] = (byte)((d[3] * inv1 + pY[sIdx1] * a1 + 127) / 255);
+
+                        int wSum = a0 + a1;
+                        int uAvg = (pU[sIdx0] * a0 + pU[sIdx1] * a1) / wSum;
+                        int vAvg = (pV[sIdx0] * a0 + pV[sIdx1] * a1) / wSum;
+                        int aChroma = (a0 + a1 + 2 * Math.Max(a0, a1)) >> 2;
+                        int invC = 255 - aChroma;
+                        d[0] = (byte)((d[0] * invC + uAvg * aChroma + 127) / 255);
+                        d[2] = (byte)((d[2] * invC + vAvg * aChroma + 127) / 255);
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendBreakingNewsBgra(byte* bgraBuffer)
+        {
+            MainWindow.GetActiveBreakingSlide(out var slide, out double wipe);
+            if (slide == null) return;
+
+            int revealW = (int)(slide.Width * wipe) & ~1;
+            if (revealW <= 0) return;
+
+            int startY = (int)Math.Round((1080 - slide.Height) * (Math.Clamp(MainWindow.BreakingNewsYPercent, 0.0, 100.0) / 100.0));
+            startY = Math.Clamp(startY, 0, 1080 - slide.Height);
+
+            fixed (byte* pY = slide.Y, pU = slide.U, pV = slide.V, pA = slide.A)
+            {
+                for (int y = 0; y < slide.Height; y++)
+                {
+                    byte* dstRow = bgraBuffer + ((startY + y) * 1920 + slide.StartX) * 4;
+                    int srcRow = y * slide.Width;
+                    for (int x = 0; x < revealW; x++)
+                    {
+                        int idx = srcRow + x;
+                        byte a = pA[idx];
+                        if (a > 0)
+                        {
+                            BlendYuvPixelOntoBgra(dstRow + x * 4, pY[idx], pU[idx], pV[idx], a);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendClockOverlayUyvy(byte* uyvyBuffer)
+        {
+            var pill = MainWindow._currentClockPill;
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+
+            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(MainWindow.ClockXPercent, 0.0, 100.0) / 100.0));
+            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(MainWindow.ClockYPercent, 0.0, 100.0) / 100.0));
+            BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+        }
+
+        public static unsafe void BlendClockOverlayBgra(byte* bgraBuffer)
+        {
+            var pill = MainWindow._currentClockPill;
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+
+            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(MainWindow.ClockXPercent, 0.0, 100.0) / 100.0));
+            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(MainWindow.ClockYPercent, 0.0, 100.0) / 100.0));
+            BlendPreparedRegionBgra(bgraBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+        }
+
+        public static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct)
+        {
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
+            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
+            BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+        }
+
+        public static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct)
+        {
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
+            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
+            BlendPreparedRegionBgra(bgraBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+        }
+
+        public static unsafe void BlendPipOverlayUyvy(byte* uyvyBuffer)
+        {
+            if (string.IsNullOrWhiteSpace(MainWindow.PipSource)) return;
+            byte[]? srcUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(MainWindow.PipSource);
+            if (srcUyvy == null || srcUyvy.Length < 1920 * 1080 * 2) return;
+
+            double sizePct = Math.Clamp(MainWindow.PipSizePercent, 12.0, 50.0) / 100.0;
+            int cropL = (int)Math.Round(1920 * Math.Clamp(MainWindow.PipCropLeft, 0.0, 45.0) / 100.0) & ~1;
+            int cropR = (int)Math.Round(1920 * Math.Clamp(MainWindow.PipCropRight, 0.0, 45.0) / 100.0) & ~1;
+            int cropT = (int)Math.Round(1080 * Math.Clamp(MainWindow.PipCropTop, 0.0, 45.0) / 100.0);
+            int cropB = (int)Math.Round(1080 * Math.Clamp(MainWindow.PipCropBottom, 0.0, 45.0) / 100.0);
+            int srcW = Math.Max(32, 1920 - cropL - cropR) & ~1;
+            int srcH = Math.Max(32, 1080 - cropT - cropB);
+
+            int dstH = Math.Clamp((int)Math.Round(1080 * sizePct), 64, 540);
+            int dstW = Math.Clamp((int)Math.Round(dstH * (srcW / (double)srcH)), 64, 960) & ~1;
+            int dstX = (int)Math.Round((1920 - dstW) * (Math.Clamp(MainWindow.PipXPercent, 0.0, 100.0) / 100.0)) & ~1;
+            int dstY = (int)Math.Round((1080 - dstH) * (Math.Clamp(MainWindow.PipYPercent, 0.0, 100.0) / 100.0));
+            dstX = Math.Clamp(dstX, 0, 1920 - dstW) & ~1;
+            dstY = Math.Clamp(dstY, 0, 1080 - dstH);
+
+            int border = (int)Math.Clamp(Math.Round(MainWindow.PipBorderPx), 0, 12);
+            var bCol = MainWindow.ParseMediaColor(MainWindow.PipBorderColorHex, System.Windows.Media.Colors.White);
+            RgbToYuvBt709(bCol.R, bCol.G, bCol.B, out byte brY, out byte brU, out byte brV);
+            int alpha = (int)Math.Clamp(Math.Round(256.0 * Math.Clamp(MainWindow.PipOpacityPercent, 20.0, 100.0) / 100.0), 1, 256);
+            int invAlpha = 256 - alpha;
+
+            fixed (byte* srcPtr = srcUyvy)
+            {
+                for (int y = 0; y < dstH; y++)
+                {
+                    int outY = dstY + y;
+                    byte* dstRow = uyvyBuffer + outY * 3840 + dstX * 2;
+                    bool isVertBorder = border > 0 && (y < border || y >= dstH - border);
+                    int sy = cropT + (y * srcH) / dstH;
+                    byte* srcRow = srcPtr + sy * 3840;
+
+                    for (int x = 0; x < dstW; x += 2)
+                    {
+                        bool isBorder = isVertBorder || (border > 0 && (x < border || x >= dstW - border));
+                        byte sU, sY0, sV, sY1;
+                        if (isBorder)
+                        {
+                            sU = brU; sY0 = brY; sV = brV; sY1 = brY;
+                        }
+                        else
+                        {
+                            int sx = (cropL + (x * srcW) / dstW) & ~1;
+                            int sOff = sx * 2;
+                            sU = srcRow[sOff];
+                            sY0 = srcRow[sOff + 1];
+                            sV = srcRow[sOff + 2];
+                            sY1 = srcRow[sOff + 3];
+                        }
+
+                        int dOff = x * 2;
+                        if (alpha >= 256)
+                        {
+                            dstRow[dOff] = sU;
+                            dstRow[dOff + 1] = sY0;
+                            dstRow[dOff + 2] = sV;
+                            dstRow[dOff + 3] = sY1;
+                        }
+                        else
+                        {
+                            dstRow[dOff] = (byte)((dstRow[dOff] * invAlpha + sU * alpha) >> 8);
+                            dstRow[dOff + 1] = (byte)((dstRow[dOff + 1] * invAlpha + sY0 * alpha) >> 8);
+                            dstRow[dOff + 2] = (byte)((dstRow[dOff + 2] * invAlpha + sV * alpha) >> 8);
+                            dstRow[dOff + 3] = (byte)((dstRow[dOff + 3] * invAlpha + sY1 * alpha) >> 8);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
