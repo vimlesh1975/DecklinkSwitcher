@@ -16,7 +16,7 @@ namespace DecklinkSwitcher
         private bool _disposed = false;
 
         public bool IsListening { get; private set; }
-        public float MinConfidence { get; set; } = 0.70f;
+        public float MinConfidence { get; set; } = 0.45f;
         public string LastError { get; private set; } = "";
 
         public event Action<string, string, float>? CommandRecognized;
@@ -76,6 +76,8 @@ namespace DecklinkSwitcher
                 {
                     var engine = CreateEngine();
                     engine.LoadGrammar(BuildCommandGrammar(engine.RecognizerInfo.Culture));
+                    engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(150);
+                    engine.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(250);
                     engine.SetInputToDefaultAudioDevice();
                     engine.SpeechRecognized += Engine_SpeechRecognized;
                     engine.SpeechRecognitionRejected += Engine_SpeechRecognitionRejected;

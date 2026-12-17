@@ -828,8 +828,10 @@ async function togglePcVoice() {
 
 let webSpeechRec = null;
 let webSpeechActive = false;
+let lastWebVoiceKey = '';
+let lastWebVoiceTime = 0;
 const VOICE_NUM_WORDS = {
-  one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10,
+  one:1, won:1, two:2, to:2, too:2, three:3, tree:3, four:4, fore:4, five:5, six:6, seven:7, eight:8, ate:8, nine:9, ten:10,
   eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20
 };
 const VOICE_NAMED = {
@@ -846,18 +848,39 @@ function updateWebVoiceBtn(label) {
   b.textContent = label || (webSpeechActive ? '🎙 Mic: ON' : '🎙 Mic: OFF');
 }
 
-function handleWebVoicePhrase(raw) {
+function canFireWebVoice(key) {
+  const now = Date.now();
+  if (key === lastWebVoiceKey && (now - lastWebVoiceTime) < 1100) return false;
+  lastWebVoiceKey = key;
+  lastWebVoiceTime = now;
+  return true;
+}
+
+function handleWebVoicePhrase(raw, resultIdx) {
   const t = (raw || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t) return;
-  if (t.includes('fade to black')) { fetch('/api/voice?cmd=action:ftb', { method: 'POST' }); return; }
-  if (t.includes('start recording')) { fetch('/api/voice?cmd=action:rec_start', { method: 'POST' }); return; }
-  if (t.includes('stop recording')) { fetch('/api/voice?cmd=action:rec_stop', { method: 'POST' }); return; }
+  if (t.includes('fade to black')) {
+    if (!canFireWebVoice(resultIdx + ':ftb')) return;
+    fetch('/api/voice?cmd=action:ftb', { method: 'POST' });
+    return;
+  }
+  if (t.includes('start recording')) {
+    if (!canFireWebVoice(resultIdx + ':rec_start')) return;
+    fetch('/api/voice?cmd=action:rec_start', { method: 'POST' });
+    return;
+  }
+  if (t.includes('stop recording')) {
+    if (!canFireWebVoice(resultIdx + ':rec_stop')) return;
+    fetch('/api/voice?cmd=action:rec_stop', { method: 'POST' });
+    return;
+  }
 
-  const mNum = t.match(/\b(?:take|cut|input|camera)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/);
+  const mNum = t.match(/\b(?:take|cut|input|camera)\s+(\d+|one|won|two|to|too|three|tree|four|fore|five|six|seven|eight|ate|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/);
   if (mNum) {
     const token = mNum[1];
     const num = /^\d+$/.test(token) ? parseInt(token, 10) : VOICE_NUM_WORDS[token];
     if (num >= 1 && num <= 20) {
+      if (!canFireWebVoice(resultIdx + ':num:' + num)) return;
       updateWebVoiceBtn('🎙 ""' + mNum[0] + '""');
       switchSource(num);
       return;
@@ -865,6 +888,7 @@ function handleWebVoicePhrase(raw) {
   }
   for (const [phrase, cmd] of Object.entries(VOICE_NAMED)) {
     if (t.includes('take ' + phrase) || t.includes('cut ' + phrase)) {
+      if (!canFireWebVoice(resultIdx + ':' + cmd)) return;
       updateWebVoiceBtn('🎙 ""' + phrase + '""');
       fetch('/api/voice?cmd=' + encodeURIComponent(cmd), { method: 'POST' }).then(() => pollState());
       return;
@@ -893,11 +917,11 @@ function toggleWebVoice() {
     webSpeechRec = new SR();
     webSpeechRec.lang = 'en-US';
     webSpeechRec.continuous = true;
-    webSpeechRec.interimResults = false;
+    webSpeechRec.interimResults = true;
     webSpeechRec.onresult = (ev) => {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        if (ev.results[i].isFinal && ev.results[i][0]) {
-          handleWebVoicePhrase(ev.results[i][0].transcript);
+        if (ev.results[i][0]) {
+          handleWebVoicePhrase(ev.results[i][0].transcript, i);
         }
       }
     };
@@ -909,7 +933,11 @@ function toggleWebVoice() {
     };
     webSpeechRec.onend = () => {
       if (webSpeechActive && webSpeechRec) {
-        try { webSpeechRec.start(); } catch (e) { webSpeechActive = false; updateWebVoiceBtn(); }
+        setTimeout(() => {
+          if (webSpeechActive && webSpeechRec) {
+            try { webSpeechRec.start(); } catch (e) { webSpeechActive = false; updateWebVoiceBtn(); }
+          }
+        }, 100);
       }
     };
     webSpeechActive = true;
