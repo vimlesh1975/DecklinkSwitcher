@@ -27,6 +27,12 @@ namespace DecklinkSwitcher
         public string FacebookServerUrl { get; set; } = "rtmps://live-api-s.facebook.com:443/rtmp/";
         public string FacebookStreamKey { get; set; } = "";
         public string NdiStreamName { get; set; } = "DeckLink Switcher - Program";
+        public string QrUrlText { get; set; } = "https://example.com";
+        public string QrLabelText { get; set; } = "SCAN FOR LINK";
+        public double QrXPercent { get; set; } = 96.0;
+        public double QrYPercent { get; set; } = 86.0;
+        public double QrScalePercent { get; set; } = 100.0;
+        public double QrOpacityPercent { get; set; } = 100.0;
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
         public string SrtMode { get; set; } = "Caller";

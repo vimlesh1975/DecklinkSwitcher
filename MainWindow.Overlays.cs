@@ -1440,6 +1440,13 @@ namespace DecklinkSwitcher
                 BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
             }
 
+            if (IsQrOverlayEnabled && _currentQrPill != null)
+            {
+                int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                BlendPreparedRegionUyvy(uyvyBuffer, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+            }
+
             if (Telestrator.IsEnabled)
             {
                 Telestrator.BlendOntoUyvy1080(uyvyBuffer);
@@ -1450,7 +1457,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1496,6 +1503,12 @@ namespace DecklinkSwitcher
             if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
             if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
             if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+            if (IsQrOverlayEnabled && _currentQrPill != null)
+            {
+                int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+            }
             if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
         }
 
@@ -3159,6 +3172,71 @@ namespace DecklinkSwitcher
             };
             _telestratorWindow.Closed += (_, __) => _telestratorWindow = null;
             _telestratorWindow.Show();
+        }
+
+        // ==================== QR CODE & LINK OVERLAY ====================
+        public static volatile bool IsQrOverlayEnabled = false;
+        public static string QrUrlText = "https://example.com";
+        public static string QrLabelText = "SCAN FOR LINK";
+        public static double QrXPercent = 96.0;
+        public static double QrYPercent = 86.0;
+        public static double QrScalePercent = 100.0;
+        public static double QrOpacityPercent = 100.0;
+        private static volatile PreparedClockPill? _currentQrPill;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpQrPreview;
+        private QrEditorWindow? _qrEditorWindow;
+
+        internal void RefreshQrOverlayContent(bool save)
+        {
+            _currentQrPill = QrOverlayRenderer.RenderQrCard(QrUrlText, QrLabelText, QrScalePercent, "#0F172A", "#FFFFFF");
+            UpdateQrPreviewElement();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void UpdateQrPreviewElement()
+        {
+            UpdatePillPreviewImage(PreviewQrOverlay, ref _bmpQrPreview, _currentQrPill, IsQrOverlayEnabled, QrXPercent, QrYPercent);
+            if (PreviewQrOverlay != null)
+                PreviewQrOverlay.Opacity = Math.Clamp(QrOpacityPercent, 0.0, 100.0) / 100.0;
+        }
+
+        internal void SetQrOverlayActiveState(bool enabled)
+        {
+            if (enabled && _currentQrPill == null)
+                RefreshQrOverlayContent(save: false);
+            IsQrOverlayEnabled = enabled;
+            if (BtnToggleQr != null)
+            {
+                BtnToggleQr.Content = enabled ? "QR: ON" : "QR: OFF";
+                BtnToggleQr.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _qrEditorWindow?.RefreshOnAir();
+            UpdateQrPreviewElement();
+        }
+
+        private void BtnToggleQr_Click(object sender, RoutedEventArgs e)
+        {
+            SetQrOverlayActiveState(!IsQrOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenQrEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_qrEditorWindow != null && _qrEditorWindow.IsVisible)
+            {
+                _qrEditorWindow.Activate();
+                return;
+            }
+            _qrEditorWindow = new QrEditorWindow(
+                () => IsQrOverlayEnabled,
+                on => { SetQrOverlayActiveState(on); SaveCurrentSettings(); },
+                () => RefreshQrOverlayContent(save: true))
+            {
+                Owner = this
+            };
+            _qrEditorWindow.Closed += (_, __) => _qrEditorWindow = null;
+            _qrEditorWindow.Show();
         }
 
         internal unsafe void UpdatePipPreviewElement()

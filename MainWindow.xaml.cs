@@ -576,6 +576,12 @@ namespace DecklinkSwitcher
                     settings.MixDurationSeconds = MixDurationSeconds;
                     settings.CompositeLayers = CompositeLayers;
                     settings.CompositeBackgroundHex = CompositeBackgroundHex;
+                    settings.QrUrlText = QrUrlText;
+                    settings.QrLabelText = QrLabelText;
+                    settings.QrXPercent = QrXPercent;
+                    settings.QrYPercent = QrYPercent;
+                    settings.QrScalePercent = QrScalePercent;
+                    settings.QrOpacityPercent = QrOpacityPercent;
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1222,6 +1228,13 @@ namespace DecklinkSwitcher
                 {
                     CompositeBackgroundHex = settings.CompositeBackgroundHex;
                 }
+                if (!string.IsNullOrWhiteSpace(settings.QrUrlText)) QrUrlText = settings.QrUrlText;
+                if (settings.QrLabelText != null) QrLabelText = settings.QrLabelText;
+                QrXPercent = Math.Clamp(settings.QrXPercent, 0.0, 100.0);
+                QrYPercent = Math.Clamp(settings.QrYPercent, 0.0, 100.0);
+                QrScalePercent = Math.Clamp(settings.QrScalePercent, 50.0, 150.0);
+                QrOpacityPercent = Math.Clamp(settings.QrOpacityPercent, 20.0, 100.0);
+                RefreshQrOverlayContent(save: false);
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)
