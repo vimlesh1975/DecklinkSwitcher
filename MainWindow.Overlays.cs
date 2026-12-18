@@ -1447,6 +1447,11 @@ namespace DecklinkSwitcher
                 BlendPreparedRegionUyvy(uyvyBuffer, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
             }
 
+            if (IsCreditsOverlayEnabled)
+            {
+                ProgramCompositor.BlendCreditsUyvy(uyvyBuffer);
+            }
+
             if (Telestrator.IsEnabled)
             {
                 Telestrator.BlendOntoUyvy1080(uyvyBuffer);
@@ -1457,7 +1462,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1509,6 +1514,7 @@ namespace DecklinkSwitcher
                 int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
                 ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
             }
+            if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsBgra(bgraPtr);
             if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
         }
 
@@ -1976,6 +1982,7 @@ namespace DecklinkSwitcher
             {
                 UpdateTickerPreviewElement();
                 UpdateBreakingNewsPreviewElement();
+                UpdateCreditsPreviewElement();
                 UpdateClockPreviewElement();
                 TickLowerThirdAndScoreboard();
             };
@@ -3251,6 +3258,106 @@ namespace DecklinkSwitcher
             };
             _qrEditorWindow.Closed += (_, __) => _qrEditorWindow = null;
             _qrEditorWindow.Show();
+        }
+
+        // ==================== VERTICAL CREDITS ROLL OVERLAY ====================
+        public static volatile bool IsCreditsOverlayEnabled = false;
+        public static string CreditsText = "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING";
+        public static double CreditsSpeedPx = 75.0;
+        public static double CreditsFontSize = 36.0;
+        public static double CreditsWidthPercent = 70.0;
+        public static double CreditsOpacityPercent = 90.0;
+        public static bool CreditsLoop = true;
+        internal static volatile PreparedCreditsRoll? _currentCreditsRoll;
+        internal static long _creditsStartTick = Stopwatch.GetTimestamp();
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpCreditsPreview;
+        private CreditsEditorWindow? _creditsEditorWindow;
+
+        internal void RefreshCreditsOverlayContent(bool save)
+        {
+            _currentCreditsRoll = CreditsRollRenderer.Render(CreditsText, CreditsFontSize, CreditsWidthPercent, "#0F172A", "#FFFFFF");
+            UpdateCreditsPreviewElement();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void UpdateCreditsPreviewElement()
+        {
+            if (PreviewCreditsOverlay == null) return;
+            var roll = _currentCreditsRoll;
+            if (!IsCreditsOverlayEnabled || roll == null || roll.PreviewWidth <= 0 || roll.PreviewHeight <= 0)
+            {
+                PreviewCreditsOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_bmpCreditsPreview == null || _bmpCreditsPreview.PixelWidth != roll.PreviewWidth || _bmpCreditsPreview.PixelHeight != roll.PreviewHeight)
+            {
+                _bmpCreditsPreview = new System.Windows.Media.Imaging.WriteableBitmap(roll.PreviewWidth, roll.PreviewHeight, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewCreditsOverlay.Source = _bmpCreditsPreview;
+            }
+            _bmpCreditsPreview.WritePixels(new Int32Rect(0, 0, roll.PreviewWidth, roll.PreviewHeight), roll.PreviewBgra, roll.PreviewWidth * 4, 0);
+
+            double elapsed = (Stopwatch.GetTimestamp() - _creditsStartTick) / (double)Stopwatch.Frequency;
+            int span = 1080 + roll.Height;
+            double offsetPx = elapsed * Math.Clamp(CreditsSpeedPx, 10.0, 400.0);
+            if (CreditsLoop) offsetPx %= span;
+            else if (offsetPx >= span)
+            {
+                PreviewCreditsOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            PreviewCreditsOverlay.Width = roll.Width / 4.0;
+            PreviewCreditsOverlay.Height = roll.Height / 4.0;
+            PreviewCreditsOverlay.Opacity = Math.Clamp(CreditsOpacityPercent, 0.0, 100.0) / 100.0;
+            System.Windows.Controls.Canvas.SetLeft(PreviewCreditsOverlay, roll.StartX / 4.0);
+            System.Windows.Controls.Canvas.SetTop(PreviewCreditsOverlay, (1080.0 - offsetPx) / 4.0);
+            PreviewCreditsOverlay.Visibility = Visibility.Visible;
+        }
+
+        internal void SetCreditsOverlayActiveState(bool enabled)
+        {
+            bool changed = IsCreditsOverlayEnabled != enabled;
+            if (enabled)
+            {
+                _creditsStartTick = Stopwatch.GetTimestamp();
+                if (_currentCreditsRoll == null) RefreshCreditsOverlayContent(save: false);
+                EnsureTickerPreviewTimer();
+            }
+            IsCreditsOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "CREDITS", enabled ? "ON" : "OFF");
+            if (BtnToggleCredits != null)
+            {
+                BtnToggleCredits.Content = enabled ? "CREDITS: ON" : "CREDITS: OFF";
+                BtnToggleCredits.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _creditsEditorWindow?.RefreshOnAir();
+            UpdateCreditsPreviewElement();
+        }
+
+        private void BtnToggleCredits_Click(object sender, RoutedEventArgs e)
+        {
+            SetCreditsOverlayActiveState(!IsCreditsOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenCreditsEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_creditsEditorWindow != null && _creditsEditorWindow.IsVisible)
+            {
+                _creditsEditorWindow.Activate();
+                return;
+            }
+            _creditsEditorWindow = new CreditsEditorWindow(
+                () => IsCreditsOverlayEnabled,
+                on => { SetCreditsOverlayActiveState(on); SaveCurrentSettings(); },
+                () => RefreshCreditsOverlayContent(save: true),
+                () => { _creditsStartTick = Stopwatch.GetTimestamp(); UpdateCreditsPreviewElement(); })
+            {
+                Owner = this
+            };
+            _creditsEditorWindow.Closed += (_, __) => _creditsEditorWindow = null;
+            _creditsEditorWindow.Show();
         }
 
         internal unsafe void UpdatePipPreviewElement()

@@ -1018,6 +1018,101 @@ namespace DecklinkSwitcher
             }
             return _zoomScratchBgra480;
         }
+
+        public static unsafe void BlendCreditsUyvy(byte* uyvyBuffer)
+        {
+            var roll = MainWindow._currentCreditsRoll;
+            if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
+
+            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._creditsStartTick) / (double)Stopwatch.Frequency;
+            double speed = Math.Clamp(MainWindow.CreditsSpeedPx, 10.0, 400.0);
+            int span = 1080 + roll.Height;
+            double offsetPx = elapsed * speed;
+            if (MainWindow.CreditsLoop)
+                offsetPx %= span;
+            else if (offsetPx >= span)
+                return;
+
+            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int opacityScale = (int)Math.Round(Math.Clamp(MainWindow.CreditsOpacityPercent, 0.0, 100.0) * 255.0 / 100.0);
+            if (opacityScale <= 0) return;
+
+            int yStart = Math.Max(0, screenTopY);
+            int yEnd = Math.Min(1080, screenTopY + roll.Height);
+            if (yStart >= yEnd) return;
+
+            fixed (byte* pY = roll.Y, pU = roll.U, pV = roll.V, pA = roll.A)
+            {
+                for (int sy = yStart; sy < yEnd; sy++)
+                {
+                    int ry = sy - screenTopY;
+                    int srcRow = ry * roll.Width;
+                    byte* dstRow = uyvyBuffer + (sy * 1920 + roll.StartX) * 2;
+                    for (int lx = 0; lx + 1 < roll.Width; lx += 2)
+                    {
+                        int idx0 = srcRow + lx;
+                        int idx1 = idx0 + 1;
+                        int a0 = (pA[idx0] * opacityScale + 127) / 255;
+                        int a1 = (pA[idx1] * opacityScale + 127) / 255;
+                        if ((a0 | a1) == 0) continue;
+
+                        int d = lx * 2;
+                        if (a0 > 0) dstRow[d + 1] = (byte)((pY[idx0] * a0 + dstRow[d + 1] * (255 - a0) + 127) / 255);
+                        if (a1 > 0) dstRow[d + 3] = (byte)((pY[idx1] * a1 + dstRow[d + 3] * (255 - a1) + 127) / 255);
+
+                        int wSum = pA[idx0] + pA[idx1];
+                        int uAvg = wSum > 0 ? (pU[idx0] * pA[idx0] + pU[idx1] * pA[idx1]) / wSum : 128;
+                        int vAvg = wSum > 0 ? (pV[idx0] * pA[idx0] + pV[idx1] * pA[idx1]) / wSum : 128;
+                        int aC = (a0 + a1 + 2 * Math.Max(a0, a1)) >> 2;
+                        if (aC > 0)
+                        {
+                            dstRow[d + 0] = (byte)((uAvg * aC + dstRow[d + 0] * (255 - aC) + 127) / 255);
+                            dstRow[d + 2] = (byte)((vAvg * aC + dstRow[d + 2] * (255 - aC) + 127) / 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendCreditsBgra(byte* bgraBuffer)
+        {
+            var roll = MainWindow._currentCreditsRoll;
+            if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
+
+            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._creditsStartTick) / (double)Stopwatch.Frequency;
+            double speed = Math.Clamp(MainWindow.CreditsSpeedPx, 10.0, 400.0);
+            int span = 1080 + roll.Height;
+            double offsetPx = elapsed * speed;
+            if (MainWindow.CreditsLoop)
+                offsetPx %= span;
+            else if (offsetPx >= span)
+                return;
+
+            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int opacityScale = (int)Math.Round(Math.Clamp(MainWindow.CreditsOpacityPercent, 0.0, 100.0) * 255.0 / 100.0);
+            if (opacityScale <= 0) return;
+
+            int yStart = Math.Max(0, screenTopY);
+            int yEnd = Math.Min(1080, screenTopY + roll.Height);
+            if (yStart >= yEnd) return;
+
+            fixed (byte* pY = roll.Y, pU = roll.U, pV = roll.V, pA = roll.A)
+            {
+                for (int sy = yStart; sy < yEnd; sy++)
+                {
+                    int ry = sy - screenTopY;
+                    int srcRow = ry * roll.Width;
+                    byte* dstRow = bgraBuffer + (sy * 1920 + roll.StartX) * 4;
+                    for (int lx = 0; lx < roll.Width; lx++)
+                    {
+                        int idx = srcRow + lx;
+                        int a = (pA[idx] * opacityScale + 127) / 255;
+                        if (a > 0)
+                            BlendYuvPixelOntoBgra(dstRow + lx * 4, pY[idx], pU[idx], pV[idx], a);
+                    }
+                }
+            }
+        }
     }
 }
 

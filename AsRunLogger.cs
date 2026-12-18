@@ -66,6 +66,7 @@ namespace DecklinkSwitcher
             if (MainWindow.VisualizerEngine.IsEnabled) active.Add("EQ");
             if (MainWindow.Telestrator.IsEnabled) active.Add("DRAW");
             if (MainWindow.IsQrOverlayEnabled) active.Add("QR");
+            if (MainWindow.IsCreditsOverlayEnabled) active.Add("CREDITS");
             return active.Count > 0 ? string.Join(", ", active) : "None";
         }
 

@@ -33,6 +33,12 @@ namespace DecklinkSwitcher
         public double QrYPercent { get; set; } = 86.0;
         public double QrScalePercent { get; set; } = 100.0;
         public double QrOpacityPercent { get; set; } = 100.0;
+        public string CreditsText { get; set; } = "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING";
+        public double CreditsSpeedPx { get; set; } = 75.0;
+        public double CreditsFontSize { get; set; } = 36.0;
+        public double CreditsWidthPercent { get; set; } = 70.0;
+        public double CreditsOpacityPercent { get; set; } = 90.0;
+        public bool CreditsLoop { get; set; } = true;
         public bool SoundboardAutoDuckEnabled { get; set; } = true;
         public bool SoundboardDuckOnMic { get; set; } = true;
         public bool SoundboardDuckOnPad { get; set; } = true;

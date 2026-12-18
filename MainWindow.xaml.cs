@@ -584,6 +584,12 @@ namespace DecklinkSwitcher
                     settings.QrYPercent = QrYPercent;
                     settings.QrScalePercent = QrScalePercent;
                     settings.QrOpacityPercent = QrOpacityPercent;
+                    settings.CreditsText = CreditsText;
+                    settings.CreditsSpeedPx = CreditsSpeedPx;
+                    settings.CreditsFontSize = CreditsFontSize;
+                    settings.CreditsWidthPercent = CreditsWidthPercent;
+                    settings.CreditsOpacityPercent = CreditsOpacityPercent;
+                    settings.CreditsLoop = CreditsLoop;
                     settings.SoundboardAutoDuckEnabled = Soundboard.AutoDuckEnabled;
                     settings.SoundboardDuckOnMic = Soundboard.DuckOnMic;
                     settings.SoundboardDuckOnPad = Soundboard.DuckOnPad;
@@ -1352,6 +1358,13 @@ namespace DecklinkSwitcher
                 QrScalePercent = Math.Clamp(settings.QrScalePercent, 50.0, 150.0);
                 QrOpacityPercent = Math.Clamp(settings.QrOpacityPercent, 20.0, 100.0);
                 RefreshQrOverlayContent(save: false);
+                if (!string.IsNullOrWhiteSpace(settings.CreditsText)) CreditsText = settings.CreditsText;
+                CreditsSpeedPx = Math.Clamp(settings.CreditsSpeedPx, 10.0, 400.0);
+                CreditsFontSize = Math.Clamp(settings.CreditsFontSize, 20.0, 72.0);
+                CreditsWidthPercent = Math.Clamp(settings.CreditsWidthPercent, 40.0, 100.0);
+                CreditsOpacityPercent = Math.Clamp(settings.CreditsOpacityPercent, 0.0, 100.0);
+                CreditsLoop = settings.CreditsLoop;
+                RefreshCreditsOverlayContent(save: false);
                 Soundboard.AutoDuckEnabled = settings.SoundboardAutoDuckEnabled;
                 Soundboard.DuckOnMic = settings.SoundboardDuckOnMic;
                 Soundboard.DuckOnPad = settings.SoundboardDuckOnPad;
