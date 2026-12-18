@@ -590,6 +590,11 @@ namespace DecklinkSwitcher
                     settings.CreditsWidthPercent = CreditsWidthPercent;
                     settings.CreditsOpacityPercent = CreditsOpacityPercent;
                     settings.CreditsLoop = CreditsLoop;
+                    settings.CreditsBgColorHex = CreditsBgColorHex;
+                    settings.CreditsTextColorHex = CreditsTextColorHex;
+                    settings.CreditsAlignment = CreditsAlignment;
+                    settings.CreditsFontFamily = CreditsFontFamily;
+                    settings.CreditsTransparentBg = CreditsTransparentBg;
                     settings.SoundboardAutoDuckEnabled = Soundboard.AutoDuckEnabled;
                     settings.SoundboardDuckOnMic = Soundboard.DuckOnMic;
                     settings.SoundboardDuckOnPad = Soundboard.DuckOnPad;
@@ -1364,6 +1369,11 @@ namespace DecklinkSwitcher
                 CreditsWidthPercent = Math.Clamp(settings.CreditsWidthPercent, 40.0, 100.0);
                 CreditsOpacityPercent = Math.Clamp(settings.CreditsOpacityPercent, 0.0, 100.0);
                 CreditsLoop = settings.CreditsLoop;
+                if (!string.IsNullOrWhiteSpace(settings.CreditsBgColorHex)) CreditsBgColorHex = settings.CreditsBgColorHex;
+                if (!string.IsNullOrWhiteSpace(settings.CreditsTextColorHex)) CreditsTextColorHex = settings.CreditsTextColorHex;
+                if (!string.IsNullOrWhiteSpace(settings.CreditsAlignment)) CreditsAlignment = settings.CreditsAlignment;
+                if (!string.IsNullOrWhiteSpace(settings.CreditsFontFamily)) CreditsFontFamily = settings.CreditsFontFamily;
+                CreditsTransparentBg = settings.CreditsTransparentBg;
                 RefreshCreditsOverlayContent(save: false);
                 Soundboard.AutoDuckEnabled = settings.SoundboardAutoDuckEnabled;
                 Soundboard.DuckOnMic = settings.SoundboardDuckOnMic;

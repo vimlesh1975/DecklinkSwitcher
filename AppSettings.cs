@@ -39,6 +39,11 @@ namespace DecklinkSwitcher
         public double CreditsWidthPercent { get; set; } = 70.0;
         public double CreditsOpacityPercent { get; set; } = 90.0;
         public bool CreditsLoop { get; set; } = true;
+        public string CreditsBgColorHex { get; set; } = "#0F172A";
+        public string CreditsTextColorHex { get; set; } = "#FFFFFF";
+        public string CreditsAlignment { get; set; } = "Center";
+        public string CreditsFontFamily { get; set; } = "Segoe UI";
+        public bool CreditsTransparentBg { get; set; } = false;
         public bool SoundboardAutoDuckEnabled { get; set; } = true;
         public bool SoundboardDuckOnMic { get; set; } = true;
         public bool SoundboardDuckOnPad { get; set; } = true;

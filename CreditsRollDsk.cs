@@ -33,7 +33,10 @@ namespace DecklinkSwitcher
             double fontSizePx,
             double widthPercent,
             string bgHex,
-            string textHex)
+            string textHex,
+            string alignment = "Center",
+            string fontFamily = "Segoe UI",
+            bool transparentBg = false)
         {
             string raw = string.IsNullOrWhiteSpace(text)
                 ? "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING"
@@ -49,19 +52,25 @@ namespace DecklinkSwitcher
 
             System.Drawing.Color bgCol = ParseColor(bgHex, System.Drawing.Color.FromArgb(15, 23, 42));
             System.Drawing.Color txtCol = ParseColor(textHex, System.Drawing.Color.White);
+            string fam = string.IsNullOrWhiteSpace(fontFamily) ? "Segoe UI" : fontFamily;
 
             using var bmp = new Bitmap(boxW, totalH, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                g.Clear(System.Drawing.Color.FromArgb(200, bgCol.R, bgCol.G, bgCol.B));
+                g.Clear(transparentBg
+                    ? System.Drawing.Color.Transparent
+                    : System.Drawing.Color.FromArgb(200, bgCol.R, bgCol.G, bgCol.B));
 
-                using var font = new Font("Segoe UI", fontPx, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+                using var font = new Font(fam, fontPx, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
                 using var br = new SolidBrush(txtCol);
+                using var shadowBr = new SolidBrush(System.Drawing.Color.FromArgb(165, 0, 0, 0));
                 var sf = new StringFormat
                 {
-                    Alignment = StringAlignment.Center,
+                    Alignment = alignment.Equals("Left", StringComparison.OrdinalIgnoreCase)
+                        ? StringAlignment.Near
+                        : (alignment.Equals("Right", StringComparison.OrdinalIgnoreCase) ? StringAlignment.Far : StringAlignment.Center),
                     LineAlignment = StringAlignment.Center
                 };
 
@@ -69,6 +78,8 @@ namespace DecklinkSwitcher
                 {
                     string ln = lines[i].Trim();
                     if (string.IsNullOrEmpty(ln)) continue;
+                    if (transparentBg)
+                        g.DrawString(ln, font, shadowBr, new RectangleF(26, padV + i * lineH + 2, boxW - 48, lineH), sf);
                     g.DrawString(ln, font, br, new RectangleF(24, padV + i * lineH, boxW - 48, lineH), sf);
                 }
             }
@@ -164,8 +175,8 @@ namespace DecklinkSwitcher
             _onTogglePause = onTogglePause;
 
             Title = "Vertical Scroll / Credits Caption Editor";
-            Width = 520;
-            Height = 580;
+            Width = 540;
+            Height = 660;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new System.Windows.Media.SolidColorBrush(Color.FromRgb(18, 22, 32));
             Foreground = Brushes.White;
@@ -249,6 +260,81 @@ namespace DecklinkSwitcher
             root.Children.Add(txtBox);
 
             var controls = new StackPanel();
+
+            var styleRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
+
+            Button MakeColorBtn(string label, string currentHex, Action<string> onPick)
+            {
+                Color c;
+                try { c = (Color)System.Windows.Media.ColorConverter.ConvertFromString(currentHex); }
+                catch { c = System.Windows.Media.Colors.White; }
+                var b = new Button
+                {
+                    Content = label,
+                    Height = 26,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(c),
+                    Foreground = (c.R * 0.299 + c.G * 0.587 + c.B * 0.114) > 150 ? Brushes.Black : Brushes.White,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = Cursors.Hand
+                };
+                b.Click += (_, __) =>
+                {
+                    using var dlg = new System.Windows.Forms.ColorDialog { FullOpen = true };
+                    if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                    {
+                        string hex = $"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+                        var nc = Color.FromRgb(dlg.Color.R, dlg.Color.G, dlg.Color.B);
+                        b.Background = new System.Windows.Media.SolidColorBrush(nc);
+                        b.Foreground = (nc.R * 0.299 + nc.G * 0.587 + nc.B * 0.114) > 150 ? Brushes.Black : Brushes.White;
+                        onPick(hex);
+                        _onChanged();
+                    }
+                };
+                return b;
+            }
+
+            styleRow.Children.Add(MakeColorBtn("Font Color", MainWindow.CreditsTextColorHex, h => MainWindow.CreditsTextColorHex = h));
+            styleRow.Children.Add(MakeColorBtn("Bg Color", MainWindow.CreditsBgColorHex, h => MainWindow.CreditsBgColorHex = h));
+
+            var chkTransBg = new CheckBox
+            {
+                Content = "Transparent Bg",
+                IsChecked = MainWindow.CreditsTransparentBg,
+                Foreground = Brushes.LightGray,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 8, 4)
+            };
+            chkTransBg.Checked += (_, __) => { MainWindow.CreditsTransparentBg = true; _onChanged(); };
+            chkTransBg.Unchecked += (_, __) => { MainWindow.CreditsTransparentBg = false; _onChanged(); };
+            styleRow.Children.Add(chkTransBg);
+
+            var cmbAlign = new ComboBox { Width = 80, Height = 26, Margin = new Thickness(0, 0, 6, 4) };
+            cmbAlign.Items.Add("Center");
+            cmbAlign.Items.Add("Left");
+            cmbAlign.Items.Add("Right");
+            cmbAlign.SelectedItem = MainWindow.CreditsAlignment;
+            cmbAlign.SelectionChanged += (_, __) =>
+            {
+                MainWindow.CreditsAlignment = cmbAlign.SelectedItem?.ToString() ?? "Center";
+                _onChanged();
+            };
+            styleRow.Children.Add(cmbAlign);
+
+            var cmbFont = new ComboBox { Width = 105, Height = 26, Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var f in new[] { "Segoe UI", "Arial", "Consolas", "Georgia", "Impact", "Verdana" })
+                cmbFont.Items.Add(f);
+            cmbFont.SelectedItem = MainWindow.CreditsFontFamily;
+            if (cmbFont.SelectedIndex < 0) cmbFont.SelectedIndex = 0;
+            cmbFont.SelectionChanged += (_, __) =>
+            {
+                MainWindow.CreditsFontFamily = cmbFont.SelectedItem?.ToString() ?? "Segoe UI";
+                _onChanged();
+            };
+            styleRow.Children.Add(cmbFont);
+            controls.Children.Add(styleRow);
+
             var chkLoop = new CheckBox
             {
                 Content = "Loop Continuously (uncheck for One-Shot end credits)",

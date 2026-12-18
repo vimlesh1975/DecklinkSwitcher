@@ -1452,6 +1452,11 @@ namespace DecklinkSwitcher
                 ProgramCompositor.BlendCreditsUyvy(uyvyBuffer);
             }
 
+            if (TeleprompterState.ShowOnPgm)
+            {
+                ProgramCompositor.BlendTeleprompterUyvy(uyvyBuffer);
+            }
+
             if (Telestrator.IsEnabled)
             {
                 Telestrator.BlendOntoUyvy1080(uyvyBuffer);
@@ -1462,7 +1467,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1515,6 +1520,7 @@ namespace DecklinkSwitcher
                 ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
             }
             if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+            if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterBgra(bgraPtr);
             if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
         }
 
@@ -3264,12 +3270,17 @@ namespace DecklinkSwitcher
         public static volatile bool IsCreditsOverlayEnabled = false;
         public static volatile bool IsCreditsPaused = false;
         internal static double _creditsPausedOffsetPx = 0.0;
-        public static string CreditsText = "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING";
+        public static string CreditsText = CreditsRollRenderer.DefaultCreditsText;
         public static double CreditsSpeedPx = 75.0;
         public static double CreditsFontSize = 36.0;
         public static double CreditsWidthPercent = 70.0;
         public static double CreditsOpacityPercent = 90.0;
         public static bool CreditsLoop = true;
+        public static string CreditsBgColorHex = "#0F172A";
+        public static string CreditsTextColorHex = "#FFFFFF";
+        public static string CreditsAlignment = "Center";
+        public static string CreditsFontFamily = "Segoe UI";
+        public static bool CreditsTransparentBg = false;
         internal static volatile PreparedCreditsRoll? _currentCreditsRoll;
         internal static long _creditsStartTick = Stopwatch.GetTimestamp();
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpCreditsPreview;
@@ -3309,7 +3320,15 @@ namespace DecklinkSwitcher
 
         internal void RefreshCreditsOverlayContent(bool save)
         {
-            _currentCreditsRoll = CreditsRollRenderer.Render(CreditsText, CreditsFontSize, CreditsWidthPercent, "#0F172A", "#FFFFFF");
+            _currentCreditsRoll = CreditsRollRenderer.Render(
+                CreditsText,
+                CreditsFontSize,
+                CreditsWidthPercent,
+                CreditsBgColorHex,
+                CreditsTextColorHex,
+                CreditsAlignment,
+                CreditsFontFamily,
+                CreditsTransparentBg);
             UpdateCreditsPreviewElement();
             if (save) SaveCurrentSettings();
         }
