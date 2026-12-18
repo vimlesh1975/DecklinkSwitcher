@@ -56,6 +56,7 @@ namespace DecklinkSwitcher
         public string TeleprompterAlignment { get; set; } = "Center";
         public bool ReplayMotionFlow { get; set; } = true;
         public System.Collections.Generic.Dictionary<string, ColorGradeConfig> SourceColorGrades { get; set; } = new();
+        public bool PgmColorGradeAfterDsk { get; set; } = true;
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
         public string SrtMode { get; set; } = "Caller";

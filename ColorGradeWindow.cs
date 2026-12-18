@@ -15,6 +15,7 @@ namespace DecklinkSwitcher
         private readonly Action _onChanged;
         private readonly ComboBox _cmbSource;
         private readonly CheckBox _chkEnabled;
+        private readonly CheckBox _chkPgmAfterDsk;
         private readonly Slider _sldLift, _sldGamma, _sldGain, _sldSat, _sldTemp, _sldLutMix;
         private readonly TextBlock _txtLutFile;
         private ColorGradeConfig _cfg = new();
@@ -25,9 +26,9 @@ namespace DecklinkSwitcher
             _getSourceKeys = getSourceKeys;
             _onChanged = onChanged;
 
-            Title = "Per-Input Color Correction & .cube LUT";
+            Title = "Color Correction & .cube LUT (Per-Input & PGM Master)";
             Width = 460;
-            Height = 560;
+            Height = 585;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new System.Windows.Media.SolidColorBrush(Color.FromRgb(18, 22, 32));
             Foreground = Brushes.White;
@@ -55,6 +56,18 @@ namespace DecklinkSwitcher
             _chkEnabled.Checked += (_, __) => ApplyUi();
             _chkEnabled.Unchecked += (_, __) => ApplyUi();
             root.Children.Add(_chkEnabled);
+
+            _chkPgmAfterDsk = new CheckBox
+            {
+                Content = "PGM Stage: Apply After DSK Overlays (unchecked = Before DSK)",
+                IsChecked = ColorGradeEngine.PgmAfterDsk,
+                Foreground = new System.Windows.Media.SolidColorBrush(Color.FromRgb(147, 197, 253)),
+                FontSize = 11.5,
+                Margin = new Thickness(0, -4, 0, 10)
+            };
+            _chkPgmAfterDsk.Checked += (_, __) => { if (!_loading) { ColorGradeEngine.PgmAfterDsk = true; _onChanged(); } };
+            _chkPgmAfterDsk.Unchecked += (_, __) => { if (!_loading) { ColorGradeEngine.PgmAfterDsk = false; _onChanged(); } };
+            root.Children.Add(_chkPgmAfterDsk);
 
             Slider MakeSlider(string label, double min, double max, double defVal)
             {
@@ -140,6 +153,10 @@ namespace DecklinkSwitcher
         {
             string key = _cmbSource.SelectedItem?.ToString() ?? "";
             _loading = true;
+            _chkPgmAfterDsk.Visibility = string.Equals(key, ColorGradeEngine.PgmMasterKey, StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            _chkPgmAfterDsk.IsChecked = ColorGradeEngine.PgmAfterDsk;
             _cfg = ColorGradeEngine.GetConfig(key);
             _chkEnabled.IsChecked = _cfg.Enabled;
             _sldLift.Value = _cfg.Lift;

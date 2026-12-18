@@ -125,6 +125,9 @@ namespace DecklinkSwitcher
     /// </summary>
     internal static class ColorGradeEngine
     {
+        public const string PgmMasterKey = "PGM (Master)";
+        public static volatile bool PgmAfterDsk = true;
+
         private sealed class CompiledGrade
         {
             public ColorGradeConfig Config = new();

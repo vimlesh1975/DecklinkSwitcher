@@ -1195,6 +1195,7 @@ namespace DecklinkSwitcher
                 () =>
                 {
                     var list = new System.Collections.Generic.List<string>();
+                    list.Add(ColorGradeEngine.PgmMasterKey);
                     foreach (var d in DynamicInputs) list.Add(d.DisplayName);
                     foreach (var w in DynamicWebcams) list.Add(w.DisplayName);
                     foreach (var s in DynamicScreens) list.Add(s.DisplayName);

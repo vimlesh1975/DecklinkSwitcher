@@ -607,6 +607,7 @@ namespace DecklinkSwitcher
                     settings.TeleprompterAlignment = TeleprompterState.TextAlignment;
                     settings.ReplayMotionFlow = ReplayEngine.MotionFlowInterpolation;
                     settings.SourceColorGrades = ColorGradeEngine.ExportAll();
+                    settings.PgmColorGradeAfterDsk = ColorGradeEngine.PgmAfterDsk;
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1401,6 +1402,7 @@ namespace DecklinkSwitcher
                 ReplayEngine.MotionFlowInterpolation = settings.ReplayMotionFlow;
                 if (ChkReplayMotionFlow != null) ChkReplayMotionFlow.IsChecked = settings.ReplayMotionFlow;
                 ColorGradeEngine.LoadAll(settings.SourceColorGrades);
+                ColorGradeEngine.PgmAfterDsk = settings.PgmColorGradeAfterDsk;
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)
