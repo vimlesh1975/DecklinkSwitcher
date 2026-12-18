@@ -1175,6 +1175,19 @@ namespace DecklinkSwitcher
 
         private AsRunLogWindow? _asRunLogWindow;
         private SoundboardWindow? _soundboardWindow;
+        private TeleprompterEditorWindow? _teleprompterWindow;
+
+        private void BtnTeleprompter_Click(object sender, RoutedEventArgs e)
+        {
+            if (_teleprompterWindow != null && _teleprompterWindow.IsVisible)
+            {
+                _teleprompterWindow.Activate();
+                return;
+            }
+            _teleprompterWindow = new TeleprompterEditorWindow(SaveCurrentSettings) { Owner = this };
+            _teleprompterWindow.Closed += (_, __) => _teleprompterWindow = null;
+            _teleprompterWindow.Show();
+        }
 
         private void BtnSoundboard_Click(object sender, RoutedEventArgs e)
         {

@@ -1105,6 +1105,75 @@ namespace DecklinkSwitcher
                 }
             }
         }
+
+        public static unsafe void BlendTeleprompterUyvy(byte* uyvyBuffer)
+        {
+            var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
+            if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
+
+            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int yStart = Math.Max(0, screenTopY);
+            int yEnd = Math.Min(1080, screenTopY + roll.Height);
+            if (yStart >= yEnd) return;
+
+            fixed (byte* pY = roll.Y, pU = roll.U, pV = roll.V, pA = roll.A)
+            {
+                for (int sy = yStart; sy < yEnd; sy++)
+                {
+                    int srcRow = (sy - screenTopY) * roll.Width;
+                    byte* dstRow = uyvyBuffer + (sy * 1920 + roll.StartX) * 2;
+                    for (int lx = 0; lx + 1 < roll.Width; lx += 2)
+                    {
+                        int idx0 = srcRow + lx;
+                        int idx1 = idx0 + 1;
+                        int a0 = pA[idx0];
+                        int a1 = pA[idx1];
+                        if ((a0 | a1) == 0) continue;
+
+                        int d = lx * 2;
+                        if (a0 > 0) dstRow[d + 1] = (byte)((pY[idx0] * a0 + dstRow[d + 1] * (255 - a0) + 127) / 255);
+                        if (a1 > 0) dstRow[d + 3] = (byte)((pY[idx1] * a1 + dstRow[d + 3] * (255 - a1) + 127) / 255);
+
+                        int wSum = a0 + a1;
+                        int uAvg = wSum > 0 ? (pU[idx0] * a0 + pU[idx1] * a1) / wSum : 128;
+                        int vAvg = wSum > 0 ? (pV[idx0] * a0 + pV[idx1] * a1) / wSum : 128;
+                        int aC = (a0 + a1 + 2 * Math.Max(a0, a1)) >> 2;
+                        if (aC > 0)
+                        {
+                            dstRow[d + 0] = (byte)((uAvg * aC + dstRow[d + 0] * (255 - aC) + 127) / 255);
+                            dstRow[d + 2] = (byte)((vAvg * aC + dstRow[d + 2] * (255 - aC) + 127) / 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        public static unsafe void BlendTeleprompterBgra(byte* bgraBuffer)
+        {
+            var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
+            if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
+
+            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int yStart = Math.Max(0, screenTopY);
+            int yEnd = Math.Min(1080, screenTopY + roll.Height);
+            if (yStart >= yEnd) return;
+
+            fixed (byte* pY = roll.Y, pU = roll.U, pV = roll.V, pA = roll.A)
+            {
+                for (int sy = yStart; sy < yEnd; sy++)
+                {
+                    int srcRow = (sy - screenTopY) * roll.Width;
+                    byte* dstRow = bgraBuffer + (sy * 1920 + roll.StartX) * 4;
+                    for (int lx = 0; lx < roll.Width; lx++)
+                    {
+                        int idx = srcRow + lx;
+                        byte a = pA[idx];
+                        if (a > 0)
+                            BlendYuvPixelOntoBgra(dstRow + lx * 4, pY[idx], pU[idx], pV[idx], a);
+                    }
+                }
+            }
+        }
     }
 }
 

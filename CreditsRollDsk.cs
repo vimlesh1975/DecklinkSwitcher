@@ -28,6 +28,208 @@ namespace DecklinkSwitcher
 
     internal static class CreditsRollRenderer
     {
+        public const string DefaultCreditsText = @"Overall In-charge
+MUKESH SHARMA
+
+Producers
+Ravi Deep
+Sandeep Sood
+
+Assistant in Production
+Vijay Bhingarde
+Yohan Samuel
+Falgun Limbachiye
+Priti Sawant
+
+Presenters
+Milind Wagle
+Akshay Maurya
+Mona Pahuja
+Charu Priya
+
+Commentator (Marathi)
+Prasanna Sant
+
+Show Co-ordinators
+Shrikala Hattangady
+Prajyoti Manda
+Sandhya Pujari
+Santoshi Pawar
+
+Audio-Video Clips
+Vishwajit Walunje
+Amit Agarkar
+Yogesh Chavan
+Shivaji Gangawane
+
+Editors
+Mrutyunjay Wadhwane
+Siddhesh Chindarkar
+Bhushan Gandhi
+
+Graphics and Captions
+Vimlesh Kumar
+Sachin Binaram
+
+Acknowledgements
+MIT Group of Institution, Pune
+
+Director of Photography
+R.N. S. Reddy
+
+Camera
+Pradeep Chakravorthy
+N. Venkata Raman
+Vijay Sharma
+Chindananda Murthy
+Sridhar Raj  Urs
+Arun Wilson
+B.M. Rajshekar
+Venkata Raghavan
+K.S. Ravidra
+Maruti Rao
+
+Jib Cameramen
+Bhagesh Sharma
+Pankaj Sharma
+Deepak Jhadavkar
+
+Video Asst.
+Nirmal Sahoo
+Sushant Bansode
+
+
+ENG Teams
+VM
+V.R. Kulkarni
+
+CCU
+Rajendra Deshmukh
+Shankar Renuse
+Vilas Nanijkar
+
+Audio
+Jayesh Wavhal (OB Van)
+Sadanand Pednekar(Stadium/Commmentator)
+
+EVS
+Vijay Hadap
+Peter Mahindraraj
+
+VTR
+Manoj Shelake
+
+OB Maintenance
+Nitin Patravale
+
+Technicians
+Dinesh Kolhatkar
+L V Gavade
+
+Helpers
+Shailesh Waghdhare
+Prakash Kharade
+
+Technical Director
+V. Muppudathi
+
+Producers
+Vidut Shah
+Ashwani Kumar
+Sanjay Karnik
+Pradeep Chakraworthy
+Sridhar Raj urs
+
+Sound
+Hemant Ramarao
+
+Lighting Asstt.
+Sanjay
+Sripad
+Shashi
+
+Drivers
+Iqbal Sangrar
+Dilip Girase
+Kishor Pawaskar
+Prakash Surve
+Narayan Shetty
+Mayur Kadam
+Sanjay Gabaji
+Nandkumar Mistry
+
+First Draw
+Thailand v/s Egypt
+Japan v/ Korea
+Indonesia V/s Srilanka
+Vietnam v/s Hongkong
+India-(Nirma) v/s Russian
+Malaysia v/s India (VJTI)
+Egypt v/s Fiji
+Korea V/s Mongolia
+Srilanka v/s Nepal
+Honkong v/s Bangladesh
+Russia v/s Iran
+Indai VJTI v/s Kazakhstan
+Fiji v/s Thailand
+Mongolia v/s Japan
+Nepal V/s Indonesia
+Bangladesh v/s vietnam
+Iran v/s India (Nirma)
+kazakhstan V/s Malaysia
+
+Bangladesh
+Chittagong University of Engineering and Technology
+
+Egypt
+Helwan University
+
+Fiji
+University of the South Pacific
+
+Hong Kong
+Hong Kong University of Science and Technology
+
+India
+Nirma University
+Veermata Jijabai Technological Institute
+
+Indonesia
+Institut Teknologi Sepuluh Nopember
+
+Iran
+Bahonar University
+
+Japan
+Nagoya Institute of Technology
+
+Kazakhstan
+International IT University
+
+Rep of Korea
+Kwangwoon University
+
+Malaysia
+Universiti Teknologi Malaysia
+
+Mongolia
+Mongolian University of Science and Technology
+
+Nepal
+Tribhuvan University (IOE)
+
+Russia
+Don State Technical University
+
+Sri Lanka
+University of Peradeniya
+
+Thailand
+Dhurakijpundit University
+
+Vietnam
+Lac Hong University";
+
         public static PreparedCreditsRoll Render(
             string text,
             double fontSizePx,
@@ -39,7 +241,7 @@ namespace DecklinkSwitcher
             bool transparentBg = false)
         {
             string raw = string.IsNullOrWhiteSpace(text)
-                ? "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING"
+                ? DefaultCreditsText.Replace("\r\n", "\n")
                 : text.Replace("\r\n", "\n");
             string[] lines = raw.Split('\n');
 

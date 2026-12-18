@@ -329,12 +329,60 @@ namespace DecklinkSwitcher
                             ToggleOverlay?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/teleprompter")
+                    {
+                        if (method == "POST")
+                        {
+                            string act = ParseQueryString(query, "act").ToLowerInvariant();
+                            if (act == "toggle") TeleprompterState.IsPlaying = !TeleprompterState.IsPlaying;
+                            else if (act == "play") TeleprompterState.IsPlaying = true;
+                            else if (act == "pause") TeleprompterState.IsPlaying = false;
+                            else if (act == "top") TeleprompterState.TriggerResetToTop();
+                            else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
+                            else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "speed")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.SpeedPx += delta;
+                            }
+                            else if (act == "font")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.FontSizePx += delta;
+                            }
+                        }
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(TeleprompterState.ToJson()), ct).ConfigureAwait(false);
+                    }
                     else if (path == "/api/output" && (method == "POST" || method == "GET"))
                     {
                         string target = ParseQueryString(query, "target");
                         if (!string.IsNullOrEmpty(target))
                             ToggleOutput?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/teleprompter")
+                    {
+                        if (method == "POST")
+                        {
+                            string act = ParseQueryString(query, "act").ToLowerInvariant();
+                            if (act == "toggle") TeleprompterState.IsPlaying = !TeleprompterState.IsPlaying;
+                            else if (act == "play") TeleprompterState.IsPlaying = true;
+                            else if (act == "pause") TeleprompterState.IsPlaying = false;
+                            else if (act == "top") TeleprompterState.TriggerResetToTop();
+                            else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
+                            else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "speed")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.SpeedPx += delta;
+                            }
+                            else if (act == "font")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.FontSizePx += delta;
+                            }
+                        }
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(TeleprompterState.ToJson()), ct).ConfigureAwait(false);
                     }
                     else if (path == "/api/voice" && (method == "POST" || method == "GET"))
                     {
@@ -382,6 +430,30 @@ namespace DecklinkSwitcher
                         var sMode = Enum.IsDefined(typeof(SpotlightZoomMode), modeInt) ? (SpotlightZoomMode)modeInt : SpotlightZoomMode.Off;
                         ProgramCompositor.SetSpotlightTarget(sMode, x, y, pressed);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/teleprompter")
+                    {
+                        if (method == "POST")
+                        {
+                            string act = ParseQueryString(query, "act").ToLowerInvariant();
+                            if (act == "toggle") TeleprompterState.IsPlaying = !TeleprompterState.IsPlaying;
+                            else if (act == "play") TeleprompterState.IsPlaying = true;
+                            else if (act == "pause") TeleprompterState.IsPlaying = false;
+                            else if (act == "top") TeleprompterState.TriggerResetToTop();
+                            else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
+                            else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "speed")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.SpeedPx += delta;
+                            }
+                            else if (act == "font")
+                            {
+                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
+                                TeleprompterState.FontSizePx += delta;
+                            }
+                        }
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(TeleprompterState.ToJson()), ct).ConfigureAwait(false);
                     }
                     else
                     {
@@ -619,6 +691,7 @@ namespace DecklinkSwitcher
       <button class=""audio-btn"" id=""btnWebVoice"" onclick=""toggleWebVoice()"" title=""Use this browser/phone microphone (requires localhost or HTTPS)"">🎙 Mic: OFF</button>
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
       <button class=""tab"" id=""tabDraw"" onclick=""setMode('draw')"">✏️ Draw</button>
+      <button class=""tab"" id=""tabPrompter"" onclick=""setMode('prompter')"">📜 Prompter</button>
       <button class=""tab"" id=""tabTally"" onclick=""setMode('tally')"">🔴 Tally</button>
     </div>
   </div>
@@ -682,6 +755,27 @@ namespace DecklinkSwitcher
     </div>
   </div>
 
+  <div class=""main"" id=""prompterWrapper"" style=""display:none;"">
+    <div style=""display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;"">
+      <button class=""ov-btn"" id=""btnPromptPlay"" onclick=""promptCmd('toggle')"">▶ Play</button>
+      <button class=""reorg-btn"" onclick=""promptCmd('top')"">⏮ Top</button>
+      <button class=""ov-btn"" id=""btnPromptMirror"" onclick=""promptCmd('mirror')"">🪞 Mirror H</button>
+      <button class=""ov-btn"" id=""btnPromptPgm"" onclick=""promptCmd('pgm')"">📺 On PGM</button>
+      <button class=""reorg-btn"" onclick=""promptCmd('speed&delta=-10')"">Speed -</button>
+      <span id=""lblPromptSpeed"" style=""font-size:12px;color:var(--dim);font-weight:700;"">65 px/s</span>
+      <button class=""reorg-btn"" onclick=""promptCmd('speed&delta=10')"">Speed +</button>
+      <button class=""reorg-btn"" onclick=""promptCmd('font&delta=-4')"">A-</button>
+      <button class=""reorg-btn"" onclick=""promptCmd('font&delta=4')"">A+</button>
+      <button class=""reorg-btn"" onclick=""togglePromptFs()"">⛶ Fullscreen</button>
+    </div>
+    <div id=""promptStage"" style=""position:relative;flex:1;min-height:68vh;background:#000;border:2px solid var(--border);border-radius:12px;overflow:hidden;"">
+      <div style=""position:absolute;left:0;right:0;top:38%;height:68px;border-top:2px solid rgba(59,130,246,0.55);border-bottom:2px solid rgba(59,130,246,0.55);background:rgba(59,130,246,0.08);pointer-events:none;z-index:2;""></div>
+      <div id=""promptScrollBox"" style=""position:absolute;inset:0;overflow-y:auto;padding:38vh 8% 55vh 8%;scrollbar-width:none;"">
+        <div id=""promptTextEl"" style=""color:#fff;font-weight:700;line-height:1.45;white-space:pre-wrap;text-align:center;""></div>
+      </div>
+    </div>
+  </div>
+
   <div class=""main"" id=""tallyWrapper"" style=""display:none;"">
     <div style=""display:flex;align-items:center;justify-content:center;gap:10px;"">
       <label for=""tallySelect"" style=""font-weight:700;"">Monitor Source:</label>
@@ -703,10 +797,13 @@ function setMode(m) {
   localStorage.setItem('remoteMode', m);
   document.getElementById('switcherView').style.display = m === 'switcher' ? 'flex' : 'none';
   document.getElementById('drawWrapper').style.display = m === 'draw' ? 'flex' : 'none';
+  document.getElementById('prompterWrapper').style.display = m === 'prompter' ? 'flex' : 'none';
   document.getElementById('tallyWrapper').style.display = m === 'tally' ? 'flex' : 'none';
   document.getElementById('tabSwitcher').classList.toggle('active', m === 'switcher');
   document.getElementById('tabDraw').classList.toggle('active', m === 'draw');
+  document.getElementById('tabPrompter').classList.toggle('active', m === 'prompter');
   document.getElementById('tabTally').classList.toggle('active', m === 'tally');
+  if (m === 'prompter') pollPrompter();
   render();
 }
 
@@ -1247,6 +1344,69 @@ async function endDraw() {
 }
 dCanvas.addEventListener('pointerup', endDraw);
 dCanvas.addEventListener('pointercancel', endDraw);
+
+let promptState = { script: '', speed: 65, fontSize: 52, mirror: false, playing: false, resetSeq: 0 };
+let lastPromptResetSeq = 0;
+let lastPromptFrame = performance.now();
+function applyPromptState(st) {
+  promptState = st;
+  const txtEl = document.getElementById('promptTextEl');
+  const box = document.getElementById('promptScrollBox');
+  if (txtEl.textContent !== st.script) txtEl.textContent = st.script || '';
+  txtEl.style.fontSize = (st.fontSize || 52) + 'px';
+  txtEl.style.transform = st.mirror ? 'scaleX(-1)' : 'none';
+  document.getElementById('lblPromptSpeed').textContent = Math.round(st.speed || 65) + ' px/s';
+  const pb = document.getElementById('btnPromptPlay');
+  pb.textContent = st.playing ? '⏸ Pause' : '▶ Play';
+  pb.classList.toggle('on', !!st.playing);
+  const mb = document.getElementById('btnPromptMirror');
+  mb.classList.toggle('on', !!st.mirror);
+  const pgmb = document.getElementById('btnPromptPgm');
+  if (pgmb) pgmb.classList.toggle('on', !!st.showOnPgm);
+  if (st.resetSeq !== lastPromptResetSeq) {
+    lastPromptResetSeq = st.resetSeq;
+    box.scrollTop = 0;
+  }
+}
+async function pollPrompter() {
+  if (mode !== 'prompter') return;
+  try {
+    const r = await fetch('/api/teleprompter', { cache: 'no-store' });
+    if (r.ok) applyPromptState(await r.json());
+  } catch {}
+}
+async function promptCmd(act) {
+  try {
+    const r = await fetch('/api/teleprompter?act=' + act, { method: 'POST' });
+    if (r.ok) applyPromptState(await r.json());
+  } catch {}
+}
+function togglePromptFs() {
+  const el = document.getElementById('promptStage');
+  if (!document.fullscreenElement) el.requestFullscreen?.().catch(()=>{});
+  else document.exitFullscreen?.().catch(()=>{});
+}
+function stepPrompter(now) {
+  const dt = Math.min(0.1, (now - lastPromptFrame) / 1000);
+  lastPromptFrame = now;
+  if (mode === 'prompter' && promptState.playing) {
+    const box = document.getElementById('promptScrollBox');
+    box.scrollTop += (promptState.speed || 65) * dt;
+  }
+  requestAnimationFrame(stepPrompter);
+}
+requestAnimationFrame(stepPrompter);
+setInterval(pollPrompter, 500);
+window.addEventListener('keydown', ev => {
+  if (mode !== 'prompter') return;
+  if (ev.code === 'Space') { ev.preventDefault(); promptCmd('toggle'); }
+  else if (ev.code === 'ArrowUp') { ev.preventDefault(); promptCmd('speed&delta=10'); }
+  else if (ev.code === 'ArrowDown') { ev.preventDefault(); promptCmd('speed&delta=-10'); }
+  else if (ev.code === 'Home') { ev.preventDefault(); promptCmd('top'); }
+  else if (ev.key === 'm' || ev.key === 'M') { ev.preventDefault(); promptCmd('mirror'); }
+  else if (ev.code === 'PageDown') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop += 180; }
+  else if (ev.code === 'PageUp') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop -= 180; }
+});
 </script>
 </body>
 </html>";

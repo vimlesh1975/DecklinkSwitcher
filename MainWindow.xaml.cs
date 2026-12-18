@@ -600,6 +600,10 @@ namespace DecklinkSwitcher
                     settings.SoundboardDuckOnPad = Soundboard.DuckOnPad;
                     settings.SoundboardDuckLevelPercent = Soundboard.DuckTargetLevel * 100.0;
                     settings.SoundboardPads = Soundboard.ExportConfigs();
+                    settings.TeleprompterScript = TeleprompterState.ScriptText;
+                    settings.TeleprompterSpeedPx = TeleprompterState.SpeedPx;
+                    settings.TeleprompterFontSizePx = TeleprompterState.FontSizePx;
+                    settings.TeleprompterMirrorH = TeleprompterState.MirrorHorizontal;
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1380,6 +1384,10 @@ namespace DecklinkSwitcher
                 Soundboard.DuckOnPad = settings.SoundboardDuckOnPad;
                 Soundboard.DuckTargetLevel = (float)Math.Clamp(settings.SoundboardDuckLevelPercent / 100.0, 0.05, 1.0);
                 Soundboard.LoadConfigs(settings.SoundboardPads);
+                if (!string.IsNullOrWhiteSpace(settings.TeleprompterScript)) TeleprompterState.ScriptText = settings.TeleprompterScript;
+                TeleprompterState.SpeedPx = settings.TeleprompterSpeedPx;
+                TeleprompterState.FontSizePx = settings.TeleprompterFontSizePx;
+                TeleprompterState.MirrorHorizontal = settings.TeleprompterMirrorH;
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)
