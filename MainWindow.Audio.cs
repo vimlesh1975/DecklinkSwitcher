@@ -587,12 +587,115 @@ namespace DecklinkSwitcher
                 return (checkFg && match(cCfg.ChromaFgSource)) || (checkBg && match(cCfg.ChromaBgSource));
             }
 
-            bool anyMicOpen = false;
-            foreach (var kvp in DynamicMicStates)
+            // Mix active microphones first so we can measure real mic RMS dBFS for Auto-Ducking hysteresis
+            double micSumSq = 0.0;
+            int micSampleCount = 0;
+            foreach (var kvp in DynamicMicLevels)
             {
-                if (kvp.Value == AudioState.ON) { anyMicOpen = true; break; }
+                string key = kvp.Key;
+                float level = kvp.Value;
+                AudioState st = AudioState.ON;
+                if (DynamicMicStates.ContainsKey(key)) st = DynamicMicStates[key];
+                bool isPfl = pflMixed != null && ActivePflChannels.ContainsKey(key);
+                bool shouldMixMic = (st == AudioState.ON);
+                bool needRet = wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(key);
+
+                if (AudioFifos.TryGetValue(key, out var micQ))
+                {
+                    if (shouldMixMic || isPfl || needRet)
+                    {
+                        int[] micBuf = new int[totalSamples];
+                        micQ.MixInto(micBuf, totalSamples, 1.0f);
+                        if (needRet)
+                        {
+                            int[] retBuf = new int[totalSamples];
+                            for (int i = 0; i < totalSamples; i++) retBuf[i] = (int)(micBuf[i] * level);
+                            returnAudioBuffers ??= new System.Collections.Generic.Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+                            returnAudioBuffers[key] = retBuf;
+                        }
+                        if (shouldMixMic)
+                        {
+                            for (int i = 0; i < totalSamples; i++)
+                            {
+                                int s = (int)(micBuf[i] * level);
+                                mixed[i] += s;
+                                micSumSq += (double)s * s;
+                            }
+                            micSampleCount += totalSamples;
+                        }
+                        if (isPfl)
+                        {
+                            for (int i = 0; i < totalSamples; i++) pflMixed![i] += micBuf[i];
+                        }
+                    }
+                    else
+                    {
+                        micQ.Drain(totalSamples);
+                    }
+                }
             }
-            float duckGain = Soundboard.UpdateAndGetDuckGain(anyMicOpen);
+
+            double micDb = -100.0;
+            if (micSampleCount > 0 && micSumSq > 0.0)
+            {
+                double rms = Math.Sqrt(micSumSq / micSampleCount);
+                micDb = 20.0 * Math.Log10(Math.Max(1e-6, rms / 32768.0));
+            }
+            Soundboard.UpdateDuckRamp(micDb, out float duckStart, out float duckEnd);
+
+            void mixSourceDucked(string name, float level, AudioState state, bool isActivePgm, bool isPrevPgm)
+            {
+                if (Math.Abs(duckStart - 1.0f) < 0.001f && Math.Abs(duckEnd - 1.0f) < 0.001f)
+                {
+                    mixSource(name, level, state, isActivePgm, isPrevPgm);
+                    return;
+                }
+                bool isPfl = pflMixed != null && ActivePflChannels.ContainsKey(name);
+                bool needRet = wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(name);
+                float afvGain = 0.0f;
+                if (state == AudioState.ON) afvGain = 1.0f;
+                else if (state == AudioState.AFV)
+                {
+                    afvGain = (isActivePgm ? audioMixAlpha : 0.0f) + (isPrevPgm ? (1.0f - audioMixAlpha) : 0.0f);
+                    if (afvGain > 1.0f) afvGain = 1.0f;
+                }
+                bool shouldMix = afvGain > 0.0001f;
+
+                if (AudioFifos.TryGetValue(name, out var q))
+                {
+                    if (shouldMix || isPfl || needRet)
+                    {
+                        int[] rawBuf = new int[totalSamples];
+                        q.MixInto(rawBuf, totalSamples, 1.0f);
+                        if (needRet)
+                        {
+                            int[] retBuf = new int[totalSamples];
+                            for (int i = 0; i < totalSamples; i++) retBuf[i] = (int)(rawBuf[i] * level);
+                            returnAudioBuffers ??= new System.Collections.Generic.Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+                            returnAudioBuffers[name] = retBuf;
+                        }
+                        if (shouldMix)
+                        {
+                            float baseGain = level * afvGain;
+                            float rampSpan = duckEnd - duckStart;
+                            float invN = totalSamples > 1 ? 1.0f / (totalSamples - 1) : 0f;
+                            for (int i = 0; i < totalSamples; i++)
+                            {
+                                float dg = duckStart + rampSpan * (i * invN);
+                                mixed[i] += (int)(rawBuf[i] * baseGain * dg);
+                            }
+                        }
+                        if (isPfl)
+                        {
+                            for (int i = 0; i < totalSamples; i++) pflMixed![i] += rawBuf[i];
+                        }
+                    }
+                    else
+                    {
+                        q.Drain(totalSamples);
+                    }
+                }
+            }
 
             foreach (var input in DynamicInputs)
             {
@@ -600,7 +703,7 @@ namespace DecklinkSwitcher
                     (activeSourceType == 0 && activeInputName == input.DisplayName) || MatchesChromaAudio(activeChromaCfg, input.DisplayName),
                     (audioMixRunning && prevType == 0 && prevName == input.DisplayName) || MatchesChromaAudio(prevChromaCfg, input.DisplayName));
             }
-            mixSource("Media", MediaAudioLevel * duckGain, StateMedia,
+            mixSourceDucked("Media", MediaAudioLevel, StateMedia,
                 activeSourceType == 3 || MatchesChromaAudio(activeChromaCfg, "Media", "Local Video"),
                 (audioMixRunning && prevType == 3) || MatchesChromaAudio(prevChromaCfg, "Media", "Local Video"));
             mixSource("YouTube", YouTubeAudioLevel, StateYouTube,
@@ -621,15 +724,7 @@ namespace DecklinkSwitcher
                     (activeSourceType == 5 && activeInputName == cam.DisplayName) || MatchesChromaAudio(activeChromaCfg, cam.DisplayName),
                     (audioMixRunning && prevType == 5 && prevName == cam.DisplayName) || MatchesChromaAudio(prevChromaCfg, cam.DisplayName));
             }
-            mixSource("System Audio", SystemAudioLevel * duckGain, StateSystemAudio, activeSourceType == 4, audioMixRunning && prevType == 4);
-            foreach (var kvp in DynamicMicLevels)
-            {
-                string key = kvp.Key;
-                float level = kvp.Value;
-                AudioState st = AudioState.ON;
-                if (DynamicMicStates.ContainsKey(key)) st = DynamicMicStates[key];
-                mixSource(key, level, st, false, false);
-            }
+            mixSourceDucked("System Audio", SystemAudioLevel, StateSystemAudio, activeSourceType == 4, audioMixRunning && prevType == 4);
             System.Collections.Generic.List<(string CallId, int[]? Contrib, string ReturnAudioChoice)>? activeCallReturns = null;
             foreach (var extra in extraSnapshot)
             {

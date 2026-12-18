@@ -22,6 +22,8 @@ namespace DecklinkSwitcher
         public short[]? Pcm48kStereo { get; set; }
         public int Cursor { get; set; } = 0;
         public bool IsPlaying { get; set; } = false;
+        public int FadeOutRemaining { get; set; } = 0;
+        public bool PendingRestart { get; set; } = false;
     }
 
     /// <summary>
@@ -42,6 +44,9 @@ namespace DecklinkSwitcher
         private readonly SoundboardPadRuntime[] _pads = new SoundboardPadRuntime[PadCount];
         private float _currentDuckGain = 1.0f;
         private long _lastDuckTick = Stopwatch.GetTimestamp();
+        private bool _isMicSpeechActive = false;
+        private double _duckHoldRemainingSec = 0.0;
+        private const int FadeOutTotalSamples = 1920; // 20 ms at 48 kHz stereo
 
         public event Action? OnStateChanged;
 
@@ -174,13 +179,21 @@ namespace DecklinkSwitcher
                 var pad = _pads[index];
                 if (pad.Pcm48kStereo == null || pad.Pcm48kStereo.Length == 0) return;
 
-                if (pad.Config.Loop && pad.IsPlaying)
+                if (pad.Config.Loop && pad.IsPlaying && pad.FadeOutRemaining == 0)
                 {
-                    pad.IsPlaying = false;
-                    pad.Cursor = 0;
+                    pad.PendingRestart = false;
+                    pad.FadeOutRemaining = FadeOutTotalSamples;
+                }
+                else if (pad.IsPlaying && pad.FadeOutRemaining == 0)
+                {
+                    // Retrigger: 20 ms de-click fade-out before restarting from 0
+                    pad.PendingRestart = true;
+                    pad.FadeOutRemaining = FadeOutTotalSamples;
                 }
                 else
                 {
+                    pad.PendingRestart = false;
+                    pad.FadeOutRemaining = 0;
                     pad.Cursor = 0;
                     pad.IsPlaying = true;
                 }
@@ -193,8 +206,12 @@ namespace DecklinkSwitcher
             if (index < 0 || index >= PadCount) return;
             lock (_lock)
             {
-                _pads[index].IsPlaying = false;
-                _pads[index].Cursor = 0;
+                var pad = _pads[index];
+                if (pad.IsPlaying && pad.FadeOutRemaining == 0)
+                {
+                    pad.PendingRestart = false;
+                    pad.FadeOutRemaining = FadeOutTotalSamples;
+                }
             }
             OnStateChanged?.Invoke();
         }
@@ -205,14 +222,18 @@ namespace DecklinkSwitcher
             {
                 for (int i = 0; i < PadCount; i++)
                 {
-                    _pads[i].IsPlaying = false;
-                    _pads[i].Cursor = 0;
+                    var pad = _pads[i];
+                    if (pad.IsPlaying && pad.FadeOutRemaining == 0)
+                    {
+                        pad.PendingRestart = false;
+                        pad.FadeOutRemaining = FadeOutTotalSamples;
+                    }
                 }
             }
             OnStateChanged?.Invoke();
         }
 
-        public float UpdateAndGetDuckGain(bool anyMicOpen)
+        public void UpdateDuckRamp(double micDb, out float startGain, out float endGain)
         {
             lock (_lock)
             {
@@ -220,15 +241,32 @@ namespace DecklinkSwitcher
                 double dt = Math.Clamp((now - _lastDuckTick) / (double)Stopwatch.Frequency, 0.0, 0.15);
                 _lastDuckTick = now;
 
+                // Hysteresis: trigger above -40 dB, release only below -48 dB
+                if (!_isMicSpeechActive && micDb >= -40.0)
+                    _isMicSpeechActive = true;
+                else if (_isMicSpeechActive && micDb < -48.0)
+                    _isMicSpeechActive = false;
+
                 bool padActive = false;
                 for (int i = 0; i < PadCount; i++)
                 {
                     if (_pads[i].IsPlaying) { padActive = true; break; }
                 }
 
-                bool shouldDuck = AutoDuckEnabled && ((DuckOnMic && anyMicOpen) || (DuckOnPad && padActive));
+                bool triggerActive = AutoDuckEnabled && ((DuckOnMic && _isMicSpeechActive) || (DuckOnPad && padActive));
+                if (triggerActive)
+                {
+                    _duckHoldRemainingSec = 0.40; // 400 ms hold between sentences
+                }
+                else if (_duckHoldRemainingSec > 0.0)
+                {
+                    _duckHoldRemainingSec = Math.Max(0.0, _duckHoldRemainingSec - dt);
+                }
+
+                bool shouldDuck = AutoDuckEnabled && (triggerActive || _duckHoldRemainingSec > 0.0);
                 float target = shouldDuck ? Math.Clamp(DuckTargetLevel, 0.05f, 1.0f) : 1.0f;
 
+                startGain = _currentDuckGain;
                 if (_currentDuckGain > target)
                 {
                     float step = (float)(dt / 0.08); // ~80ms fast duck attack
@@ -239,8 +277,7 @@ namespace DecklinkSwitcher
                     float step = (float)(dt / 0.60); // ~600ms smooth recovery
                     _currentDuckGain = Math.Min(target, _currentDuckGain + step);
                 }
-
-                return _currentDuckGain;
+                endGain = _currentDuckGain;
             }
         }
 
@@ -270,12 +307,37 @@ namespace DecklinkSwitcher
                             else
                             {
                                 pad.IsPlaying = false;
+                                pad.FadeOutRemaining = 0;
+                                pad.PendingRestart = false;
                                 cur = 0;
                                 anyFinished = true;
                                 break;
                             }
                         }
-                        mixed[i] += (int)(pcm[cur++] * gain);
+
+                        float fadeMul = 1.0f;
+                        if (pad.FadeOutRemaining > 0)
+                        {
+                            fadeMul = pad.FadeOutRemaining / (float)FadeOutTotalSamples;
+                            pad.FadeOutRemaining--;
+                            if (pad.FadeOutRemaining == 0)
+                            {
+                                if (pad.PendingRestart)
+                                {
+                                    pad.PendingRestart = false;
+                                    cur = 0;
+                                }
+                                else
+                                {
+                                    pad.IsPlaying = false;
+                                    cur = 0;
+                                    anyFinished = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        mixed[i] += (int)(pcm[cur++] * gain * fadeMul);
                     }
                     pad.Cursor = cur;
                 }
