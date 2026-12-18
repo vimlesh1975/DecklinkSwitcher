@@ -340,6 +340,12 @@ namespace DecklinkSwitcher
                             else if (act == "top") TeleprompterState.TriggerResetToTop();
                             else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
                             else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "align")
+                            {
+                                string v = ParseQueryString(query, "val");
+                                if (!string.IsNullOrWhiteSpace(v)) TeleprompterState.TextAlignment = v;
+                                else TeleprompterState.TextAlignment = TeleprompterState.TextAlignment == "Center" ? "Left" : (TeleprompterState.TextAlignment == "Left" ? "Right" : "Center");
+                            }
                             else if (act == "speed")
                             {
                                 double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
@@ -371,6 +377,12 @@ namespace DecklinkSwitcher
                             else if (act == "top") TeleprompterState.TriggerResetToTop();
                             else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
                             else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "align")
+                            {
+                                string v = ParseQueryString(query, "val");
+                                if (!string.IsNullOrWhiteSpace(v)) TeleprompterState.TextAlignment = v;
+                                else TeleprompterState.TextAlignment = TeleprompterState.TextAlignment == "Center" ? "Left" : (TeleprompterState.TextAlignment == "Left" ? "Right" : "Center");
+                            }
                             else if (act == "speed")
                             {
                                 double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
@@ -442,6 +454,12 @@ namespace DecklinkSwitcher
                             else if (act == "top") TeleprompterState.TriggerResetToTop();
                             else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
                             else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
+                            else if (act == "align")
+                            {
+                                string v = ParseQueryString(query, "val");
+                                if (!string.IsNullOrWhiteSpace(v)) TeleprompterState.TextAlignment = v;
+                                else TeleprompterState.TextAlignment = TeleprompterState.TextAlignment == "Center" ? "Left" : (TeleprompterState.TextAlignment == "Left" ? "Right" : "Center");
+                            }
                             else if (act == "speed")
                             {
                                 double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
@@ -761,6 +779,7 @@ namespace DecklinkSwitcher
       <button class=""reorg-btn"" onclick=""promptCmd('top')"">⏮ Top</button>
       <button class=""ov-btn"" id=""btnPromptMirror"" onclick=""promptCmd('mirror')"">🪞 Mirror H</button>
       <button class=""ov-btn"" id=""btnPromptPgm"" onclick=""promptCmd('pgm')"">📺 On PGM</button>
+      <button class=""reorg-btn"" id=""btnPromptAlign"" onclick=""promptCmd('align')"">Align: Center</button>
       <button class=""reorg-btn"" onclick=""promptCmd('speed&delta=-10')"">Speed -</button>
       <span id=""lblPromptSpeed"" style=""font-size:12px;color:var(--dim);font-weight:700;"">65 px/s</span>
       <button class=""reorg-btn"" onclick=""promptCmd('speed&delta=10')"">Speed +</button>
@@ -1354,7 +1373,10 @@ function applyPromptState(st) {
   const box = document.getElementById('promptScrollBox');
   if (txtEl.textContent !== st.script) txtEl.textContent = st.script || '';
   txtEl.style.fontSize = (st.fontSize || 52) + 'px';
+  txtEl.style.textAlign = (st.align || 'Center').toLowerCase();
   txtEl.style.transform = st.mirror ? 'scaleX(-1)' : 'none';
+  const ab = document.getElementById('btnPromptAlign');
+  if (ab) ab.textContent = 'Align: ' + (st.align || 'Center');
   document.getElementById('lblPromptSpeed').textContent = Math.round(st.speed || 65) + ' px/s';
   const pb = document.getElementById('btnPromptPlay');
   pb.textContent = st.playing ? '⏸ Pause' : '▶ Play';

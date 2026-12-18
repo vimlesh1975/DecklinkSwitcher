@@ -53,6 +53,7 @@ namespace DecklinkSwitcher
         public double TeleprompterSpeedPx { get; set; } = 65.0;
         public double TeleprompterFontSizePx { get; set; } = 52.0;
         public bool TeleprompterMirrorH { get; set; } = false;
+        public string TeleprompterAlignment { get; set; } = "Center";
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
         public string SrtMode { get; set; } = "Caller";

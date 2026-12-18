@@ -604,6 +604,7 @@ namespace DecklinkSwitcher
                     settings.TeleprompterSpeedPx = TeleprompterState.SpeedPx;
                     settings.TeleprompterFontSizePx = TeleprompterState.FontSizePx;
                     settings.TeleprompterMirrorH = TeleprompterState.MirrorHorizontal;
+                    settings.TeleprompterAlignment = TeleprompterState.TextAlignment;
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1388,6 +1389,7 @@ namespace DecklinkSwitcher
                 TeleprompterState.SpeedPx = settings.TeleprompterSpeedPx;
                 TeleprompterState.FontSizePx = settings.TeleprompterFontSizePx;
                 TeleprompterState.MirrorHorizontal = settings.TeleprompterMirrorH;
+                if (!string.IsNullOrWhiteSpace(settings.TeleprompterAlignment)) TeleprompterState.TextAlignment = settings.TeleprompterAlignment;
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)

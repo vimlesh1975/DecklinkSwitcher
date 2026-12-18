@@ -37,6 +37,7 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
         private static double _speedPx = 65.0;
         private static double _fontSizePx = 52.0;
         private static bool _mirrorH = false;
+        private static string _textAlignment = "Center";
         private static bool _isPlaying = false;
         private static bool _showOnPgm = false;
         private static long _resetSeq = 0;
@@ -69,6 +70,19 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
             set { lock (_lock) _mirrorH = value; }
         }
 
+        public static string TextAlignment
+        {
+            get { lock (_lock) return _textAlignment; }
+            set
+            {
+                lock (_lock)
+                {
+                    _textAlignment = string.IsNullOrWhiteSpace(value) ? "Center" : value;
+                    _pgmDirty = true;
+                }
+            }
+        }
+
         public static bool IsPlaying
         {
             get { lock (_lock) return _isPlaying; }
@@ -97,7 +111,7 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
                 if (_pgmDirty || _pgmRoll == null)
                 {
                     _pgmDirty = false;
-                    _pgmRoll = CreditsRollRenderer.Render(_scriptText, _fontSizePx, 85.0, "#0F172A", "#FFFFFF", "Center", "Segoe UI", false);
+                    _pgmRoll = CreditsRollRenderer.Render(_scriptText, _fontSizePx, 85.0, "#0F172A", "#FFFFFF", _textAlignment, "Segoe UI", false);
                 }
                 long now = Stopwatch.GetTimestamp();
                 double dt = Math.Clamp((now - _pgmLastTick) / (double)Stopwatch.Frequency, 0.0, 0.25);
@@ -121,6 +135,7 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
                     speed = _speedPx,
                     fontSize = _fontSizePx,
                     mirror = _mirrorH,
+                    align = _textAlignment,
                     playing = _isPlaying,
                     showOnPgm = _showOnPgm,
                     resetSeq = Interlocked.Read(ref _resetSeq)
@@ -209,6 +224,20 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
             chkPgm.Checked += (_, __) => { TeleprompterState.ShowOnPgm = true; };
             chkPgm.Unchecked += (_, __) => { TeleprompterState.ShowOnPgm = false; };
             bar.Children.Add(chkPgm);
+
+            bar.Children.Add(new TextBlock { Text = "Align:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 4) });
+            var cmbAlign = new ComboBox { Width = 80, Height = 28, Margin = new Thickness(0, 0, 4, 4) };
+            cmbAlign.Items.Add("Left");
+            cmbAlign.Items.Add("Center");
+            cmbAlign.Items.Add("Right");
+            cmbAlign.SelectedItem = TeleprompterState.TextAlignment;
+            if (cmbAlign.SelectedIndex < 0) cmbAlign.SelectedIndex = 1;
+            cmbAlign.SelectionChanged += (_, __) =>
+            {
+                TeleprompterState.TextAlignment = cmbAlign.SelectedItem?.ToString() ?? "Center";
+                _onSave();
+            };
+            bar.Children.Add(cmbAlign);
 
             Grid.SetRow(bar, 0);
             root.Children.Add(bar);
