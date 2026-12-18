@@ -23,7 +23,10 @@ namespace DecklinkSwitcher
 
         private readonly MainWindow _main;
         private readonly ObservableCollection<LowerThirdPresetRow> _presets;
+        private readonly ObservableCollection<string> _singlePresets;
         private readonly ListBox _lstPresets;
+        private readonly ListBox _lstSinglePresets;
+        private readonly TabControl _presetTabs;
         private readonly TextBox _txtTitle;
         private readonly TextBox _txtSubtitle;
         private readonly CheckBox _chkOneLine;
@@ -49,6 +52,7 @@ namespace DecklinkSwitcher
             {
                 _presets.Add(new LowerThirdPresetRow { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" });
             }
+            _singlePresets = new ObservableCollection<string>(MainWindow.LowerThirdSinglePresets);
 
             Title = "Lower Thirds DSK Editor";
             Width = 940;
@@ -97,8 +101,26 @@ namespace DecklinkSwitcher
                 FontSize = 12.5
             };
             _lstPresets.SelectionChanged += LstPresets_SelectionChanged;
-            Grid.SetRow(_lstPresets, 2);
-            presetGrid.Children.Add(_lstPresets);
+
+            _lstSinglePresets = new ListBox
+            {
+                ItemsSource = _singlePresets,
+                Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                FontSize = 12.5
+            };
+            _lstSinglePresets.SelectionChanged += LstSinglePresets_SelectionChanged;
+
+            _presetTabs = new TabControl
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0)
+            };
+            _presetTabs.Items.Add(new TabItem { Header = "2-Line Presets", Content = _lstPresets });
+            _presetTabs.Items.Add(new TabItem { Header = "1-Line Presets", Content = _lstSinglePresets });
+            Grid.SetRow(_presetTabs, 2);
+            presetGrid.Children.Add(_presetTabs);
 
             _chkAutoShowOnSelect = new CheckBox
             {
@@ -381,9 +403,39 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void LstSinglePresets_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isInitializing || _lstSinglePresets.SelectedItem is not string title) return;
+            _isInitializing = true;
+            _txtTitle.Text = title;
+            _chkOneLine.IsChecked = true;
+            _txtSubtitle.IsEnabled = false;
+            _txtSubtitle.Opacity = 0.45;
+            _isInitializing = false;
+
+            MainWindow.LowerThirdTitle = title;
+            MainWindow.LowerThirdSubtitle = "";
+            _main.RefreshLowerThirdOverlayContent(save: true);
+            if (_chkAutoShowOnSelect.IsChecked == true)
+            {
+                _main.SetLowerThirdOverlayActiveState(true);
+                _main.SaveCurrentSettings();
+            }
+        }
+
+        private bool IsSingleLineTabActive => _presetTabs.SelectedIndex == 1;
+
         private void AddCurrentAsPreset()
         {
             string title = (_txtTitle.Text ?? "").Trim();
+            if (IsSingleLineTabActive)
+            {
+                if (string.IsNullOrEmpty(title)) return;
+                _singlePresets.Add(title);
+                _lstSinglePresets.SelectedIndex = _singlePresets.Count - 1;
+                SyncPresetsToMain();
+                return;
+            }
             string sub = (_txtSubtitle.Text ?? "").Trim();
             if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(sub)) return;
             _presets.Add(new LowerThirdPresetRow { Title = title, Subtitle = sub });
@@ -393,9 +445,20 @@ namespace DecklinkSwitcher
 
         private void UpdateSelectedPreset()
         {
+            string title = (_txtTitle.Text ?? "").Trim();
+            if (IsSingleLineTabActive)
+            {
+                int sIdx = _lstSinglePresets.SelectedIndex;
+                if (sIdx < 0 || sIdx >= _singlePresets.Count || string.IsNullOrEmpty(title)) return;
+                _isInitializing = true;
+                _singlePresets[sIdx] = title;
+                _lstSinglePresets.SelectedIndex = sIdx;
+                _isInitializing = false;
+                SyncPresetsToMain();
+                return;
+            }
             int idx = _lstPresets.SelectedIndex;
             if (idx < 0 || idx >= _presets.Count) return;
-            string title = (_txtTitle.Text ?? "").Trim();
             string sub = (_txtSubtitle.Text ?? "").Trim();
             if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(sub)) return;
             _isInitializing = true;
@@ -407,6 +470,18 @@ namespace DecklinkSwitcher
 
         private void MovePreset(int delta)
         {
+            if (IsSingleLineTabActive)
+            {
+                int sIdx = _lstSinglePresets.SelectedIndex;
+                int sTarget = sIdx + delta;
+                if (sIdx < 0 || sTarget < 0 || sTarget >= _singlePresets.Count) return;
+                var sItem = _singlePresets[sIdx];
+                _singlePresets.RemoveAt(sIdx);
+                _singlePresets.Insert(sTarget, sItem);
+                _lstSinglePresets.SelectedIndex = sTarget;
+                SyncPresetsToMain();
+                return;
+            }
             int idx = _lstPresets.SelectedIndex;
             int target = idx + delta;
             if (idx < 0 || target < 0 || target >= _presets.Count) return;
@@ -419,6 +494,14 @@ namespace DecklinkSwitcher
 
         private void DeleteSelectedPreset()
         {
+            if (IsSingleLineTabActive)
+            {
+                int sIdx = _lstSinglePresets.SelectedIndex;
+                if (sIdx < 0 || sIdx >= _singlePresets.Count) return;
+                _singlePresets.RemoveAt(sIdx);
+                SyncPresetsToMain();
+                return;
+            }
             int idx = _lstPresets.SelectedIndex;
             if (idx < 0 || idx >= _presets.Count) return;
             _presets.RemoveAt(idx);
@@ -430,6 +513,9 @@ namespace DecklinkSwitcher
             MainWindow.LowerThirdPresets.Clear();
             foreach (var r in _presets)
                 MainWindow.LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = r.Title, Subtitle = r.Subtitle });
+            MainWindow.LowerThirdSinglePresets.Clear();
+            foreach (var s in _singlePresets)
+                MainWindow.LowerThirdSinglePresets.Add(s);
             _main.SaveCurrentSettings();
         }
 

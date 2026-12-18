@@ -812,6 +812,7 @@ namespace DecklinkSwitcher
                     settings.LowerThirdPresets = LowerThirdPresets
                         .Select(p => new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" })
                         .ToList();
+                    settings.LowerThirdSinglePresets = new System.Collections.Generic.List<string>(LowerThirdSinglePresets);
 
                     settings.ScoreboardEnabled = IsScoreboardOverlayEnabled;
                     settings.ScoreboardTeamAName = ScoreboardTeamAName;
@@ -1959,6 +1960,11 @@ namespace DecklinkSwitcher
                     {
                         foreach (var p in settings.LowerThirdPresets)
                             LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" });
+                    }
+                    if (settings.LowerThirdSinglePresets != null && settings.LowerThirdSinglePresets.Count > 0)
+                    {
+                        LowerThirdSinglePresets.Clear();
+                        LowerThirdSinglePresets.AddRange(settings.LowerThirdSinglePresets);
                     }
                     RefreshLowerThirdOverlayContent(save: false);
                     SetLowerThirdOverlayActiveState(settings.LowerThirdEnabled);

@@ -208,6 +208,13 @@ namespace DecklinkSwitcher
         public int ClockTimerStartSeconds { get; set; } = 300;
         public double LowerThirdAutoHideSeconds { get; set; } = 0.0;
         public System.Collections.Generic.List<LowerThirdPresetConfig> LowerThirdPresets { get; set; } = new();
+        public System.Collections.Generic.List<string> LowerThirdSinglePresets { get; set; } = new()
+        {
+            "LIVE REPORT",
+            "EXCLUSIVE",
+            "BREAKING UPDATE",
+            "Q&A SESSION"
+        };
 
         public bool ScoreboardEnabled { get; set; } = false;
         public string ScoreboardTeamAName { get; set; } = "HOME";

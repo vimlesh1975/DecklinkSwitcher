@@ -2703,6 +2703,13 @@ namespace DecklinkSwitcher
         public static double LowerThirdOpacityPercent = 92.0;
         public static double LowerThirdAutoHideSeconds = 0.0;
         public static readonly System.Collections.Generic.List<LowerThirdPresetConfig> LowerThirdPresets = new();
+        public static readonly System.Collections.Generic.List<string> LowerThirdSinglePresets = new()
+        {
+            "LIVE REPORT",
+            "EXCLUSIVE",
+            "BREAKING UPDATE",
+            "Q&A SESSION"
+        };
         private static volatile PreparedClockPill? _currentLowerThirdPill;
         private static long _lowerThirdShownTick = 0;
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpLowerThirdPreview;
