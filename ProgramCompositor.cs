@@ -1024,13 +1024,9 @@ namespace DecklinkSwitcher
             var roll = MainWindow._currentCreditsRoll;
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
-            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._creditsStartTick) / (double)Stopwatch.Frequency;
-            double speed = Math.Clamp(MainWindow.CreditsSpeedPx, 10.0, 400.0);
             int span = 1080 + roll.Height;
-            double offsetPx = elapsed * speed;
-            if (MainWindow.CreditsLoop)
-                offsetPx %= span;
-            else if (offsetPx >= span)
+            double offsetPx = MainWindow.GetCreditsOffsetPx(roll.Height);
+            if (!MainWindow.CreditsLoop && offsetPx >= span)
                 return;
 
             int screenTopY = (int)Math.Round(1080.0 - offsetPx);
@@ -1079,13 +1075,9 @@ namespace DecklinkSwitcher
             var roll = MainWindow._currentCreditsRoll;
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
-            double elapsed = (Stopwatch.GetTimestamp() - MainWindow._creditsStartTick) / (double)Stopwatch.Frequency;
-            double speed = Math.Clamp(MainWindow.CreditsSpeedPx, 10.0, 400.0);
             int span = 1080 + roll.Height;
-            double offsetPx = elapsed * speed;
-            if (MainWindow.CreditsLoop)
-                offsetPx %= span;
-            else if (offsetPx >= span)
+            double offsetPx = MainWindow.GetCreditsOffsetPx(roll.Height);
+            if (!MainWindow.CreditsLoop && offsetPx >= span)
                 return;
 
             int screenTopY = (int)Math.Round(1080.0 - offsetPx);

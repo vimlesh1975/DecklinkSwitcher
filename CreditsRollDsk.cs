@@ -143,14 +143,25 @@ namespace DecklinkSwitcher
         private readonly Action<bool> _setOnAir;
         private readonly Action _onChanged;
         private readonly Action _onRestart;
+        private readonly Func<bool> _getPaused;
+        private readonly Action _onTogglePause;
         private readonly Button _btnOnAir;
+        private readonly Button _btnPause;
 
-        public CreditsEditorWindow(Func<bool> getOnAir, Action<bool> setOnAir, Action onChanged, Action onRestart)
+        public CreditsEditorWindow(
+            Func<bool> getOnAir,
+            Action<bool> setOnAir,
+            Action onChanged,
+            Action onRestart,
+            Func<bool> getPaused,
+            Action onTogglePause)
         {
             _getOnAir = getOnAir;
             _setOnAir = setOnAir;
             _onChanged = onChanged;
             _onRestart = onRestart;
+            _getPaused = getPaused;
+            _onTogglePause = onTogglePause;
 
             Title = "Vertical Scroll / Credits Caption Editor";
             Width = 520;
@@ -168,21 +179,37 @@ namespace DecklinkSwitcher
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             hdr.Children.Add(new TextBlock { Text = "VERTICAL CREDITS ROLL DSK", FontSize = 14, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+
+            _btnPause = new Button
+            {
+                Content = _getPaused() ? "▶ Resume" : "⏸ Pause",
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = new System.Windows.Media.SolidColorBrush(_getPaused() ? Color.FromRgb(217, 119, 6) : Color.FromRgb(55, 65, 81)),
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand
+            };
+            _btnPause.Click += (_, __) => { _onTogglePause(); RefreshPauseButton(); };
+            Grid.SetColumn(_btnPause, 1);
+            hdr.Children.Add(_btnPause);
 
             var btnRestart = new Button
             {
                 Content = "↻ Restart",
                 Height = 28,
                 Padding = new Thickness(10, 0, 10, 0),
-                Margin = new Thickness(0, 0, 8, 0),
+                Margin = new Thickness(0, 0, 6, 0),
                 Background = new System.Windows.Media.SolidColorBrush(Color.FromRgb(37, 99, 235)),
                 Foreground = Brushes.White,
                 FontWeight = FontWeights.SemiBold,
                 Cursor = Cursors.Hand
             };
             btnRestart.Click += (_, __) => _onRestart();
-            Grid.SetColumn(btnRestart, 1);
+            Grid.SetColumn(btnRestart, 2);
             hdr.Children.Add(btnRestart);
 
             _btnOnAir = new Button
@@ -200,7 +227,7 @@ namespace DecklinkSwitcher
                 _setOnAir(!_getOnAir());
                 RefreshOnAir();
             };
-            Grid.SetColumn(_btnOnAir, 2);
+            Grid.SetColumn(_btnOnAir, 3);
             hdr.Children.Add(_btnOnAir);
             Grid.SetRow(hdr, 0);
             root.Children.Add(hdr);
@@ -256,6 +283,13 @@ namespace DecklinkSwitcher
         {
             _btnOnAir.Content = _getOnAir() ? "CREDITS: ON" : "CREDITS: OFF";
             _btnOnAir.Background = new System.Windows.Media.SolidColorBrush(_getOnAir() ? Color.FromRgb(46, 125, 50) : Color.FromRgb(66, 66, 66));
+        }
+
+        public void RefreshPauseButton()
+        {
+            bool paused = _getPaused();
+            _btnPause.Content = paused ? "▶ Resume" : "⏸ Pause";
+            _btnPause.Background = new System.Windows.Media.SolidColorBrush(paused ? Color.FromRgb(217, 119, 6) : Color.FromRgb(55, 65, 81));
         }
     }
 }

@@ -3262,6 +3262,8 @@ namespace DecklinkSwitcher
 
         // ==================== VERTICAL CREDITS ROLL OVERLAY ====================
         public static volatile bool IsCreditsOverlayEnabled = false;
+        public static volatile bool IsCreditsPaused = false;
+        internal static double _creditsPausedOffsetPx = 0.0;
         public static string CreditsText = "END CREDITS\n\nPRODUCED BY\nDeckLink Switcher Studio\n\nTHANK YOU FOR WATCHING";
         public static double CreditsSpeedPx = 75.0;
         public static double CreditsFontSize = 36.0;
@@ -3272,6 +3274,38 @@ namespace DecklinkSwitcher
         internal static long _creditsStartTick = Stopwatch.GetTimestamp();
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpCreditsPreview;
         private CreditsEditorWindow? _creditsEditorWindow;
+
+        internal static double GetCreditsOffsetPx(int rollHeight)
+        {
+            double speed = Math.Clamp(CreditsSpeedPx, 10.0, 400.0);
+            int span = 1080 + Math.Max(1, rollHeight);
+            double offsetPx = IsCreditsPaused
+                ? _creditsPausedOffsetPx
+                : ((Stopwatch.GetTimestamp() - _creditsStartTick) / (double)Stopwatch.Frequency) * speed;
+            if (CreditsLoop)
+                offsetPx %= span;
+            return offsetPx;
+        }
+
+        internal void ToggleCreditsPause()
+        {
+            int h = _currentCreditsRoll?.Height ?? 1080;
+            double speed = Math.Clamp(CreditsSpeedPx, 10.0, 400.0);
+            if (!IsCreditsPaused)
+            {
+                _creditsPausedOffsetPx = GetCreditsOffsetPx(h);
+                IsCreditsPaused = true;
+            }
+            else
+            {
+                _creditsStartTick = Stopwatch.GetTimestamp() - (long)(_creditsPausedOffsetPx / speed * Stopwatch.Frequency);
+                IsCreditsPaused = false;
+            }
+            if (BtnPauseCredits != null)
+                BtnPauseCredits.Content = IsCreditsPaused ? "▶" : "⏸";
+            _creditsEditorWindow?.RefreshPauseButton();
+            UpdateCreditsPreviewElement();
+        }
 
         internal void RefreshCreditsOverlayContent(bool save)
         {
@@ -3296,11 +3330,9 @@ namespace DecklinkSwitcher
             }
             _bmpCreditsPreview.WritePixels(new Int32Rect(0, 0, roll.PreviewWidth, roll.PreviewHeight), roll.PreviewBgra, roll.PreviewWidth * 4, 0);
 
-            double elapsed = (Stopwatch.GetTimestamp() - _creditsStartTick) / (double)Stopwatch.Frequency;
             int span = 1080 + roll.Height;
-            double offsetPx = elapsed * Math.Clamp(CreditsSpeedPx, 10.0, 400.0);
-            if (CreditsLoop) offsetPx %= span;
-            else if (offsetPx >= span)
+            double offsetPx = GetCreditsOffsetPx(roll.Height);
+            if (!CreditsLoop && offsetPx >= span)
             {
                 PreviewCreditsOverlay.Visibility = Visibility.Collapsed;
                 return;
@@ -3320,6 +3352,9 @@ namespace DecklinkSwitcher
             if (enabled)
             {
                 _creditsStartTick = Stopwatch.GetTimestamp();
+                _creditsPausedOffsetPx = 0.0;
+                IsCreditsPaused = false;
+                if (BtnPauseCredits != null) BtnPauseCredits.Content = "⏸";
                 if (_currentCreditsRoll == null) RefreshCreditsOverlayContent(save: false);
                 EnsureTickerPreviewTimer();
             }
@@ -3341,6 +3376,11 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void BtnPauseCredits_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleCreditsPause();
+        }
+
         private void BtnOpenCreditsEditor_Click(object sender, RoutedEventArgs e)
         {
             if (_creditsEditorWindow != null && _creditsEditorWindow.IsVisible)
@@ -3352,7 +3392,17 @@ namespace DecklinkSwitcher
                 () => IsCreditsOverlayEnabled,
                 on => { SetCreditsOverlayActiveState(on); SaveCurrentSettings(); },
                 () => RefreshCreditsOverlayContent(save: true),
-                () => { _creditsStartTick = Stopwatch.GetTimestamp(); UpdateCreditsPreviewElement(); })
+                () =>
+                {
+                    _creditsStartTick = Stopwatch.GetTimestamp();
+                    _creditsPausedOffsetPx = 0.0;
+                    IsCreditsPaused = false;
+                    if (BtnPauseCredits != null) BtnPauseCredits.Content = "⏸";
+                    _creditsEditorWindow?.RefreshPauseButton();
+                    UpdateCreditsPreviewElement();
+                },
+                () => IsCreditsPaused,
+                () => ToggleCreditsPause())
             {
                 Owner = this
             };
