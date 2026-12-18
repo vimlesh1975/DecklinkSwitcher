@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +22,7 @@ namespace DecklinkSwitcher
         private Process? _ffmpegProcess;
         private NamedPipeServerStream? _videoPipe;
         private NamedPipeServerStream? _audioPipe;
-        private HttpListener? _http;
+        private TcpListener? _listener;
 
         private BlockingCollection<byte[]> _videoQueue = new BlockingCollection<byte[]>(30);
         private BlockingCollection<byte[]> _audioQueue = new BlockingCollection<byte[]>(200);
@@ -60,18 +61,9 @@ namespace DecklinkSwitcher
                 _cts = new CancellationTokenSource();
                 var ct = _cts.Token;
 
-                _http = new HttpListener();
-                try
-                {
-                    _http.Prefixes.Add($"http://+:{Port}/");
-                    _http.Start();
-                }
-                catch
-                {
-                    _http = new HttpListener();
-                    _http.Prefixes.Add($"http://localhost:{Port}/");
-                    _http.Start();
-                }
+                _listener = new TcpListener(IPAddress.Any, Port);
+                _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                _listener.Start();
 
                 Task.Run(() => ServeHttpLoop(ct), ct);
 
@@ -98,10 +90,10 @@ namespace DecklinkSwitcher
                     $"-hide_banner -loglevel warning " +
                     $"-f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
                     $"-f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
-                    $"-c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p " +
+                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p " +
                     $"-b:v 4500k -g {fps} -keyint_min {fps} -sc_threshold 0 " +
                     $"-c:a aac -b:a 128k -ar 48000 " +
-                    $"-f hls -hls_time 1 -hls_list_size 5 -hls_flags delete_segments+omit_endlist " +
+                    $"-f hls -hls_time 1 -hls_list_size 5 -hls_flags delete_segments+omit_endlist+independent_segments " +
                     $"-hls_segment_filename \"{segPattern}\" \"{m3u8Path}\"";
 
                 _ffmpegProcess = new Process
@@ -193,68 +185,100 @@ namespace DecklinkSwitcher
 
         private async Task ServeHttpLoop(CancellationToken ct)
         {
-            while (!ct.IsCancellationRequested && _http != null && _http.IsListening)
+            while (!ct.IsCancellationRequested && _listener != null)
             {
                 try
                 {
-                    var ctx = await _http.GetContextAsync();
-                    _ = Task.Run(() => HandleRequest(ctx), ct);
+                    var client = await _listener.AcceptTcpClientAsync(ct);
+                    _ = Task.Run(() => HandleClientAsync(client), ct);
                 }
                 catch { break; }
             }
         }
 
-        private void HandleRequest(HttpListenerContext ctx)
+        private async Task HandleClientAsync(TcpClient client)
         {
             try
             {
-                string path = ctx.Request.Url?.AbsolutePath ?? "/";
-                ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
-                ctx.Response.Headers["Cache-Control"] = "no-cache, no-store";
-
-                if (path == "/" || path == "/index.html")
+                using (client)
                 {
-                    byte[] html = Encoding.UTF8.GetBytes(BuildPlayerHtml());
-                    ctx.Response.ContentType = "text/html; charset=utf-8";
-                    ctx.Response.ContentLength64 = html.Length;
-                    ctx.Response.OutputStream.Write(html, 0, html.Length);
-                    ctx.Response.Close();
-                    return;
-                }
+                    client.NoDelay = true;
+                    using var stream = client.GetStream();
+                    stream.ReadTimeout = 5000;
+                    stream.WriteTimeout = 10000;
 
-                string fileName = Path.GetFileName(path.TrimStart('/'));
-                string fullPath = Path.Combine(_hlsDir, fileName);
-                if (!File.Exists(fullPath))
-                {
-                    ctx.Response.StatusCode = 404;
-                    ctx.Response.Close();
-                    return;
-                }
+                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+                    string? requestLine = await reader.ReadLineAsync();
+                    if (string.IsNullOrWhiteSpace(requestLine)) return;
 
-                ctx.Response.ContentType = fileName.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)
-                    ? "application/vnd.apple.mpegurl"
-                    : "video/mp2t";
-
-                byte[] data;
-                using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                {
-                    data = new byte[fs.Length];
-                    int read = 0;
-                    while (read < data.Length)
+                    // Drain remaining HTTP headers
+                    while (true)
                     {
-                        int n = fs.Read(data, read, data.Length - read);
-                        if (n <= 0) break;
-                        read += n;
+                        string? hdr = await reader.ReadLineAsync();
+                        if (string.IsNullOrEmpty(hdr)) break;
                     }
+
+                    string[] parts = requestLine.Split(' ');
+                    string method = parts.Length > 0 ? parts[0].ToUpperInvariant() : "GET";
+                    string rawTarget = parts.Length > 1 ? parts[1] : "/";
+                    int qIdx = rawTarget.IndexOf('?');
+                    string path = qIdx >= 0 ? rawTarget.Substring(0, qIdx) : rawTarget;
+
+                    byte[] body;
+                    string contentType;
+                    int statusCode = 200;
+                    string statusText = "OK";
+
+                    if (path == "/" || path == "/index.html")
+                    {
+                        body = Encoding.UTF8.GetBytes(BuildPlayerHtml());
+                        contentType = "text/html; charset=utf-8";
+                    }
+                    else
+                    {
+                        string fileName = Path.GetFileName(path.TrimStart('/'));
+                        string fullPath = Path.Combine(_hlsDir, fileName);
+                        if (string.IsNullOrEmpty(fileName) || !File.Exists(fullPath))
+                        {
+                            statusCode = 404;
+                            statusText = "Not Found";
+                            body = Encoding.ASCII.GetBytes("Not Found");
+                            contentType = "text/plain";
+                        }
+                        else
+                        {
+                            contentType = fileName.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)
+                                ? "application/vnd.apple.mpegurl"
+                                : "video/mp2t";
+                            using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                            body = new byte[fs.Length];
+                            int read = 0;
+                            while (read < body.Length)
+                            {
+                                int n = fs.Read(body, read, body.Length - read);
+                                if (n <= 0) break;
+                                read += n;
+                            }
+                        }
+                    }
+
+                    string headers =
+                        $"HTTP/1.1 {statusCode} {statusText}\r\n" +
+                        $"Content-Type: {contentType}\r\n" +
+                        $"Content-Length: {body.Length}\r\n" +
+                        $"Access-Control-Allow-Origin: *\r\n" +
+                        $"Cache-Control: no-cache, no-store\r\n" +
+                        $"Accept-Ranges: bytes\r\n" +
+                        $"Connection: close\r\n\r\n";
+
+                    byte[] hdrBytes = Encoding.ASCII.GetBytes(headers);
+                    await stream.WriteAsync(hdrBytes, 0, hdrBytes.Length);
+                    if (method != "HEAD" && body.Length > 0)
+                        await stream.WriteAsync(body, 0, body.Length);
+                    await stream.FlushAsync();
                 }
-                ctx.Response.ContentLength64 = data.Length;
-                ctx.Response.OutputStream.Write(data, 0, data.Length);
-                ctx.Response.Close();
             }
-            catch
-            {
-                try { ctx.Response.Abort(); } catch { }
-            }
+            catch { }
         }
 
         private static string BuildPlayerHtml() => @"<!DOCTYPE html>
@@ -279,10 +303,11 @@ namespace DecklinkSwitcher
     const src = location.origin + '/stream.m3u8';
     document.getElementById('u').textContent = src;
     const v = document.getElementById('v');
-    if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; }
-    else if (window.Hls && Hls.isSupported()) {
+    if (window.Hls && Hls.isSupported()) {
       const hls = new Hls({ lowLatencyMode: true, backBufferLength: 10 });
       hls.loadSource(src); hls.attachMedia(v);
+    } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+      v.src = src;
     }
   </script>
 </body>
@@ -308,8 +333,8 @@ namespace DecklinkSwitcher
             _manualStop = true;
             IsStreaming = false;
             try { _cts?.Cancel(); } catch { }
-            try { _http?.Stop(); _http?.Close(); } catch { }
-            _http = null;
+            try { _listener?.Stop(); } catch { }
+            _listener = null;
             try { _videoPipe?.Dispose(); } catch { }
             _videoPipe = null;
             try { _audioPipe?.Dispose(); } catch { }

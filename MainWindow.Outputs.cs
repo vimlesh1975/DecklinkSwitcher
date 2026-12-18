@@ -798,8 +798,8 @@ namespace DecklinkSwitcher
                 string ip = GetLanIPv4();
                 ApplyOutputButtonStyle(BtnHls, true, "■ STOP HLS STREAM", "START HLS STREAM");
                 TxtHlsPort.IsEnabled = false;
-                TxtHlsUrl.Text = $"http://{ip}:{port}/";
-                TxtStatus.Text = $"HLS stream started: http://{ip}:{port}/ (VLC: /stream.m3u8)";
+                TxtHlsUrl.Text = $"http://{ip}:{port}/stream.m3u8";
+                TxtStatus.Text = $"HLS stream started: http://{ip}:{port}/stream.m3u8 (Player: http://{ip}:{port}/)";
                 SaveCurrentSettings();
             }
             else
