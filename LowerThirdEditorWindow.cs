@@ -29,7 +29,6 @@ namespace DecklinkSwitcher
         private readonly TabControl _presetTabs;
         private readonly TextBox _txtTitle;
         private readonly TextBox _txtSubtitle;
-        private readonly CheckBox _chkOneLine;
         private readonly CheckBox _chkAutoShowOnSelect;
         private readonly Button _btnAccentColor;
         private readonly Button _btnBgColor;
@@ -172,20 +171,6 @@ namespace DecklinkSwitcher
 
             editStack.Children.Add(new TextBlock { Text = "LIVE LOWER THIRD CONTENT", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)), Margin = new Thickness(0, 0, 0, 8) });
 
-            _chkOneLine = new CheckBox
-            {
-                Content = "One-Line Mode (Single-line pill)",
-                IsChecked = string.IsNullOrWhiteSpace(MainWindow.LowerThirdSubtitle),
-                Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128)),
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 8),
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            _chkOneLine.Checked += (_, __) => { _txtSubtitle.IsEnabled = false; _txtSubtitle.Opacity = 0.45; ApplyLiveText(); };
-            _chkOneLine.Unchecked += (_, __) => { _txtSubtitle.IsEnabled = true; _txtSubtitle.Opacity = 1.0; ApplyLiveText(); };
-            editStack.Children.Add(_chkOneLine);
-
             editStack.Children.Add(new TextBlock { Text = "Title (Line 1):", FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)), Margin = new Thickness(0, 0, 0, 3) });
             _txtTitle = new TextBox
             {
@@ -214,11 +199,6 @@ namespace DecklinkSwitcher
                 Margin = new Thickness(0, 0, 0, 10)
             };
             _txtSubtitle.TextChanged += (_, __) => ApplyLiveText();
-            if (_chkOneLine.IsChecked == true)
-            {
-                _txtSubtitle.IsEnabled = false;
-                _txtSubtitle.Opacity = 0.45;
-            }
             editStack.Children.Add(_txtSubtitle);
 
             // LIVE Badge & Location Band
@@ -377,7 +357,7 @@ namespace DecklinkSwitcher
         {
             if (_isInitializing) return;
             MainWindow.LowerThirdTitle = _txtTitle.Text ?? "";
-            MainWindow.LowerThirdSubtitle = (_chkOneLine.IsChecked == true) ? "" : (_txtSubtitle.Text ?? "");
+            MainWindow.LowerThirdSubtitle = _txtSubtitle.Text ?? "";
             _main.RefreshLowerThirdOverlayContent(save: true);
         }
 
@@ -387,14 +367,10 @@ namespace DecklinkSwitcher
             _isInitializing = true;
             _txtTitle.Text = row.Title;
             _txtSubtitle.Text = row.Subtitle;
-            bool isOneLine = string.IsNullOrWhiteSpace(row.Subtitle);
-            _chkOneLine.IsChecked = isOneLine;
-            _txtSubtitle.IsEnabled = !isOneLine;
-            _txtSubtitle.Opacity = isOneLine ? 0.45 : 1.0;
             _isInitializing = false;
 
             MainWindow.LowerThirdTitle = row.Title;
-            MainWindow.LowerThirdSubtitle = isOneLine ? "" : row.Subtitle;
+            MainWindow.LowerThirdSubtitle = row.Subtitle;
             _main.RefreshLowerThirdOverlayContent(save: true);
             if (_chkAutoShowOnSelect.IsChecked == true)
             {
@@ -408,9 +384,7 @@ namespace DecklinkSwitcher
             if (_isInitializing || _lstSinglePresets.SelectedItem is not string title) return;
             _isInitializing = true;
             _txtTitle.Text = title;
-            _chkOneLine.IsChecked = true;
-            _txtSubtitle.IsEnabled = false;
-            _txtSubtitle.Opacity = 0.45;
+            _txtSubtitle.Text = "";
             _isInitializing = false;
 
             MainWindow.LowerThirdTitle = title;
