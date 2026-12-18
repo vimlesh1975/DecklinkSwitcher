@@ -605,6 +605,7 @@ namespace DecklinkSwitcher
                     settings.TeleprompterFontSizePx = TeleprompterState.FontSizePx;
                     settings.TeleprompterMirrorH = TeleprompterState.MirrorHorizontal;
                     settings.TeleprompterAlignment = TeleprompterState.TextAlignment;
+                    settings.SourceColorGrades = ColorGradeEngine.ExportAll();
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1390,6 +1391,7 @@ namespace DecklinkSwitcher
                 TeleprompterState.FontSizePx = settings.TeleprompterFontSizePx;
                 TeleprompterState.MirrorHorizontal = settings.TeleprompterMirrorH;
                 if (!string.IsNullOrWhiteSpace(settings.TeleprompterAlignment)) TeleprompterState.TextAlignment = settings.TeleprompterAlignment;
+                ColorGradeEngine.LoadAll(settings.SourceColorGrades);
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)

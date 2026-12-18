@@ -1176,6 +1176,41 @@ namespace DecklinkSwitcher
         private AsRunLogWindow? _asRunLogWindow;
         private SoundboardWindow? _soundboardWindow;
         private TeleprompterEditorWindow? _teleprompterWindow;
+        private ColorGradeWindow? _colorGradeWindow;
+
+        private void BtnColorGrade_Click(object sender, RoutedEventArgs e)
+        {
+            if (_colorGradeWindow != null && _colorGradeWindow.IsVisible)
+            {
+                _colorGradeWindow.Activate();
+                return;
+            }
+            _colorGradeWindow = new ColorGradeWindow(
+                () =>
+                {
+                    var list = new System.Collections.Generic.List<string>();
+                    foreach (var d in DynamicInputs) list.Add(d.DisplayName);
+                    foreach (var w in DynamicWebcams) list.Add(w.DisplayName);
+                    foreach (var s in DynamicScreens) list.Add(s.DisplayName);
+                    list.Add("Local Media");
+                    list.Add("NDI Source");
+                    list.Add("YouTube Live");
+                    list.Add("SRT Input");
+                    list.Add("HTML / Web");
+                    list.Add("Color Bars");
+                    list.Add("Matte Color");
+                    if (!string.IsNullOrWhiteSpace(ActiveColorGradeSourceKey) && !list.Contains(ActiveColorGradeSourceKey))
+                        list.Insert(0, ActiveColorGradeSourceKey);
+                    return list;
+                },
+                ActiveColorGradeSourceKey,
+                SaveCurrentSettings)
+            {
+                Owner = this
+            };
+            _colorGradeWindow.Closed += (_, __) => _colorGradeWindow = null;
+            _colorGradeWindow.Show();
+        }
 
         private void BtnTeleprompter_Click(object sender, RoutedEventArgs e)
         {

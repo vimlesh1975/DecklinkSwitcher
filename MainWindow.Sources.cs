@@ -287,6 +287,7 @@ namespace DecklinkSwitcher
             };
             int? srcNum = GetActiveSourceNumber();
             string finalPgmName = string.IsNullOrWhiteSpace(pgmName) ? "Unknown" : pgmName;
+            ActiveColorGradeSourceKey = finalPgmName;
             TxtPgmActiveSource.Text = finalPgmName;
             string transDesc = ActiveTransitionType == TransitionType.Cut
                 ? "Cut"

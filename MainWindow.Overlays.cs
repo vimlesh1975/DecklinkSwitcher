@@ -1366,9 +1366,16 @@ namespace DecklinkSwitcher
         public static double GetFtbLevel() => ProgramCompositor.GetFtbLevel();
         private static unsafe void ApplyFtbUyvy(byte* uyvyBuffer) => ProgramCompositor.ApplyFtbUyvy(uyvyBuffer);
 
+        public static volatile string ActiveColorGradeSourceKey = "";
+
         public static unsafe void ApplyLogoOverlayUyvy(byte* uyvyBuffer)
         {
             if (uyvyBuffer == null) return;
+
+            if (ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey))
+            {
+                ColorGradeEngine.ApplyToUyvy1080(ActiveColorGradeSourceKey, uyvyBuffer);
+            }
 
             ApplyMixTransitionUyvy(uyvyBuffer);
 
@@ -1467,7 +1474,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
