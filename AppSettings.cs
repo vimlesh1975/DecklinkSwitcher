@@ -194,6 +194,9 @@ namespace DecklinkSwitcher
         public bool LowerThirdEnabled { get; set; } = false;
         public string LowerThirdTitle { get; set; } = "John Doe";
         public string LowerThirdSubtitle { get; set; } = "Guest Speaker";
+        public bool LowerThirdShowLive { get; set; } = false;
+        public bool LowerThirdShowLocation { get; set; } = false;
+        public string LowerThirdLocationText { get; set; } = "NEW DELHI";
         public string LowerThirdAccentColorHex { get; set; } = "#2563EB";
         public string LowerThirdBgColorHex { get; set; } = "#0F172A";
         public string LowerThirdTextColorHex { get; set; } = "#FFFFFF";
@@ -201,6 +204,8 @@ namespace DecklinkSwitcher
         public double LowerThirdYPercent { get; set; } = 84.0;
         public double LowerThirdScalePercent { get; set; } = 100.0;
         public double LowerThirdOpacityPercent { get; set; } = 92.0;
+        public string ClockTimerMode { get; set; } = "Clock";
+        public int ClockTimerStartSeconds { get; set; } = 300;
         public double LowerThirdAutoHideSeconds { get; set; } = 0.0;
         public System.Collections.Generic.List<LowerThirdPresetConfig> LowerThirdPresets { get; set; } = new();
 

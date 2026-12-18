@@ -2418,6 +2418,11 @@ namespace DecklinkSwitcher
         public static double ClockOpacityPercent = 90.0;
         public static string ClockBgColorHex = "#0F172A";
         public static string ClockTextColorHex = "#FFFFFF";
+        public static string ClockTimerMode = "Clock"; // "Clock", "CountUp", "CountDown"
+        public static bool ClockTimerRunning = false;
+        public static int ClockTimerStartSeconds = 300;
+        public static int ClockTimerSeconds = 300;
+        private static long _lastClockTimerTick = Stopwatch.GetTimestamp();
 
         internal static volatile PreparedClockPill? _currentClockPill;
         private static long _clockStartTick = Stopwatch.GetTimestamp();
@@ -2428,6 +2433,37 @@ namespace DecklinkSwitcher
 
         private string GetCurrentClockDisplayText()
         {
+            if (ClockTimerMode == "CountUp" || ClockTimerMode == "CountDown")
+            {
+                if (ClockTimerRunning)
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    double dt = (now - _lastClockTimerTick) / (double)Stopwatch.Frequency;
+                    if (dt >= 1.0)
+                    {
+                        int steps = (int)dt;
+                        _lastClockTimerTick += (long)(steps * Stopwatch.Frequency);
+                        if (ClockTimerMode == "CountUp")
+                            ClockTimerSeconds += steps;
+                        else
+                        {
+                            ClockTimerSeconds = Math.Max(0, ClockTimerSeconds - steps);
+                            if (ClockTimerSeconds == 0) ClockTimerRunning = false;
+                        }
+                    }
+                }
+                else
+                {
+                    _lastClockTimerTick = Stopwatch.GetTimestamp();
+                }
+
+                int s = Math.Max(0, ClockTimerSeconds);
+                int hrs = s / 3600;
+                int mins = (s % 3600) / 60;
+                int secs = s % 60;
+                return hrs > 0 ? $"{hrs:00}:{mins:00}:{secs:00}" : $"{mins:00}:{secs:00}";
+            }
+
             var formats = new System.Collections.Generic.List<string>(3);
             if (ClockShowTime) formats.Add(string.IsNullOrWhiteSpace(ClockTimeFormat) ? "hh:mm:ss tt" : ClockTimeFormat);
             if (ClockShowDate) formats.Add(string.IsNullOrWhiteSpace(ClockDateFormat) ? "dd MMM yyyy" : ClockDateFormat);
@@ -2655,6 +2691,9 @@ namespace DecklinkSwitcher
         public static volatile bool IsLowerThirdOverlayEnabled = false;
         public static string LowerThirdTitle = "John Doe";
         public static string LowerThirdSubtitle = "Guest Speaker";
+        public static bool LowerThirdShowLive = false;
+        public static bool LowerThirdShowLocation = false;
+        public static string LowerThirdLocationText = "NEW DELHI";
         public static string LowerThirdAccentColorHex = "#2563EB";
         public static string LowerThirdBgColorHex = "#0F172A";
         public static string LowerThirdTextColorHex = "#FFFFFF";
@@ -2799,18 +2838,57 @@ namespace DecklinkSwitcher
 
             int padX = (int)Math.Round(24 * scale);
             int accentW = (int)Math.Round(8 * scale);
+
+            // Optional top badge strip: [● LIVE] [LOCATION]
+            bool showLive = LowerThirdShowLive;
+            bool showLoc = LowerThirdShowLocation && !string.IsNullOrWhiteSpace(LowerThirdLocationText);
+            System.Windows.Media.FormattedText? liveFmt = showLive
+                ? new System.Windows.Media.FormattedText("● LIVE", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 16.0 * scale, System.Windows.Media.Brushes.White, 1.0)
+                : null;
+            System.Windows.Media.FormattedText? locFmt = showLoc
+                ? new System.Windows.Media.FormattedText(LowerThirdLocationText.Trim().ToUpperInvariant(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tfBold, 16.0 * scale, System.Windows.Media.Brushes.White, 1.0)
+                : null;
+            int badgePadX = (int)Math.Round(12 * scale);
+            int badgeH = (liveFmt != null || locFmt != null) ? (int)Math.Round(28 * scale) : 0;
+            int badgeGap = (liveFmt != null && locFmt != null) ? (int)Math.Round(6 * scale) : 0;
+            int liveW = liveFmt != null ? (int)Math.Ceiling(liveFmt.Width) + badgePadX * 2 : 0;
+            int locW = locFmt != null ? (int)Math.Ceiling(locFmt.Width) + badgePadX * 2 : 0;
+            int topStripW = liveW + badgeGap + locW;
+            int topGap = badgeH > 0 ? (int)Math.Round(4 * scale) : 0;
+
             double textW = Math.Max(titleFmt.Width, subFmt?.Width ?? 0.0);
-            int w = Math.Clamp((int)Math.Ceiling(textW) + padX * 2 + accentW, (int)(320 * scale), 1200);
-            int h = Math.Clamp((int)Math.Ceiling(titleFmt.Height + (subFmt != null ? subFmt.Height + 6 * scale : 0) + 22 * scale), (int)(64 * scale), 240);
+            int mainW = Math.Clamp((int)Math.Ceiling(textW) + padX * 2 + accentW, (int)(320 * scale), 1200);
+            int mainH = Math.Clamp((int)Math.Ceiling(titleFmt.Height + (subFmt != null ? subFmt.Height + 6 * scale : 0) + 22 * scale), (int)(64 * scale), 240);
+            int w = Math.Max(mainW, topStripW);
+            int h = mainH + badgeH + topGap;
 
             _currentLowerThirdPill = RenderOverlayPill(w, h, dc =>
             {
+                if (badgeH > 0)
+                {
+                    double bx = 0;
+                    if (liveFmt != null)
+                    {
+                        var liveBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)240), 220, 38, 38));
+                        dc.DrawRoundedRectangle(liveBg, null, new Rect(bx, 0, liveW, badgeH), 5 * scale, 5 * scale);
+                        dc.DrawText(liveFmt, new System.Windows.Point(bx + badgePadX, (badgeH - liveFmt.Height) * 0.5));
+                        bx += liveW + badgeGap;
+                    }
+                    if (locFmt != null)
+                    {
+                        var locBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)235), 30, 41, 59));
+                        dc.DrawRoundedRectangle(locBg, null, new Rect(bx, 0, locW, badgeH), 5 * scale, 5 * scale);
+                        dc.DrawText(locFmt, new System.Windows.Point(bx + badgePadX, (badgeH - locFmt.Height) * 0.5));
+                    }
+                }
+
+                double mainY = badgeH + topGap;
                 var bgBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, bgCol.R, bgCol.G, bgCol.B));
                 var accBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)235), accCol.R, accCol.G, accCol.B));
-                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, w, h), 8 * scale, 8 * scale);
-                dc.DrawRoundedRectangle(accBrush, null, new Rect(0, 0, accentW, h), 4 * scale, 4 * scale);
+                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, mainY, mainW, mainH), 8 * scale, 8 * scale);
+                dc.DrawRoundedRectangle(accBrush, null, new Rect(0, mainY, accentW, mainH), 4 * scale, 4 * scale);
                 double tx = accentW + padX * 0.7;
-                double ty = subFmt != null ? 10 * scale : (h - titleFmt.Height) * 0.5;
+                double ty = mainY + (subFmt != null ? 10 * scale : (mainH - titleFmt.Height) * 0.5);
                 dc.DrawText(titleFmt, new System.Windows.Point(tx, ty));
                 if (subFmt != null)
                     dc.DrawText(subFmt, new System.Windows.Point(tx, ty + titleFmt.Height + 2 * scale));

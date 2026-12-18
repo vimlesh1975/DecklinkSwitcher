@@ -53,11 +53,11 @@ namespace DecklinkSwitcher
                 new ClockSlotRow { Kind = "Day",  IsSelected = MainWindow.ClockShowDay,  Format = MainWindow.ClockDayFormat }
             };
 
-            Title = "Clock / Date / Day Overlay Editor";
+            Title = "Clock / Timer / Date / Day Overlay Editor";
             Width = 580;
-            Height = 400;
+            Height = 470;
             MinWidth = 500;
-            MinHeight = 340;
+            MinHeight = 410;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Owner = main;
             Background = new SolidColorBrush(Color.FromRgb(18, 22, 32));
@@ -66,6 +66,7 @@ namespace DecklinkSwitcher
             var root = new Grid { Margin = new Thickness(14) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -191,6 +192,113 @@ namespace DecklinkSwitcher
             Grid.SetRow(_grid, 1);
             root.Children.Add(_grid);
 
+            // Timer Mode & Count-Up / Count-Down Controls
+            var timerBorder = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(24, 29, 42)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(59, 77, 112)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var timerPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            timerPanel.Children.Add(new TextBlock { Text = "Mode:", Foreground = Brushes.LightGray, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+
+            var cmbMode = new ComboBox { Width = 128, Height = 26, Margin = new Thickness(0, 0, 8, 0) };
+            cmbMode.Items.Add("Clock");
+            cmbMode.Items.Add("CountUp");
+            cmbMode.Items.Add("CountDown");
+            cmbMode.SelectedItem = MainWindow.ClockTimerMode;
+            if (cmbMode.SelectedIndex < 0) cmbMode.SelectedIndex = 0;
+
+            var txtStart = new TextBox
+            {
+                Text = $"{MainWindow.ClockTimerStartSeconds / 60:00}:{MainWindow.ClockTimerStartSeconds % 60:00}",
+                Width = 58,
+                Height = 26,
+                Padding = new Thickness(5, 3, 5, 3),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
+                Foreground = Brushes.White,
+                ToolTip = "Count-Down start time (MM:SS)"
+            };
+            txtStart.TextChanged += (_, __) =>
+            {
+                var parts = (txtStart.Text ?? "").Split(':');
+                if (parts.Length == 2 && int.TryParse(parts[0], out int m) && int.TryParse(parts[1], out int s))
+                {
+                    MainWindow.ClockTimerStartSeconds = Math.Max(0, m * 60 + s);
+                    if (!MainWindow.ClockTimerRunning && MainWindow.ClockTimerMode == "CountDown")
+                    {
+                        MainWindow.ClockTimerSeconds = MainWindow.ClockTimerStartSeconds;
+                        _main.RefreshClockOverlayContent(save: true);
+                    }
+                }
+            };
+
+            var btnTimerStart = new Button
+            {
+                Content = MainWindow.ClockTimerRunning ? "⏸ Pause" : "▶ Start",
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = new SolidColorBrush(MainWindow.ClockTimerRunning ? Color.FromRgb(217, 119, 6) : Color.FromRgb(22, 163, 74)),
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            btnTimerStart.Click += (_, __) =>
+            {
+                if (MainWindow.ClockTimerMode == "Clock")
+                {
+                    MainWindow.ClockTimerMode = "CountDown";
+                    cmbMode.SelectedItem = "CountDown";
+                }
+                MainWindow.ClockTimerRunning = !MainWindow.ClockTimerRunning;
+                btnTimerStart.Content = MainWindow.ClockTimerRunning ? "⏸ Pause" : "▶ Start";
+                btnTimerStart.Background = new SolidColorBrush(MainWindow.ClockTimerRunning ? Color.FromRgb(217, 119, 6) : Color.FromRgb(22, 163, 74));
+                _main.RefreshClockOverlayContent(save: true);
+            };
+
+            var btnTimerReset = new Button
+            {
+                Content = "↻ Reset",
+                Height = 26,
+                Padding = new Thickness(8, 0, 8, 0),
+                Background = new SolidColorBrush(Color.FromRgb(55, 65, 81)),
+                Foreground = Brushes.White,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            btnTimerReset.Click += (_, __) =>
+            {
+                MainWindow.ClockTimerRunning = false;
+                MainWindow.ClockTimerSeconds = MainWindow.ClockTimerMode == "CountDown" ? MainWindow.ClockTimerStartSeconds : 0;
+                btnTimerStart.Content = "▶ Start";
+                btnTimerStart.Background = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+                _main.RefreshClockOverlayContent(save: true);
+            };
+
+            cmbMode.SelectionChanged += (_, __) =>
+            {
+                if (_isInitializing) return;
+                MainWindow.ClockTimerMode = cmbMode.SelectedItem?.ToString() ?? "Clock";
+                MainWindow.ClockTimerRunning = false;
+                MainWindow.ClockTimerSeconds = MainWindow.ClockTimerMode == "CountDown" ? MainWindow.ClockTimerStartSeconds : 0;
+                btnTimerStart.Content = "▶ Start";
+                btnTimerStart.Background = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+                _main.RefreshClockOverlayContent(save: true);
+            };
+
+            timerPanel.Children.Add(cmbMode);
+            timerPanel.Children.Add(new TextBlock { Text = "Start:", Foreground = Brushes.LightGray, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+            timerPanel.Children.Add(txtStart);
+            timerPanel.Children.Add(btnTimerStart);
+            timerPanel.Children.Add(btnTimerReset);
+            timerBorder.Child = timerPanel;
+            Grid.SetRow(timerBorder, 2);
+            root.Children.Add(timerBorder);
+
             // Sliders
             var slidersBorder = new Border
             {
@@ -252,7 +360,7 @@ namespace DecklinkSwitcher
             Grid.SetRow(sldOp, 4); Grid.SetColumn(sldOp, 0); sg.Children.Add(sldOp);
 
             slidersBorder.Child = sg;
-            Grid.SetRow(slidersBorder, 2);
+            Grid.SetRow(slidersBorder, 3);
             root.Children.Add(slidersBorder);
 
             // Footer
@@ -261,7 +369,7 @@ namespace DecklinkSwitcher
             btnClose.MinWidth = 84;
             btnClose.Click += (_, __) => Close();
             footer.Children.Add(btnClose);
-            Grid.SetRow(footer, 3);
+            Grid.SetRow(footer, 4);
             root.Children.Add(footer);
 
             Content = root;

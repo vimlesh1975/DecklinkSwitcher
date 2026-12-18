@@ -796,6 +796,11 @@ namespace DecklinkSwitcher
                     settings.LowerThirdEnabled = IsLowerThirdOverlayEnabled;
                     settings.LowerThirdTitle = LowerThirdTitle;
                     settings.LowerThirdSubtitle = LowerThirdSubtitle;
+                    settings.LowerThirdShowLive = LowerThirdShowLive;
+                    settings.LowerThirdShowLocation = LowerThirdShowLocation;
+                    settings.LowerThirdLocationText = LowerThirdLocationText;
+                    settings.ClockTimerMode = ClockTimerMode;
+                    settings.ClockTimerStartSeconds = ClockTimerStartSeconds;
                     settings.LowerThirdAccentColorHex = LowerThirdAccentColorHex;
                     settings.LowerThirdBgColorHex = LowerThirdBgColorHex;
                     settings.LowerThirdTextColorHex = LowerThirdTextColorHex;
@@ -1935,6 +1940,12 @@ namespace DecklinkSwitcher
 
                     LowerThirdTitle = settings.LowerThirdTitle ?? "John Doe";
                     LowerThirdSubtitle = settings.LowerThirdSubtitle ?? "Guest Speaker";
+                    LowerThirdShowLive = settings.LowerThirdShowLive;
+                    LowerThirdShowLocation = settings.LowerThirdShowLocation;
+                    LowerThirdLocationText = settings.LowerThirdLocationText ?? "NEW DELHI";
+                    ClockTimerMode = string.IsNullOrWhiteSpace(settings.ClockTimerMode) ? "Clock" : settings.ClockTimerMode;
+                    ClockTimerStartSeconds = Math.Max(0, settings.ClockTimerStartSeconds);
+                    ClockTimerSeconds = ClockTimerMode == "CountDown" ? ClockTimerStartSeconds : 0;
                     LowerThirdAccentColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdAccentColorHex) ? "#2563EB" : settings.LowerThirdAccentColorHex;
                     LowerThirdBgColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdBgColorHex) ? "#0F172A" : settings.LowerThirdBgColorHex;
                     LowerThirdTextColorHex = string.IsNullOrWhiteSpace(settings.LowerThirdTextColorHex) ? "#FFFFFF" : settings.LowerThirdTextColorHex;

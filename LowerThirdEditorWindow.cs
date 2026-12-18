@@ -26,6 +26,7 @@ namespace DecklinkSwitcher
         private readonly ListBox _lstPresets;
         private readonly TextBox _txtTitle;
         private readonly TextBox _txtSubtitle;
+        private readonly CheckBox _chkOneLine;
         private readonly CheckBox _chkAutoShowOnSelect;
         private readonly Button _btnAccentColor;
         private readonly Button _btnBgColor;
@@ -149,6 +150,20 @@ namespace DecklinkSwitcher
 
             editStack.Children.Add(new TextBlock { Text = "LIVE LOWER THIRD CONTENT", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)), Margin = new Thickness(0, 0, 0, 8) });
 
+            _chkOneLine = new CheckBox
+            {
+                Content = "One-Line Mode (Single-line pill)",
+                IsChecked = string.IsNullOrWhiteSpace(MainWindow.LowerThirdSubtitle),
+                Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128)),
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 8),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            _chkOneLine.Checked += (_, __) => { _txtSubtitle.IsEnabled = false; _txtSubtitle.Opacity = 0.45; ApplyLiveText(); };
+            _chkOneLine.Unchecked += (_, __) => { _txtSubtitle.IsEnabled = true; _txtSubtitle.Opacity = 1.0; ApplyLiveText(); };
+            editStack.Children.Add(_chkOneLine);
+
             editStack.Children.Add(new TextBlock { Text = "Title (Line 1):", FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)), Margin = new Thickness(0, 0, 0, 3) });
             _txtTitle = new TextBox
             {
@@ -177,7 +192,67 @@ namespace DecklinkSwitcher
                 Margin = new Thickness(0, 0, 0, 10)
             };
             _txtSubtitle.TextChanged += (_, __) => ApplyLiveText();
+            if (_chkOneLine.IsChecked == true)
+            {
+                _txtSubtitle.IsEnabled = false;
+                _txtSubtitle.Opacity = 0.45;
+            }
             editStack.Children.Add(_txtSubtitle);
+
+            // LIVE Badge & Location Band
+            var badgeRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var chkLive = new CheckBox
+            {
+                Content = "🔴 LIVE",
+                IsChecked = MainWindow.LowerThirdShowLive,
+                Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113)),
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            chkLive.Checked += (_, __) => { MainWindow.LowerThirdShowLive = true; _main.RefreshLowerThirdOverlayContent(save: true); };
+            chkLive.Unchecked += (_, __) => { MainWindow.LowerThirdShowLive = false; _main.RefreshLowerThirdOverlayContent(save: true); };
+            badgeRow.Children.Add(chkLive);
+
+            var chkLoc = new CheckBox
+            {
+                Content = "📍 Location:",
+                IsChecked = MainWindow.LowerThirdShowLocation,
+                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            chkLoc.Checked += (_, __) => { MainWindow.LowerThirdShowLocation = true; _main.RefreshLowerThirdOverlayContent(save: true); };
+            chkLoc.Unchecked += (_, __) => { MainWindow.LowerThirdShowLocation = false; _main.RefreshLowerThirdOverlayContent(save: true); };
+            Grid.SetColumn(chkLoc, 1);
+            badgeRow.Children.Add(chkLoc);
+
+            var txtLoc = new TextBox
+            {
+                Text = MainWindow.LowerThirdLocationText,
+                Height = 28,
+                FontSize = 12,
+                Padding = new Thickness(6, 4, 6, 4),
+                Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85))
+            };
+            txtLoc.TextChanged += (_, __) =>
+            {
+                if (_isInitializing) return;
+                MainWindow.LowerThirdLocationText = txtLoc.Text ?? "";
+                _main.RefreshLowerThirdOverlayContent(save: true);
+            };
+            Grid.SetColumn(txtLoc, 2);
+            badgeRow.Children.Add(txtLoc);
+            editStack.Children.Add(badgeRow);
 
             // Colors
             var colorRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
@@ -280,7 +355,7 @@ namespace DecklinkSwitcher
         {
             if (_isInitializing) return;
             MainWindow.LowerThirdTitle = _txtTitle.Text ?? "";
-            MainWindow.LowerThirdSubtitle = _txtSubtitle.Text ?? "";
+            MainWindow.LowerThirdSubtitle = (_chkOneLine.IsChecked == true) ? "" : (_txtSubtitle.Text ?? "");
             _main.RefreshLowerThirdOverlayContent(save: true);
         }
 
@@ -290,10 +365,14 @@ namespace DecklinkSwitcher
             _isInitializing = true;
             _txtTitle.Text = row.Title;
             _txtSubtitle.Text = row.Subtitle;
+            bool isOneLine = string.IsNullOrWhiteSpace(row.Subtitle);
+            _chkOneLine.IsChecked = isOneLine;
+            _txtSubtitle.IsEnabled = !isOneLine;
+            _txtSubtitle.Opacity = isOneLine ? 0.45 : 1.0;
             _isInitializing = false;
 
             MainWindow.LowerThirdTitle = row.Title;
-            MainWindow.LowerThirdSubtitle = row.Subtitle;
+            MainWindow.LowerThirdSubtitle = isOneLine ? "" : row.Subtitle;
             _main.RefreshLowerThirdOverlayContent(save: true);
             if (_chkAutoShowOnSelect.IsChecked == true)
             {
