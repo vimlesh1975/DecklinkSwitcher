@@ -581,6 +581,8 @@
                                                             <Image Name="PreviewScoreboardOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewQrOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewCreditsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <Image Name="PreviewLiveOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <Image Name="PreviewLocationOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewTelestratorOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
@@ -739,6 +741,10 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
                             <Border Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
@@ -876,6 +882,32 @@
                                     <Button Name="BtnOpenCreditsEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenCreditsEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Vertical Credits Roll Editor"/>
                                     <Button Name="BtnPauseCredits" Grid.Column="2" Content="⏸" Height="24" Width="26" Padding="0" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnPauseCredits_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Pause / Resume Credits Roll"/>
                                     <Button Name="BtnToggleCredits" Grid.Column="3" Content="CREDITS: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleCredits_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="20" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone LIVE Indicator Badge DSK">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="LIVE" FontSize="11" FontWeight="Black" Foreground="#ef4444" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <Button Name="BtnOpenLiveEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenLiveEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open LIVE Badge Position &amp; Size Editor"/>
+                                    <Button Name="BtnToggleLive" Grid.Column="2" Content="LIVE: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLive_Click" Cursor="Hand"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Column="22" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone Location Band DSK">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="LOCATION" FontSize="11" FontWeight="Black" Foreground="#38bdf8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <Button Name="BtnOpenLocationEditor" Grid.Column="1" Content="Edit" Height="24" Padding="4,0" FontSize="10" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenLocationEditor_Click" Cursor="Hand" Margin="0,0,4,0" ToolTip="Open Location Band Position &amp; Size Editor"/>
+                                    <Button Name="BtnToggleLocation" Grid.Column="2" Content="LOC: OFF" Height="24" Padding="6,0" FontSize="10" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLocation_Click" Cursor="Hand"/>
                                 </Grid>
                             </Border>
                         </Grid>

@@ -1452,6 +1452,16 @@ namespace DecklinkSwitcher
                 BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
             }
 
+            if (IsLiveOverlayEnabled)
+            {
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent);
+            }
+
+            if (IsLocationOverlayEnabled)
+            {
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent);
+            }
+
             if (IsQrOverlayEnabled && _currentQrPill != null)
             {
                 int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
@@ -1484,7 +1494,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1530,6 +1540,8 @@ namespace DecklinkSwitcher
             if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
             if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
             if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+            if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
+            if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
             if (IsQrOverlayEnabled && _currentQrPill != null)
             {
                 int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
@@ -3366,6 +3378,183 @@ namespace DecklinkSwitcher
             };
             _qrEditorWindow.Closed += (_, __) => _qrEditorWindow = null;
             _qrEditorWindow.Show();
+        }
+
+        // ==================== STANDALONE LIVE BADGE & LOCATION BAND DSK ====================
+        public static volatile bool IsLiveOverlayEnabled = false;
+        public static string LiveBadgeText = "LIVE";
+        public static bool LiveShowDot = true;
+        public static double LiveXPercent = 4.0;
+        public static double LiveYPercent = 5.0;
+        public static double LiveScalePercent = 100.0;
+        public static double LiveOpacityPercent = 95.0;
+        public static string LiveBgColorHex = "#DC2626";
+        public static string LiveTextColorHex = "#FFFFFF";
+        private static volatile PreparedClockPill? _currentLivePill;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpLivePreview;
+        private LiveBadgeEditorWindow? _liveEditorWindow;
+
+        public static volatile bool IsLocationOverlayEnabled = false;
+        public static string LocationBandText = "NEW DELHI";
+        public static bool LocationShowPin = true;
+        public static double LocationXPercent = 13.0;
+        public static double LocationYPercent = 5.0;
+        public static double LocationScalePercent = 100.0;
+        public static double LocationOpacityPercent = 90.0;
+        public static string LocationBgColorHex = "#0F172A";
+        public static string LocationAccentColorHex = "#38BDF8";
+        public static string LocationTextColorHex = "#FFFFFF";
+        private static volatile PreparedClockPill? _currentLocationPill;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpLocationPreview;
+        private LocationBandEditorWindow? _locationEditorWindow;
+
+        internal void RefreshLiveOverlayContent(bool save)
+        {
+            double scale = Math.Clamp(LiveScalePercent, 50.0, 250.0) / 100.0;
+            byte alpha = (byte)Math.Clamp((int)Math.Round(LiveOpacityPercent * 2.55), 0, 255);
+            var bgCol = ParseHexColor(LiveBgColorHex, System.Drawing.Color.FromArgb(220, 38, 38));
+            var txtCol = ParseHexColor(LiveTextColorHex, System.Drawing.Color.White);
+
+            string text = (LiveShowDot ? "● " : "") + (string.IsNullOrWhiteSpace(LiveBadgeText) ? "LIVE" : LiveBadgeText.Trim().ToUpperInvariant());
+            var tf = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal);
+            var fmt = new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tf, 22.0 * scale, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, txtCol.R, txtCol.G, txtCol.B)), 1.0);
+
+            int padX = (int)Math.Round(16 * scale);
+            int w = Math.Max(40, ((int)Math.Ceiling(fmt.Width) + padX * 2 + 1) & ~1);
+            int h = Math.Max(24, (int)Math.Ceiling(fmt.Height + 14 * scale));
+
+            _currentLivePill = RenderOverlayPill(w, h, dc =>
+            {
+                var bgBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, bgCol.R, bgCol.G, bgCol.B));
+                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, w, h), 6 * scale, 6 * scale);
+                dc.DrawText(fmt, new System.Windows.Point((w - fmt.Width) * 0.5, (h - fmt.Height) * 0.5));
+            });
+
+            UpdateLivePreviewElement();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void UpdateLivePreviewElement()
+        {
+            UpdatePillPreviewImage(PreviewLiveOverlay, ref _bmpLivePreview, _currentLivePill, IsLiveOverlayEnabled, LiveXPercent, LiveYPercent);
+        }
+
+        internal void SetLiveOverlayActiveState(bool enabled)
+        {
+            bool changed = IsLiveOverlayEnabled != enabled;
+            if (enabled && _currentLivePill == null)
+                RefreshLiveOverlayContent(save: false);
+            IsLiveOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "LIVE", enabled ? "ON" : "OFF", LiveBadgeText);
+            if (BtnToggleLive != null)
+            {
+                BtnToggleLive.Content = enabled ? "LIVE: ON" : "LIVE: OFF";
+                BtnToggleLive.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(220, 38, 38) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _liveEditorWindow?.RefreshOnAir();
+            UpdateLivePreviewElement();
+        }
+
+        private void BtnToggleLive_Click(object sender, RoutedEventArgs e)
+        {
+            SetLiveOverlayActiveState(!IsLiveOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenLiveEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_liveEditorWindow != null && _liveEditorWindow.IsVisible)
+            {
+                _liveEditorWindow.Activate();
+                return;
+            }
+            _liveEditorWindow = new LiveBadgeEditorWindow(
+                () => IsLiveOverlayEnabled,
+                on => { SetLiveOverlayActiveState(on); SaveCurrentSettings(); },
+                () => RefreshLiveOverlayContent(save: true))
+            {
+                Owner = this
+            };
+            _liveEditorWindow.Closed += (_, __) => _liveEditorWindow = null;
+            _liveEditorWindow.Show();
+        }
+
+        internal void RefreshLocationOverlayContent(bool save)
+        {
+            double scale = Math.Clamp(LocationScalePercent, 50.0, 250.0) / 100.0;
+            byte alpha = (byte)Math.Clamp((int)Math.Round(LocationOpacityPercent * 2.55), 0, 255);
+            var bgCol = ParseHexColor(LocationBgColorHex, System.Drawing.Color.FromArgb(15, 23, 42));
+            var accCol = ParseHexColor(LocationAccentColorHex, System.Drawing.Color.FromArgb(56, 189, 248));
+            var txtCol = ParseHexColor(LocationTextColorHex, System.Drawing.Color.White);
+
+            string rawLoc = string.IsNullOrWhiteSpace(LocationBandText) ? "LOCATION" : LocationBandText.Trim().ToUpperInvariant();
+            string text = (LocationShowPin ? "📍 " : "") + rawLoc;
+            var tf = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            var fmt = new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tf, 21.0 * scale, new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, txtCol.R, txtCol.G, txtCol.B)), 1.0);
+
+            int padX = (int)Math.Round(16 * scale);
+            int accentW = (int)Math.Round(6 * scale);
+            int w = Math.Max(60, ((int)Math.Ceiling(fmt.Width) + padX * 2 + accentW + 1) & ~1);
+            int h = Math.Max(24, (int)Math.Ceiling(fmt.Height + 14 * scale));
+
+            _currentLocationPill = RenderOverlayPill(w, h, dc =>
+            {
+                var bgBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, bgCol.R, bgCol.G, bgCol.B));
+                var accBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(Math.Max(alpha, (byte)235), accCol.R, accCol.G, accCol.B));
+                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, w, h), 6 * scale, 6 * scale);
+                dc.DrawRoundedRectangle(accBrush, null, new Rect(0, 0, accentW, h), 3 * scale, 3 * scale);
+                dc.DrawText(fmt, new System.Windows.Point(accentW + padX, (h - fmt.Height) * 0.5));
+            });
+
+            UpdateLocationPreviewElement();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void UpdateLocationPreviewElement()
+        {
+            UpdatePillPreviewImage(PreviewLocationOverlay, ref _bmpLocationPreview, _currentLocationPill, IsLocationOverlayEnabled, LocationXPercent, LocationYPercent);
+        }
+
+        internal void SetLocationOverlayActiveState(bool enabled)
+        {
+            bool changed = IsLocationOverlayEnabled != enabled;
+            if (enabled && _currentLocationPill == null)
+                RefreshLocationOverlayContent(save: false);
+            IsLocationOverlayEnabled = enabled;
+            if (changed) AsRunLogger.RecordEvent("DSK", "LOCATION", enabled ? "ON" : "OFF", LocationBandText);
+            if (BtnToggleLocation != null)
+            {
+                BtnToggleLocation.Content = enabled ? "LOC: ON" : "LOC: OFF";
+                BtnToggleLocation.Background = new System.Windows.Media.SolidColorBrush(
+                    enabled ? System.Windows.Media.Color.FromRgb(46, 125, 50) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            _locationEditorWindow?.RefreshOnAir();
+            UpdateLocationPreviewElement();
+        }
+
+        private void BtnToggleLocation_Click(object sender, RoutedEventArgs e)
+        {
+            SetLocationOverlayActiveState(!IsLocationOverlayEnabled);
+            SaveCurrentSettings();
+        }
+
+        private void BtnOpenLocationEditor_Click(object sender, RoutedEventArgs e)
+        {
+            if (_locationEditorWindow != null && _locationEditorWindow.IsVisible)
+            {
+                _locationEditorWindow.Activate();
+                return;
+            }
+            _locationEditorWindow = new LocationBandEditorWindow(
+                () => IsLocationOverlayEnabled,
+                on => { SetLocationOverlayActiveState(on); SaveCurrentSettings(); },
+                () => RefreshLocationOverlayContent(save: true))
+            {
+                Owner = this
+            };
+            _locationEditorWindow.Closed += (_, __) => _locationEditorWindow = null;
+            _locationEditorWindow.Show();
         }
 
         // ==================== VERTICAL CREDITS ROLL OVERLAY ====================
