@@ -106,14 +106,19 @@ All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream
   - **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.), animated videos/GIFs (`Logo...`), and PNG image sequences (`Seq...`), with Position Presets, `Seq FPS`, Size, Opacity, and X/Y controls.
   - **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts with opacity control.
   - **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
-- **Full-Width Single-Row DSK Bar (Below PVW/PGM)**: Six separated bordered DSK boxes, each with an **`Edit`** button and green **`ON/OFF`** toggle:
-  - **TICKER**: Built-in horizontal scrolling ticker bar (`Edit` opens DataGrid editor, Bar/Text colors, Speed `40–360 px/s`, Font Size `20–60 px`, Pos Y, Opacity).
-  - **BREAKING NEWS**: Broadcast wipe banner cycling through checked headlines (`Edit` opens DataGrid editor, Badge label & color, Bar/Text colors, Hold `2–20 s`, Font Size, Pos Y, Opacity).
-  - **CLOCK**: Cycling Time / Date / Day pill (`Edit` configures custom formats, Hold duration, Font Size, Pos X/Y, Opacity).
-  - **LOWER THIRD**: Speaker/guest lower-third DSK (`Edit` opens presets list with `+ Add`, `Save`, `▲`/`▼`, `✕`, live Title & Subtitle, Accent/Bg/Text colors, Bottom-Left/Center/Right presets, Scale, Opacity, and **Auto-Hide** `Off` or `1–30s`).
-  - **SCOREBOARD**: Sports scoreboard & game clock DSK (`Edit` opens Team A/B names & colors, `-1 / +1 / +2 / +3` score buttons, Swap Sides, Reset `0–0`, Period/Half label, Game Clock `MM:SS` Start/Pause/Reset/Count Down/Show, Bg/Text colors, position presets, Scale, and Opacity).
-  - **PiP**: Quick Picture-in-Picture corner overlay (`Edit` selects any live source, corner presets `Bottom-Right` / `Bottom-Left` / `Top-Right` / `Top-Left`, Size `12–50%`, Pos X/Y, Opacity `20–100%`, Border `0–10px` + Color, and in-place Crop `L / R / T / B` `0–45%`).
-  - **EQ**: Audio-reactive Spectrum & Waveform visualizer DSK (`Edit` chooses Style: Spectrum Bars / Dual Mirror Bars / Waveform, Bar Count, Primary/Peak/Bg colors, Pos X/Y, Scale, and Opacity) reacting live to PGM audio.
+- **Two-Row Full-Width DSK Bar (Below PVW/PGM)**: Twelve separated bordered DSK boxes arranged across two rows (6 per row), each with an **`Edit`** (or `Pad`) button and **`ON/OFF`** toggle:
+  - **Row 1 — `TICKER`**: Built-in horizontal scrolling ticker bar (`Edit` opens DataGrid editor, Bar/Text colors, Speed `40–360 px/s`, Font Size `20–60 px`, Pos Y, Opacity).
+  - **Row 1 — `BREAKING NEWS`**: Broadcast wipe banner cycling through checked headlines (`Edit` opens DataGrid editor, Badge label & color, Bar/Text colors, Hold `2–20 s`, Font Size, Pos Y, Opacity).
+  - **Row 1 — `CLOCK`**: Cycling Time / Date / Day pill plus **Count-Up** and **Count-Down** timer modes (`Edit` configures formats, timer mode/duration, Hold duration, Font Size, Pos X/Y, Opacity).
+  - **Row 1 — `LOWER THIRD`**: Speaker/guest lower-third DSK (`Edit` opens separate **2-Line Presets** and **1-Line Presets** tabs with `+ Add`, `Save`, `▲`/`▼`, `✕`, live Title & Subtitle, Accent/Bg/Text colors, Bottom-Left/Center/Right presets, Scale, Opacity, and **Auto-Hide** `Off` or `1–30s`).
+  - **Row 1 — `SCOREBOARD`**: Sports scoreboard & game clock DSK (`Edit` opens Team A/B names & colors, `-1 / +1 / +2 / +3` score buttons, Swap Sides, Reset `0–0`, Period/Half label, Game Clock `MM:SS` Start/Pause/Reset/Count Down/Show, Bg/Text colors, position presets, Scale, and Opacity).
+  - **Row 1 — `PiP`**: Quick Picture-in-Picture corner overlay (`Edit` selects any live source, corner presets `Bottom-Right` / `Bottom-Left` / `Top-Right` / `Top-Left`, Size `12–50%`, Pos X/Y, Opacity `20–100%`, Border `0–10px` + Color, and in-place Crop `L / R / T / B` `0–45%`).
+  - **Row 2 — `EQ`**: Audio-reactive Spectrum & Waveform visualizer DSK (`Edit` chooses Style: Spectrum Bars / Dual Mirror Bars / Waveform, Bar Count, Primary/Peak/Bg colors, Pos X/Y, Scale, and Opacity) reacting live to PGM audio.
+  - **Row 2 — `DRAW` (Telestrator & Spotlight/Zoom)**: Draw circles, arrows, and underlines on PGM with mouse, pen, touch, or Web Remote (with auto-fade), or click-and-hold on PGM for **Spotlight, Magnifier, or Smooth Zoom-In**.
+  - **Row 2 — `QR`**: Generates a scannable QR code DSK from any URL or text (default `https://github.com/vimlesh1975/DecklinkSwitcher`) with custom label, Pos X/Y, Scale, and Opacity.
+  - **Row 2 — `CREDITS`**: Vertical scrolling end-credits / crew captions DSK with **`⏸`** Pause/Resume button, font/background colors, width, speed, alignment, and loop.
+  - **Row 2 — `LIVE`**: Standalone **`LIVE`** indicator badge DSK (`Edit` configures badge text/presets, `●` dot toggle, Pos X/Y, Size/Scale `50–250%`, Opacity, and colors).
+  - **Row 2 — `LOCATION`**: Standalone **`LOCATION`** band DSK (`Edit` configures location text/presets, `📍` pin toggle, Pos X/Y, Size/Scale `50–250%`, Opacity, and Background/Accent/Text colors).
 
 ---
 
@@ -126,6 +131,9 @@ Each audio-capable source has an audio state selector:
 Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM** slider to balance levels while monitoring the L/R peak meters.
 
 - **`PFL` (Pre-Fader Listen)**: Toggle the amber **`PFL`** button next to any channel's `AFV/ON/OFF` selector to solo that channel's pre-fader unity audio to your PC speakers/headphones without affecting PGM output (even if the PGM Speaker Monitor checkbox is off). Turn off all `PFL` buttons to return to normal monitoring.
+- **Soundboard & Auto-Ducking**: Open the **Soundboard** to trigger 12 built-in synth/SFX pads or custom `.wav`/`.mp3` clips with 20 ms de-click fade-out. Enable **Auto-Ducking** to automatically lower music/system audio whenever a microphone exceeds `-40 dB` (releasing below `-48 dB` after a `400 ms` hold with smooth per-sample ramping) or when a soundboard pad plays.
+- **Color Correction & `.cube` 3D LUTs**: Click **Color Grade** to adjust Lift, Gamma, Gain, Saturation, Temperature, and load `.cube` 3D LUTs per input source or on the **`PGM (Master)`** stage (with a toggle to apply **After DSK Overlays** or **Before DSK Overlays**).
+- **Operator Teleprompter & As-Run Log**: Use the **Teleprompter** window (or the Web Remote's Teleprompter page with mirror mode, speed/font/alignment controls, and optional **Show on PGM** overlay) for live scripts, and inspect or export the automatic **As-Run Log** of every take, transition, and DSK event.
 
 ---
 
@@ -147,7 +155,7 @@ Located directly below **WEB REMOTE & TALLY**:
 - **INSTANT REPLAY (`ARM BUFFER`)**:
   - Select a persistent **Source** (e.g., `Input 1`) and click **ARM BUFFER** to continuously record a 35-second rolling buffer (`● REC Xs`).
   - Click **`▶ -10s`**, **`▶ -20s`**, or **`▶ -30s`** to immediately cue and take the replay onto PGM.
-  - Switch speeds live (**`1.0×`**, **`0.5×`**, **`0.25×`** smooth 25 fps interpolated slow-motion), pause/resume (**`⏯`**), or return immediately (**`■ LIVE`**).
+  - Switch speeds live (**`1.0×`**, **`0.5×`**, **`0.25×`** smooth motion-compensated interpolated slow-motion), pause/resume (**`⏯`**), or return immediately (**`■ LIVE`**).
   - Toggle **`Auto-Return to Live`** (automatically switches back to your previous live source when the clip ends) and **`Loop`**.
 
 ---
