@@ -721,19 +721,12 @@
                     <!-- FULL-WIDTH PGM DSK OVERLAYS BAR -->
                     <Border Margin="0,8,0,0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="8" Padding="7,6" HorizontalAlignment="Stretch">
                         <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="6"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
@@ -831,7 +824,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="12" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Audio-Reactive Spectrum / Waveform Overlay">
+                            <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Audio-Reactive Spectrum / Waveform Overlay">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -844,7 +837,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="14" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Telestrator Draw Pad (Mouse / Pen / Touch / Web Remote)">
+                            <Border Grid.Row="2" Grid.Column="2" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Live Telestrator Draw Pad (Mouse / Pen / Touch / Web Remote)">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -857,7 +850,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="16" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="QR Code &amp; Link Overlay DSK">
+                            <Border Grid.Row="2" Grid.Column="4" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="QR Code &amp; Link Overlay DSK">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -870,7 +863,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="18" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Vertical Scroll / End Credits Captions DSK">
+                            <Border Grid.Row="2" Grid.Column="6" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Vertical Scroll / End Credits Captions DSK">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -885,7 +878,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="20" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone LIVE Indicator Badge DSK">
+                            <Border Grid.Row="2" Grid.Column="8" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone LIVE Indicator Badge DSK">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -898,7 +891,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Column="22" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone Location Band DSK">
+                            <Border Grid.Row="2" Grid.Column="10" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="Standalone Location Band DSK">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
