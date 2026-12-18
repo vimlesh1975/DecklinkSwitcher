@@ -1174,6 +1174,19 @@ namespace DecklinkSwitcher
         }
 
         private AsRunLogWindow? _asRunLogWindow;
+        private SoundboardWindow? _soundboardWindow;
+
+        private void BtnSoundboard_Click(object sender, RoutedEventArgs e)
+        {
+            if (_soundboardWindow != null && _soundboardWindow.IsVisible)
+            {
+                _soundboardWindow.Activate();
+                return;
+            }
+            _soundboardWindow = new SoundboardWindow(Soundboard, SaveCurrentSettings) { Owner = this };
+            _soundboardWindow.Closed += (_, __) => _soundboardWindow = null;
+            _soundboardWindow.Show();
+        }
 
         private void BtnAsRunLog_Click(object sender, RoutedEventArgs e)
         {

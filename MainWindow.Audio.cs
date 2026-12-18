@@ -587,13 +587,20 @@ namespace DecklinkSwitcher
                 return (checkFg && match(cCfg.ChromaFgSource)) || (checkBg && match(cCfg.ChromaBgSource));
             }
 
+            bool anyMicOpen = false;
+            foreach (var kvp in DynamicMicStates)
+            {
+                if (kvp.Value == AudioState.ON) { anyMicOpen = true; break; }
+            }
+            float duckGain = Soundboard.UpdateAndGetDuckGain(anyMicOpen);
+
             foreach (var input in DynamicInputs)
             {
                 mixSource(input.DisplayName, (float)input.AudioLevel, input.State,
                     (activeSourceType == 0 && activeInputName == input.DisplayName) || MatchesChromaAudio(activeChromaCfg, input.DisplayName),
                     (audioMixRunning && prevType == 0 && prevName == input.DisplayName) || MatchesChromaAudio(prevChromaCfg, input.DisplayName));
             }
-            mixSource("Media", MediaAudioLevel, StateMedia,
+            mixSource("Media", MediaAudioLevel * duckGain, StateMedia,
                 activeSourceType == 3 || MatchesChromaAudio(activeChromaCfg, "Media", "Local Video"),
                 (audioMixRunning && prevType == 3) || MatchesChromaAudio(prevChromaCfg, "Media", "Local Video"));
             mixSource("YouTube", YouTubeAudioLevel, StateYouTube,
@@ -614,7 +621,7 @@ namespace DecklinkSwitcher
                     (activeSourceType == 5 && activeInputName == cam.DisplayName) || MatchesChromaAudio(activeChromaCfg, cam.DisplayName),
                     (audioMixRunning && prevType == 5 && prevName == cam.DisplayName) || MatchesChromaAudio(prevChromaCfg, cam.DisplayName));
             }
-            mixSource("System Audio", SystemAudioLevel, StateSystemAudio, activeSourceType == 4, audioMixRunning && prevType == 4);
+            mixSource("System Audio", SystemAudioLevel * duckGain, StateSystemAudio, activeSourceType == 4, audioMixRunning && prevType == 4);
             foreach (var kvp in DynamicMicLevels)
             {
                 string key = kvp.Key;
@@ -678,6 +685,8 @@ namespace DecklinkSwitcher
                     }
                 }
             }
+
+            Soundboard.MixInto(mixed, totalSamples);
 
             if (pflMixed != null)
             {

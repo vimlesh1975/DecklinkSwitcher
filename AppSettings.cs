@@ -33,6 +33,11 @@ namespace DecklinkSwitcher
         public double QrYPercent { get; set; } = 86.0;
         public double QrScalePercent { get; set; } = 100.0;
         public double QrOpacityPercent { get; set; } = 100.0;
+        public bool SoundboardAutoDuckEnabled { get; set; } = true;
+        public bool SoundboardDuckOnMic { get; set; } = true;
+        public bool SoundboardDuckOnPad { get; set; } = true;
+        public double SoundboardDuckLevelPercent { get; set; } = 25.0;
+        public System.Collections.Generic.List<SoundboardPadConfig> SoundboardPads { get; set; } = new();
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
         public string SrtMode { get; set; } = "Caller";

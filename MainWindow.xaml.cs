@@ -116,6 +116,7 @@ namespace DecklinkSwitcher
         public static InstantReplayEngine ReplayEngine => OutputManager.ReplayEngine;
         public static AudioVisualizerEngine VisualizerEngine = new AudioVisualizerEngine();
         public static TelestratorEngine Telestrator = new TelestratorEngine();
+        public static SoundboardEngine Soundboard = new SoundboardEngine();
         public static volatile string ReplaySourceKey = "Input 1";
         public static SrtStreamer SrtOut => OutputManager.SrtOut;
         
@@ -583,6 +584,11 @@ namespace DecklinkSwitcher
                     settings.QrYPercent = QrYPercent;
                     settings.QrScalePercent = QrScalePercent;
                     settings.QrOpacityPercent = QrOpacityPercent;
+                    settings.SoundboardAutoDuckEnabled = Soundboard.AutoDuckEnabled;
+                    settings.SoundboardDuckOnMic = Soundboard.DuckOnMic;
+                    settings.SoundboardDuckOnPad = Soundboard.DuckOnPad;
+                    settings.SoundboardDuckLevelPercent = Soundboard.DuckTargetLevel * 100.0;
+                    settings.SoundboardPads = Soundboard.ExportConfigs();
                     settings.ExtraCompositeScenes = new System.Collections.Generic.List<CompositeSceneConfig>();
                     foreach (var sc in _extraCompositeScenes)
                         settings.ExtraCompositeScenes.Add(sc.Config);
@@ -1346,6 +1352,11 @@ namespace DecklinkSwitcher
                 QrScalePercent = Math.Clamp(settings.QrScalePercent, 50.0, 150.0);
                 QrOpacityPercent = Math.Clamp(settings.QrOpacityPercent, 20.0, 100.0);
                 RefreshQrOverlayContent(save: false);
+                Soundboard.AutoDuckEnabled = settings.SoundboardAutoDuckEnabled;
+                Soundboard.DuckOnMic = settings.SoundboardDuckOnMic;
+                Soundboard.DuckOnPad = settings.SoundboardDuckOnPad;
+                Soundboard.DuckTargetLevel = (float)Math.Clamp(settings.SoundboardDuckLevelPercent / 100.0, 0.05, 1.0);
+                Soundboard.LoadConfigs(settings.SoundboardPads);
                 if (settings.ExtraCompositeScenes != null && settings.ExtraCompositeScenes.Count > 0)
                 {
                     foreach (var scCfg in settings.ExtraCompositeScenes)
