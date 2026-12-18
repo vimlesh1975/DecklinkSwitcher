@@ -195,9 +195,6 @@ namespace DecklinkSwitcher
         public bool LowerThirdEnabled { get; set; } = false;
         public string LowerThirdTitle { get; set; } = "John Doe";
         public string LowerThirdSubtitle { get; set; } = "Guest Speaker";
-        public bool LowerThirdShowLive { get; set; } = false;
-        public bool LowerThirdShowLocation { get; set; } = false;
-        public string LowerThirdLocationText { get; set; } = "NEW DELHI";
         public string LowerThirdAccentColorHex { get; set; } = "#2563EB";
         public string LowerThirdBgColorHex { get; set; } = "#0F172A";
         public string LowerThirdTextColorHex { get; set; } = "#FFFFFF";

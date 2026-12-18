@@ -814,9 +814,6 @@ namespace DecklinkSwitcher
                     settings.LowerThirdEnabled = IsLowerThirdOverlayEnabled;
                     settings.LowerThirdTitle = LowerThirdTitle;
                     settings.LowerThirdSubtitle = LowerThirdSubtitle;
-                    settings.LowerThirdShowLive = LowerThirdShowLive;
-                    settings.LowerThirdShowLocation = LowerThirdShowLocation;
-                    settings.LowerThirdLocationText = LowerThirdLocationText;
                     settings.ClockTimerMode = ClockTimerMode;
                     settings.ClockTimerStartSeconds = ClockTimerStartSeconds;
                     settings.LowerThirdAccentColorHex = LowerThirdAccentColorHex;
@@ -1979,9 +1976,6 @@ namespace DecklinkSwitcher
 
                     LowerThirdTitle = settings.LowerThirdTitle ?? "John Doe";
                     LowerThirdSubtitle = settings.LowerThirdSubtitle ?? "Guest Speaker";
-                    LowerThirdShowLive = settings.LowerThirdShowLive;
-                    LowerThirdShowLocation = settings.LowerThirdShowLocation;
-                    LowerThirdLocationText = settings.LowerThirdLocationText ?? "NEW DELHI";
                     ClockTimerMode = string.IsNullOrWhiteSpace(settings.ClockTimerMode) ? "Clock" : settings.ClockTimerMode;
                     ClockTimerStartSeconds = Math.Max(0, settings.ClockTimerStartSeconds);
                     ClockTimerSeconds = ClockTimerMode == "CountDown" ? ClockTimerStartSeconds : 0;

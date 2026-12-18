@@ -202,60 +202,6 @@ namespace DecklinkSwitcher
             editStack.Children.Add(_txtSubtitle);
 
             // LIVE Badge & Location Band
-            var badgeRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            badgeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var chkLive = new CheckBox
-            {
-                Content = "🔴 LIVE",
-                IsChecked = MainWindow.LowerThirdShowLive,
-                Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113)),
-                FontWeight = FontWeights.Bold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 10, 0),
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            chkLive.Checked += (_, __) => { MainWindow.LowerThirdShowLive = true; _main.RefreshLowerThirdOverlayContent(save: true); };
-            chkLive.Unchecked += (_, __) => { MainWindow.LowerThirdShowLive = false; _main.RefreshLowerThirdOverlayContent(save: true); };
-            badgeRow.Children.Add(chkLive);
-
-            var chkLoc = new CheckBox
-            {
-                Content = "📍 Location:",
-                IsChecked = MainWindow.LowerThirdShowLocation,
-                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0),
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            chkLoc.Checked += (_, __) => { MainWindow.LowerThirdShowLocation = true; _main.RefreshLowerThirdOverlayContent(save: true); };
-            chkLoc.Unchecked += (_, __) => { MainWindow.LowerThirdShowLocation = false; _main.RefreshLowerThirdOverlayContent(save: true); };
-            Grid.SetColumn(chkLoc, 1);
-            badgeRow.Children.Add(chkLoc);
-
-            var txtLoc = new TextBox
-            {
-                Text = MainWindow.LowerThirdLocationText,
-                Height = 28,
-                FontSize = 12,
-                Padding = new Thickness(6, 4, 6, 4),
-                Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
-                Foreground = Brushes.White,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85))
-            };
-            txtLoc.TextChanged += (_, __) =>
-            {
-                if (_isInitializing) return;
-                MainWindow.LowerThirdLocationText = txtLoc.Text ?? "";
-                _main.RefreshLowerThirdOverlayContent(save: true);
-            };
-            Grid.SetColumn(txtLoc, 2);
-            badgeRow.Children.Add(txtLoc);
-            editStack.Children.Add(badgeRow);
-
             // Colors
             var colorRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             _btnAccentColor = CreateColorButton("Accent", MainWindow.LowerThirdAccentColorHex);
