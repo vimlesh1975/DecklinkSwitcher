@@ -11,12 +11,26 @@ namespace DecklinkSwitcher
 {
     internal static class TeleprompterState
     {
-        public const string DefaultScript =
-            "WELCOME TO THE LIVE BROADCAST.\n\n" +
-            "Today we are covering all the latest updates live from our studio.\n\n" +
-            "[CUE: ROLL VT / STINGER]\n\n" +
-            "Let's welcome our guests and begin the discussion.\n\n" +
-            "Stay tuned — we will be right back after this short break.";
+        public const string DefaultScript = @"The National Sports Awards, presented by the Union Ministry of Sports, were distributed by President Ram Nath Kovind at Rashtrapati Bhavan. Cricketer Virat Kohli and weightlifter Mirabai Chanu were honored with the Rajiv Gandhi Khel Ratna Award.
+
+Satyadev Prasad (archery), Bharatkumar Chhetri (hockey), Boby Aloysius (athletics), and Dattatray Chougule (wrestling) were honored with the Dhyan Chand Award.
+
+A total of eight coaches received the Dronacharya Award, while 20 sportspersons were recipients of the Arjuna Award. Asian Games medalists shooter Rahi Sarnobat, athletes Neeraj Chopra and Hima Das, along with cricketer Smriti Mandhana and tennis player Rohan Bopanna, were honored with the Arjuna Award. Six women naval officers who circumnavigated the globe aboard the vessel INSV Tarini were also felicitated by the President on this occasion. Union Sports Minister Rajyavardhan Singh Rathore and several other dignitaries attended the award ceremony.
+
+PM-Bhopal/OT
+Prime Minister Narendra Modi has asserted that vote-bank politics is hollowing out the country like termites, and the BJP's objective is to save the nation from the damage caused by it. He was speaking yesterday at the 'Mahakumbh' program of BJP workers in Bhopal, Madhya Pradesh. On this occasion, the Prime Minister strongly criticized the Congress, stating that the Congress culture has caused immense harm to the country. He said that while the BJP focuses on increasing cooperation with states and strengthening the federal structure, the Congress discriminates against states. Responding to the false propaganda spread by the Congress, the PM took a jibe, saying that the more mud they sling, the stronger the lotus will bloom. He also alleged that besides forming alliances with various parties in the country, the Congress is now seeking help from foreign countries as well.
+
+Trump-India/OTR
+US President Donald Trump has praised India, stating that it is a largely free society that has succeeded in lifting millions of people out of poverty into the middle class. He was speaking yesterday at the 73rd session of the United Nations General Assembly. During his address, Trump strongly criticized Iran and defended his decision to withdraw from the Iran nuclear deal. He also alleged that Iran is spreading chaos in the Middle East.
+
+Himachal IIT Students Rescue/OT
+Around 50 students from IIT Roorkee, who were stranded due to heavy snowfall in the mountainous region of Lahaul in Himachal Pradesh, have been rescued by Air Force helicopters. These students had gone to the area for trekking. All of them have been shifted to an Army relief camp. There are reports that around 500 people, including some foreign tourists, are stranded in Lahaul. However, Air Force officials informed that all of them are safe and efforts are underway to bring them back with the help of Air Force helicopters.
+
+Supreme Court Hearing/OT
+The Supreme Court is set to hear several important cases today. The court is likely to deliver its verdict on petitions challenging the constitutional validity of the Aadhaar card. The petitioners have claimed that the Aadhaar card violates their right to privacy. Earlier, on May 10, the court had reserved its judgment on this matter. Whether Aadhaar is mandatory for bank accounts, government schemes, and mobile operators will become clear after the court's decision. The Supreme Court will also deliver its verdict regarding reservation in promotions.
+
+Rafale-Javadekar/File
+Union Minister Prakash Javadekar has stated that to further strengthen the Indian Air Force, the current BJP government is firm on the Rafale aircraft purchase deal and will complete the transaction. He was speaking at a press conference in Mumbai yesterday. Javadekar termed the allegations and behavior of Congress President Rahul Gandhi regarding this deal as shameful. Questioning the language used by Rahul Gandhi against the Prime Minister, he asked what words could describe such conduct, stating that Gandhi's language does not fit within the bounds of decency. Javadekar alleged that in the Rafale deal, the Congress wanted to bring in Sanjay Bhandari, a close associate of Robert Vadra, and that is why they stalled the deal in 2012.";
 
         private static readonly object _lock = new object();
         private static string _scriptText = DefaultScript;

@@ -247,14 +247,46 @@ Lac Hong University";
 
             int boxW = Math.Clamp((int)Math.Round(1920 * Math.Clamp(widthPercent, 40.0, 100.0) / 100.0), 400, 1920) & ~1;
             int startX = ((1920 - boxW) / 2) & ~1;
-            float fontPx = (float)Math.Clamp(fontSizePx, 20.0, 72.0);
-            int lineH = (int)Math.Ceiling(fontPx * 1.45f);
+            float fontPx = (float)Math.Clamp(fontSizePx, 20.0, 120.0);
+            int minLineH = (int)Math.Ceiling(fontPx * 1.45f);
             int padV = 40;
-            int totalH = Math.Max(64, lines.Length * lineH + padV * 2);
 
             System.Drawing.Color bgCol = ParseColor(bgHex, System.Drawing.Color.FromArgb(15, 23, 42));
             System.Drawing.Color txtCol = ParseColor(textHex, System.Drawing.Color.White);
             string fam = string.IsNullOrWhiteSpace(fontFamily) ? "Segoe UI" : fontFamily;
+
+            using var font = new Font(fam, fontPx, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+            var sf = new StringFormat
+            {
+                Alignment = alignment.Equals("Left", StringComparison.OrdinalIgnoreCase)
+                    ? StringAlignment.Near
+                    : (alignment.Equals("Right", StringComparison.OrdinalIgnoreCase) ? StringAlignment.Far : StringAlignment.Center),
+                LineAlignment = StringAlignment.Near
+            };
+
+            var lineRects = new (string Text, float Y, float H)[lines.Length];
+            float curY = padV;
+            using (var measureBmp = new Bitmap(16, 16, PixelFormat.Format32bppArgb))
+            using (var mg = Graphics.FromImage(measureBmp))
+            {
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string ln = lines[i].Trim();
+                    if (string.IsNullOrEmpty(ln))
+                    {
+                        lineRects[i] = ("", curY, minLineH * 0.65f);
+                        curY += minLineH * 0.65f;
+                    }
+                    else
+                    {
+                        SizeF sz = mg.MeasureString(ln, font, boxW - 48, sf);
+                        float h = Math.Max(minLineH, sz.Height + 10f);
+                        lineRects[i] = (ln, curY, h);
+                        curY += h;
+                    }
+                }
+            }
+            int totalH = Math.Clamp((int)Math.Ceiling(curY + padV), 64, 30000);
 
             using var bmp = new Bitmap(boxW, totalH, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
@@ -265,24 +297,16 @@ Lac Hong University";
                     ? System.Drawing.Color.Transparent
                     : System.Drawing.Color.FromArgb(200, bgCol.R, bgCol.G, bgCol.B));
 
-                using var font = new Font(fam, fontPx, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
                 using var br = new SolidBrush(txtCol);
                 using var shadowBr = new SolidBrush(System.Drawing.Color.FromArgb(165, 0, 0, 0));
-                var sf = new StringFormat
-                {
-                    Alignment = alignment.Equals("Left", StringComparison.OrdinalIgnoreCase)
-                        ? StringAlignment.Near
-                        : (alignment.Equals("Right", StringComparison.OrdinalIgnoreCase) ? StringAlignment.Far : StringAlignment.Center),
-                    LineAlignment = StringAlignment.Center
-                };
 
-                for (int i = 0; i < lines.Length; i++)
+                for (int i = 0; i < lineRects.Length; i++)
                 {
-                    string ln = lines[i].Trim();
-                    if (string.IsNullOrEmpty(ln)) continue;
+                    var (ln, ly, lh) = lineRects[i];
+                    if (string.IsNullOrEmpty(ln) || ly >= totalH) continue;
                     if (transparentBg)
-                        g.DrawString(ln, font, shadowBr, new RectangleF(26, padV + i * lineH + 2, boxW - 48, lineH), sf);
-                    g.DrawString(ln, font, br, new RectangleF(24, padV + i * lineH, boxW - 48, lineH), sf);
+                        g.DrawString(ln, font, shadowBr, new RectangleF(26, ly + 2, boxW - 48, lh), sf);
+                    g.DrawString(ln, font, br, new RectangleF(24, ly, boxW - 48, lh), sf);
                 }
             }
 
