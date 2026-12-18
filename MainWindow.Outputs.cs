@@ -939,6 +939,12 @@ namespace DecklinkSwitcher
             ReplayEngine.LoopReplay = ChkReplayLoop?.IsChecked == true;
         }
 
+        private void ChkReplayMotionFlow_Changed(object sender, RoutedEventArgs e)
+        {
+            ReplayEngine.MotionFlowInterpolation = ChkReplayMotionFlow?.IsChecked == true;
+            SaveCurrentSettings();
+        }
+
         private bool _isUpdatingSrtUrl = false;
 
         private string BuildSrtUrl()

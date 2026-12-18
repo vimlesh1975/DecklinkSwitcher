@@ -54,6 +54,7 @@ namespace DecklinkSwitcher
         public double TeleprompterFontSizePx { get; set; } = 52.0;
         public bool TeleprompterMirrorH { get; set; } = false;
         public string TeleprompterAlignment { get; set; } = "Center";
+        public bool ReplayMotionFlow { get; set; } = true;
         public System.Collections.Generic.Dictionary<string, ColorGradeConfig> SourceColorGrades { get; set; } = new();
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;

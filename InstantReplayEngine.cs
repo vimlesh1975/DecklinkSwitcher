@@ -48,6 +48,7 @@ namespace DecklinkSwitcher
         public volatile bool LoopReplay = false;
         public volatile bool AutoReturnToLive = true;
         public float CurrentRate { get; private set; } = 0.5f;
+        public volatile bool MotionFlowInterpolation = true;
 
         public Action<string>? OnLog;
         public Action<byte[]>? OnVideoFrame;
@@ -397,13 +398,28 @@ namespace DecklinkSwitcher
                         }
                         else if (subFrames == 2)
                         {
-                            // Smooth 50/50 interpolated frame at 0.5x
-                            BlendUyvy50(currFrame, nextFrame, blendBuf1);
-                            OnVideoFrame?.Invoke(blendBuf1);
+                            if (MotionFlowInterpolation)
+                            {
+                                EstimateBlockMotion(currFrame, nextFrame);
+                                InterpolateMotionUyvy(currFrame, nextFrame, blendBuf1, 0.5f);
+                                OnVideoFrame?.Invoke(blendBuf1);
+                            }
+                            else
+                            {
+                                BlendUyvy50(currFrame, nextFrame, blendBuf1);
+                                OnVideoFrame?.Invoke(blendBuf1);
+                            }
                         }
                         else // subFrames == 4 (0.25x): 75/25, 50/50, 25/75
                         {
-                            if (subStep == 1)
+                            if (MotionFlowInterpolation)
+                            {
+                                if (subStep == 1) EstimateBlockMotion(currFrame, nextFrame);
+                                float t = subStep * 0.25f;
+                                InterpolateMotionUyvy(currFrame, nextFrame, blendBuf2, t);
+                                OnVideoFrame?.Invoke(blendBuf2);
+                            }
+                            else if (subStep == 1)
                             {
                                 BlendUyvy50(currFrame, nextFrame, blendBuf1);
                                 BlendUyvy50(currFrame, blendBuf1, blendBuf2);
@@ -471,6 +487,147 @@ namespace DecklinkSwitcher
                     Thread.Sleep(1);
                 else
                     Thread.SpinWait(200);
+            }
+        }
+
+        private const int BlockSize = 16;
+        private const int BlocksX = Width / BlockSize;  // 120
+        private const int BlocksY = Height / BlockSize; // 67
+        private readonly sbyte[] _mvX = new sbyte[BlocksX * BlocksY];
+        private readonly sbyte[] _mvY = new sbyte[BlocksX * BlocksY];
+
+        private unsafe void EstimateBlockMotion(byte[] frameA, byte[] frameB)
+        {
+            const int rowBytes = Width * 2;
+            fixed (byte* pA = frameA, pB = frameB)
+            fixed (sbyte* pVx = _mvX, pVy = _mvY)
+            {
+                byte* ptrA = pA;
+                byte* ptrB = pB;
+                sbyte* vxPtr = pVx;
+                sbyte* vyPtr = pVy;
+
+                Parallel.For(0, BlocksY, by =>
+                {
+                    int y0 = by * BlockSize;
+                    for (int bx = 0; bx < BlocksX; bx++)
+                    {
+                        int x0 = bx * BlockSize;
+                        int bIdx = by * BlocksX + bx;
+
+                        int sad0 = ComputeBlockSad4x4(ptrA, ptrB, rowBytes, x0, y0, 0, 0);
+                        if (sad0 < 80)
+                        {
+                            vxPtr[bIdx] = 0;
+                            vyPtr[bIdx] = 0;
+                            continue;
+                        }
+
+                        int bestDx = 0, bestDy = 0, bestSad = sad0;
+                        int[] steps = { 8, 4, 2, 1 };
+                        foreach (int step in steps)
+                        {
+                            int curDx = bestDx, curDy = bestDy;
+                            for (int dy = -step; dy <= step; dy += step)
+                            {
+                                for (int dx = -step; dx <= step; dx += step)
+                                {
+                                    if (dx == 0 && dy == 0) continue;
+                                    int candDx = curDx + dx;
+                                    int candDy = curDy + dy;
+                                    if (candDx < -24 || candDx > 24 || candDy < -24 || candDy > 24) continue;
+                                    if (x0 + candDx < 0 || x0 + candDx + BlockSize > Width) continue;
+                                    if (y0 + candDy < 0 || y0 + candDy + BlockSize > Height) continue;
+
+                                    int sad = ComputeBlockSad4x4(ptrA, ptrB, rowBytes, x0, y0, candDx, candDy);
+                                    if (sad < bestSad)
+                                    {
+                                        bestSad = sad;
+                                        bestDx = candDx;
+                                        bestDy = candDy;
+                                    }
+                                }
+                            }
+                        }
+
+                        vxPtr[bIdx] = (sbyte)bestDx;
+                        vyPtr[bIdx] = (sbyte)bestDy;
+                    }
+                });
+            }
+        }
+
+        private static unsafe int ComputeBlockSad4x4(byte* pA, byte* pB, int rowBytes, int x0, int y0, int dx, int dy)
+        {
+            int sad = 0;
+            for (int sy = 2; sy < BlockSize; sy += 4)
+            {
+                byte* rowA = pA + (y0 + sy) * rowBytes;
+                byte* rowB = pB + (y0 + sy + dy) * rowBytes;
+                for (int sx = 2; sx < BlockSize; sx += 4)
+                {
+                    int offA = (x0 + sx) * 2 + 1;
+                    int offB = (x0 + sx + dx) * 2 + 1;
+                    int diff = rowA[offA] - rowB[offB];
+                    sad += diff < 0 ? -diff : diff;
+                }
+            }
+            return sad;
+        }
+
+        private unsafe void InterpolateMotionUyvy(byte[] frameA, byte[] frameB, byte[] dst, float t)
+        {
+            const int rowBytes = Width * 2;
+            int wB = Math.Clamp((int)Math.Round(t * 256f), 0, 256);
+            int wA = 256 - wB;
+
+            fixed (byte* pA = frameA, pB = frameB, pDst = dst)
+            fixed (sbyte* pVx = _mvX, pVy = _mvY)
+            {
+                byte* ptrA = pA;
+                byte* ptrB = pB;
+                byte* ptrD = pDst;
+                sbyte* vxPtr = pVx;
+                sbyte* vyPtr = pVy;
+
+                Parallel.For(0, Height, y =>
+                {
+                    int by = Math.Min(y / BlockSize, BlocksY - 1);
+                    byte* dRow = ptrD + y * rowBytes;
+
+                    for (int bx = 0; bx < BlocksX; bx++)
+                    {
+                        int bIdx = by * BlocksX + bx;
+                        int vx = vxPtr[bIdx];
+                        int vy = vyPtr[bIdx];
+
+                        int shiftAx = ((int)Math.Round(t * vx)) & ~1;
+                        int shiftAy = (int)Math.Round(t * vy);
+                        int shiftBx = ((int)Math.Round((t - 1f) * vx)) & ~1;
+                        int shiftBy = (int)Math.Round((t - 1f) * vy);
+
+                        int yA = Math.Clamp(y - shiftAy, 0, Height - 1);
+                        int yB = Math.Clamp(y - shiftBy, 0, Height - 1);
+                        byte* rowA = ptrA + yA * rowBytes;
+                        byte* rowB = ptrB + yB * rowBytes;
+
+                        int xStart = bx * BlockSize;
+                        for (int lx = 0; lx < BlockSize; lx += 2)
+                        {
+                            int x = xStart + lx;
+                            int xA = Math.Clamp(x - shiftAx, 0, Width - 2);
+                            int xB = Math.Clamp(x - shiftBx, 0, Width - 2);
+                            int offA = xA * 2;
+                            int offB = xB * 2;
+                            int offD = x * 2;
+
+                            dRow[offD + 0] = (byte)((rowA[offA + 0] * wA + rowB[offB + 0] * wB) >> 8);
+                            dRow[offD + 1] = (byte)((rowA[offA + 1] * wA + rowB[offB + 1] * wB) >> 8);
+                            dRow[offD + 2] = (byte)((rowA[offA + 2] * wA + rowB[offB + 2] * wB) >> 8);
+                            dRow[offD + 3] = (byte)((rowA[offA + 3] * wA + rowB[offB + 3] * wB) >> 8);
+                        }
+                    }
+                });
             }
         }
 
