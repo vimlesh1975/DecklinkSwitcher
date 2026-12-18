@@ -896,6 +896,8 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void BtnReplay2_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(2);
+        private void BtnReplay5_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(5);
         private void BtnReplay10_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(10);
         private void BtnReplay20_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(20);
         private void BtnReplay30_Click(object sender, RoutedEventArgs e) => TriggerReplaySeconds(30);
@@ -906,12 +908,14 @@ namespace DecklinkSwitcher
             var activeBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(3, 105, 161));
             var inactiveBg = (System.Windows.Media.Brush)FindResource("ButtonAltBg");
             if (BtnReplaySpeed100 != null) BtnReplaySpeed100.Background = Math.Abs(rate - 1.0f) < 0.05f ? activeBg : inactiveBg;
+            if (BtnReplaySpeed75 != null) BtnReplaySpeed75.Background = Math.Abs(rate - 0.75f) < 0.05f ? activeBg : inactiveBg;
             if (BtnReplaySpeed50 != null) BtnReplaySpeed50.Background = Math.Abs(rate - 0.5f) < 0.05f ? activeBg : inactiveBg;
             if (BtnReplaySpeed25 != null) BtnReplaySpeed25.Background = Math.Abs(rate - 0.25f) < 0.05f ? activeBg : inactiveBg;
             UpdateReplayTelemetry();
         }
 
         private void BtnReplaySpeed100_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(1.0f);
+        private void BtnReplaySpeed75_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(0.75f);
         private void BtnReplaySpeed50_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(0.5f);
         private void BtnReplaySpeed25_Click(object sender, RoutedEventArgs e) => SetReplaySpeedUi(0.25f);
 
