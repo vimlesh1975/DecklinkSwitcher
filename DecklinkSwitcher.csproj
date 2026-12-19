@@ -26,7 +26,7 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;placeholder.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;placeholder.png;yt-dlp.exe" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="DeckLinkAPI.Interop">
       <HintPath>DeckLinkAPI.Interop.dll</HintPath>
     </Reference>

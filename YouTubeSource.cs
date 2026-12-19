@@ -1,4 +1,7 @@
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -158,13 +161,56 @@ namespace DecklinkSwitcher
                     }
 
                     var ytClient = new YoutubeClient();
-                    streamUrl = await ytClient.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId.Value);
-                    if (string.IsNullOrEmpty(streamUrl))
+                    string? resolved = null;
+                    string? lastErr = null;
+
+                    // 1) Try YoutubeExplode HLS live manifest
+                    try
                     {
-                        OnStatusChanged?.Invoke("Not a live stream or offline", false, true);
+                        resolved = await ytClient.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId.Value);
+                    }
+                    catch (Exception exLive)
+                    {
+                        lastErr = exLive.Message;
+                    }
+
+                    // 2) Fallback to YoutubeExplode muxed VOD stream (for regular / ended videos)
+                    if (string.IsNullOrWhiteSpace(resolved))
+                    {
+                        try
+                        {
+                            var manifest = await ytClient.Videos.Streams.GetManifestAsync(videoId.Value);
+                            var bestMuxed = manifest.GetMuxedStreams()
+                                .OrderByDescending(s => s.VideoQuality.MaxHeight)
+                                .FirstOrDefault();
+                            if (bestMuxed != null)
+                                resolved = bestMuxed.Url;
+                        }
+                        catch (Exception exVod)
+                        {
+                            lastErr = exVod.Message;
+                        }
+                    }
+
+                    // 3) Fallback to bundled yt-dlp.exe (handles live/VOD changes & restrictions)
+                    if (string.IsNullOrWhiteSpace(resolved))
+                    {
+                        OnStatusChanged?.Invoke("Resolving via yt-dlp...", false, false);
+                        var (ytDlpUrl, ytDlpErr) = await TryResolveWithYtDlpAsync(inputUrl);
+                        if (!string.IsNullOrWhiteSpace(ytDlpUrl))
+                            resolved = ytDlpUrl;
+                        else if (!string.IsNullOrWhiteSpace(ytDlpErr))
+                            lastErr = ytDlpErr;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(resolved))
+                    {
+                        OnStatusChanged?.Invoke(string.IsNullOrWhiteSpace(lastErr) ? "Not a live stream or offline" : "Resolve error: " + lastErr, false, true);
                         IsConnecting = false;
                         return;
                     }
+
+                    streamUrl = resolved;
                 }
 
             }
@@ -200,6 +246,58 @@ namespace DecklinkSwitcher
                 OnStatusChanged?.Invoke("Play error: " + ex.Message, false, true);
                 IsConnecting = false;
                 IsStreaming = false;
+            }
+        }
+
+        private static async Task<(string? Url, string? Error)> TryResolveWithYtDlpAsync(string inputUrl)
+        {
+            try
+            {
+                string ytDlpPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "yt-dlp.exe");
+                if (!File.Exists(ytDlpPath)) ytDlpPath = "yt-dlp.exe";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = ytDlpPath,
+                    Arguments = $"--js-runtimes node,deno -g --no-playlist --no-warnings -f \"96/95/b[height<=1080]/b\" \"{inputUrl}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+
+                using var proc = Process.Start(psi);
+                if (proc == null) return (null, "Could not start yt-dlp.exe");
+
+                var stdOutTask = proc.StandardOutput.ReadToEndAsync();
+                var stdErrTask = proc.StandardError.ReadToEndAsync();
+
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                try { await proc.WaitForExitAsync(cts.Token); }
+                catch (OperationCanceledException)
+                {
+                    try { proc.Kill(true); } catch { }
+                    return (null, "yt-dlp timed out");
+                }
+
+                string stdout = (await stdOutTask).Trim();
+                string stderr = (await stdErrTask).Trim();
+
+                if (!string.IsNullOrWhiteSpace(stdout))
+                {
+                    string? firstUrl = stdout
+                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(l => l.Trim())
+                        .FirstOrDefault(l => l.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || l.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+                    if (!string.IsNullOrWhiteSpace(firstUrl))
+                        return (firstUrl, null);
+                }
+
+                return (null, string.IsNullOrWhiteSpace(stderr) ? "yt-dlp returned no stream URL" : stderr.Split('\n')[0].Trim());
+            }
+            catch (Exception ex)
+            {
+                return (null, ex.Message);
             }
         }
 
