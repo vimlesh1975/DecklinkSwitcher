@@ -100,7 +100,13 @@ namespace DecklinkSwitcher
                             }
 
                             long delayUs = item.Pts - libvlc_clock();
-                            if (delayUs > 80_000 && _pacedAudioQueue.Count < 8)
+                            if (delayUs < -120_000)
+                            {
+                                // Drop stale audio buffered during startup/lag so A/V stays locked
+                                _pacedAudioQueue.TryDequeue(out _);
+                                continue;
+                            }
+                            if (delayUs > 80_000)
                             {
                                 sleepMs = Math.Clamp((int)((delayUs - 60_000) / 1000), 2, 15);
                                 break;
@@ -135,6 +141,7 @@ namespace DecklinkSwitcher
 
         private bool _pauseOnNextFrame = false;
         private bool _resetPosOnCue = true;
+        private long _pendingSeekMs = 0;
         public bool IsPaused { get; private set; } = true;
         public bool HasActiveMedia => _mediaPlayer != null &&
             (_mediaPlayer.State == VLCState.Playing ||
@@ -154,18 +161,16 @@ namespace DecklinkSwitcher
         {
             _pauseOnNextFrame = false;
             _resetPosOnCue = true;
+            _pendingSeekMs = startTimeMs > 0 ? startTimeMs : 0;
             IsPaused = false;
+            ClearBufferedAudio();
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535"); // Loop indefinitely
-                if (startTimeMs > 0)
-                {
-                    string secStr = (startTimeMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-                    media.AddOption($":start-time={secStr}");
-                }
 
                 if (IsImageFile(filePath))
                 {
+                    _pendingSeekMs = 0;
                     media.AddOption(loop ? ":image-duration=-1" : ":image-duration=5");
                 }
                 
@@ -177,7 +182,9 @@ namespace DecklinkSwitcher
         {
             _pauseOnNextFrame = true;
             _resetPosOnCue = startTimeMs <= 0;
+            _pendingSeekMs = 0;
             IsPaused = true;
+            ClearBufferedAudio();
             using (var media = new Media(_libVlc, filePath, FromType.FromPath))
             {
                 if (loop) media.AddOption(":input-repeat=65535");
@@ -198,6 +205,7 @@ namespace DecklinkSwitcher
         
         public void Stop()
         {
+            _pendingSeekMs = 0;
             IsPaused = true;
             _mediaPlayer.Stop();
             ClearBufferedAudio();
@@ -256,6 +264,16 @@ namespace DecklinkSwitcher
 
         private void DisplayVideo(IntPtr opaque, IntPtr picture)
         {
+            long seekTarget = Interlocked.Exchange(ref _pendingSeekMs, 0);
+            if (seekTarget > 0)
+            {
+                ClearBufferedAudio();
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { _mediaPlayer.Time = seekTarget; } catch { }
+                });
+            }
+
             if (_pauseOnNextFrame)
             {
                 _pauseOnNextFrame = false;
