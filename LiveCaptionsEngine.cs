@@ -33,6 +33,26 @@ namespace DecklinkSwitcher
         private int _readPos;
         private int _writePos;
         private int _count;
+        public static readonly CaptionLanguageOption[] TranslateTargets =
+        {
+            new() { Code = "off", Bcp47 = "off",   DisplayName = "Off (Original Language)" },
+            new() { Code = "en",  Bcp47 = "en",    DisplayName = "English [en]" },
+            new() { Code = "mr",  Bcp47 = "mr",    DisplayName = "Marathi (मराठी) [mr]" },
+            new() { Code = "hi",  Bcp47 = "hi",    DisplayName = "Hindi (हिन्दी) [hi]" },
+            new() { Code = "gu",  Bcp47 = "gu",    DisplayName = "Gujarati (ગુજરાતી) [gu]" },
+            new() { Code = "ta",  Bcp47 = "ta",    DisplayName = "Tamil (தமிழ்) [ta]" },
+            new() { Code = "te",  Bcp47 = "te",    DisplayName = "Telugu (తెలుగు) [te]" },
+            new() { Code = "bn",  Bcp47 = "bn",    DisplayName = "Bengali (বাংলা) [bn]" },
+            new() { Code = "kn",  Bcp47 = "kn",    DisplayName = "Kannada (ಕನ್ನಡ) [kn]" },
+            new() { Code = "ml",  Bcp47 = "ml",    DisplayName = "Malayalam (മലയാളം) [ml]" },
+            new() { Code = "pa",  Bcp47 = "pa",    DisplayName = "Punjabi (ਪੰਜਾਬੀ) [pa]" },
+            new() { Code = "ur",  Bcp47 = "ur",    DisplayName = "Urdu (اردو) [ur]" },
+            new() { Code = "es",  Bcp47 = "es",    DisplayName = "Spanish [es]" },
+            new() { Code = "fr",  Bcp47 = "fr",    DisplayName = "French [fr]" },
+            new() { Code = "ar",  Bcp47 = "ar",    DisplayName = "Arabic [ar]" }
+        };
+
+        private static readonly HttpClient _translateHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
         private readonly object _lock = new();
         private volatile bool _closed;
 
@@ -119,6 +139,26 @@ namespace DecklinkSwitcher
             new() { Code = "ur",   Bcp47 = "ur-IN", DisplayName = "Urdu (اردو) [ur]" }
         };
 
+        public static readonly CaptionLanguageOption[] TranslateTargets =
+        {
+            new() { Code = "off", Bcp47 = "off",   DisplayName = "Off (Original Language)" },
+            new() { Code = "en",  Bcp47 = "en",    DisplayName = "English [en]" },
+            new() { Code = "mr",  Bcp47 = "mr",    DisplayName = "Marathi (मराठी) [mr]" },
+            new() { Code = "hi",  Bcp47 = "hi",    DisplayName = "Hindi (हिन्दी) [hi]" },
+            new() { Code = "gu",  Bcp47 = "gu",    DisplayName = "Gujarati (ગુજરાતી) [gu]" },
+            new() { Code = "ta",  Bcp47 = "ta",    DisplayName = "Tamil (தமிழ்) [ta]" },
+            new() { Code = "te",  Bcp47 = "te",    DisplayName = "Telugu (తెలుగు) [te]" },
+            new() { Code = "bn",  Bcp47 = "bn",    DisplayName = "Bengali (বাংলা) [bn]" },
+            new() { Code = "kn",  Bcp47 = "kn",    DisplayName = "Kannada (ಕನ್ನಡ) [kn]" },
+            new() { Code = "ml",  Bcp47 = "ml",    DisplayName = "Malayalam (മലയാളം) [ml]" },
+            new() { Code = "pa",  Bcp47 = "pa",    DisplayName = "Punjabi (ਪੰਜਾਬੀ) [pa]" },
+            new() { Code = "ur",  Bcp47 = "ur",    DisplayName = "Urdu (اردو) [ur]" },
+            new() { Code = "es",  Bcp47 = "es",    DisplayName = "Spanish [es]" },
+            new() { Code = "fr",  Bcp47 = "fr",    DisplayName = "French [fr]" },
+            new() { Code = "ar",  Bcp47 = "ar",    DisplayName = "Arabic [ar]" }
+        };
+
+        private static readonly HttpClient _translateHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
         private readonly object _lock = new();
         private readonly object _whisperAudioLock = new();
         private readonly List<float> _whisperSamples = new();
@@ -139,6 +179,8 @@ namespace DecklinkSwitcher
         public string EngineMode { get; set; } = "Whisper"; // "Whisper" or "Windows Speech"
         public string InputMode { get; set; } = "Microphone"; // "Microphone" or "PGM Audio"
         public string LanguageCode { get; set; } = "mr";
+        public string TranslateToCode { get; set; } = "off"; // "off", "en", "hi", "mr", ...
+        public bool BilingualMode { get; set; } = false;
         public string CurrentDisplayText { get; private set; } = "";
         public string LastError { get; private set; } = "";
 
@@ -191,8 +233,19 @@ namespace DecklinkSwitcher
                     var builder = factory.CreateBuilder()
                         .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 6));
 
-                    if (string.Equals(LanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
+                    bool whisperNativeToEnglish =
+                        string.Equals(TranslateToCode, "en", StringComparison.OrdinalIgnoreCase)
+                        && !BilingualMode
+                        && !string.Equals(LanguageCode, "en", StringComparison.OrdinalIgnoreCase);
+
+                    if (whisperNativeToEnglish)
+                    {
+                        builder = builder.WithTranslate();
+                    }
+                    else if (string.Equals(LanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
+                    {
                         builder = builder.WithLanguageDetection();
+                    }
                     else
                     {
                         builder = builder.WithLanguage(LanguageCode);
@@ -240,8 +293,9 @@ namespace DecklinkSwitcher
                     // is NEVER disposed while ProcessAsync is still executing.
                     Task.Run(() => WhisperWorkerLoop(factory, processor, ct));
 
+                    string transTag = string.Equals(TranslateToCode, "off", StringComparison.OrdinalIgnoreCase) ? "" : $" → {TranslateToCode.ToUpperInvariant()}";
                     string modelTag = Path.GetFileNameWithoutExtension(modelPath).Replace("ggml-", "");
-                    OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {InputMode} • {LanguageCode.ToUpperInvariant()}");
+                    OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {InputMode} • {LanguageCode.ToUpperInvariant()}{transTag}");
                     return true;
                 }
                 catch (Exception ex)
@@ -315,7 +369,11 @@ namespace DecklinkSwitcher
                         string finalTxt = sb.ToString().Trim();
                         if (!string.IsNullOrWhiteSpace(finalTxt))
                         {
-                            PushExternalCaption(finalTxt, isFinal: true);
+                            bool alreadyTranslatedByWhisper =
+                                string.Equals(TranslateToCode, "en", StringComparison.OrdinalIgnoreCase)
+                                && !BilingualMode
+                                && !string.Equals(LanguageCode, "en", StringComparison.OrdinalIgnoreCase);
+                            PushExternalCaption(finalTxt, isFinal: true, skipOnlineTranslate: alreadyTranslatedByWhisper);
                         }
                     }
                     catch (OperationCanceledException) { break; }
@@ -485,30 +543,96 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static async Task<string?> TranslateOnlineAsync(string text, string sourceLang, string targetLang)
+        {
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(targetLang) || targetLang == "off")
+                return null;
+            try
+            {
+                string sl = string.IsNullOrWhiteSpace(sourceLang) || sourceLang == "auto" ? "auto" : sourceLang.Split('-')[0];
+                string tl = targetLang.Split('-')[0];
+                if (string.Equals(sl, tl, StringComparison.OrdinalIgnoreCase)) return text;
+
+                string url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&q={Uri.EscapeDataString(text)}";
+                string json = await _translateHttp.GetStringAsync(url);
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind == System.Text.Json.JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    var sb = new StringBuilder();
+                    foreach (var part in root[0].EnumerateArray())
+                    {
+                        if (part.ValueKind == System.Text.Json.JsonValueKind.Array && part.GetArrayLength() > 0)
+                        {
+                            string? seg = part[0].GetString();
+                            if (!string.IsNullOrEmpty(seg)) sb.Append(seg);
+                        }
+                    }
+                    string res = sb.ToString().Trim();
+                    return string.IsNullOrWhiteSpace(res) ? null : res;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         /// <summary>
         /// Accepts live captions from Whisper, SAPI, or Browser Web Speech (/api/captions).
         /// </summary>
-        public void PushExternalCaption(string text, bool isFinal)
+        public void PushExternalCaption(string text, bool isFinal, bool skipOnlineTranslate = false)
         {
             string txt = (text ?? "").Trim();
             if (string.IsNullOrWhiteSpace(txt)) return;
 
+            string target = (TranslateToCode ?? "off").Trim().ToLowerInvariant();
+            bool shouldTranslate = !skipOnlineTranslate && target != "off" && isFinal;
+
+            if (shouldTranslate)
+            {
+                string srcLang = LanguageCode;
+                bool bilingual = BilingualMode;
+                _ = Task.Run(async () =>
+                {
+                    string? translated = await TranslateOnlineAsync(txt, srcLang, target);
+                    string display = string.IsNullOrWhiteSpace(translated)
+                        ? txt
+                        : (bilingual ? $"{txt}\n{translated}" : translated);
+                    CommitCaptionText(display, isFinal: true, rawBilingual: bilingual && !string.IsNullOrWhiteSpace(translated));
+                });
+                return;
+            }
+
+            CommitCaptionText(txt, isFinal, rawBilingual: false);
+        }
+
+        private void CommitCaptionText(string txt, bool isFinal, bool rawBilingual)
+        {
             lock (_lock)
             {
                 _lastSpeechTick = Stopwatch.GetTimestamp();
-                if (isFinal)
+                if (rawBilingual)
                 {
                     _liveHypothesis = "";
-                    _committedTail = string.IsNullOrWhiteSpace(_committedTail) ? txt : (_committedTail + " " + txt);
-                    if (_committedTail.Length > 150)
-                        _committedTail = _committedTail.Substring(_committedTail.Length - 150).TrimStart();
-                    _transcript.Add((DateTime.UtcNow, txt));
+                    _committedTail = txt;
+                    _transcript.Add((DateTime.UtcNow, txt.Replace("\n", " | ")));
+                    CurrentDisplayText = txt;
                 }
                 else
                 {
-                    _liveHypothesis = txt;
+                    if (isFinal)
+                    {
+                        _liveHypothesis = "";
+                        _committedTail = string.IsNullOrWhiteSpace(_committedTail) ? txt : (_committedTail + " " + txt);
+                        if (_committedTail.Length > 150)
+                            _committedTail = _committedTail.Substring(_committedTail.Length - 150).TrimStart();
+                        _transcript.Add((DateTime.UtcNow, txt));
+                    }
+                    else
+                    {
+                        _liveHypothesis = txt;
+                    }
+                    RebuildDisplayTextLocked();
                 }
-                RebuildDisplayTextLocked();
             }
             OnCaptionChanged?.Invoke(CurrentDisplayText);
         }
@@ -631,6 +755,8 @@ namespace DecklinkSwitcher
         private readonly ComboBox _cmbEngine;
         private readonly ComboBox _cmbSource;
         private readonly ComboBox _cmbLang;
+        private readonly ComboBox _cmbTranslate;
+        private readonly CheckBox _chkBilingual;
         private readonly TextBlock _txtStatus;
         private readonly TextBox _txtLivePreview;
         private bool _loading = true;
@@ -640,8 +766,8 @@ namespace DecklinkSwitcher
             _main = main;
 
             Title = "Live Captions — Offline Whisper & Browser Speech-to-Text (CC)";
-            Width = 600;
-            Height = 620;
+            Width = 620;
+            Height = 655;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(18, 22, 32));
             Foreground = Brushes.White;
@@ -729,12 +855,45 @@ namespace DecklinkSwitcher
             langRow.Children.Add(btnBrowserStt);
             root.Children.Add(langRow);
 
+            // Row 1b: Live Translation selector + Bilingual toggle
+            var transRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            transRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            transRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            transRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            transRow.Children.Add(new TextBlock { Text = "Translate To:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+
+            _cmbTranslate = new ComboBox { Height = 26, Margin = new Thickness(0, 0, 10, 0), ToolTip = "Translate captions live into another language (Whisper->English works offline; other pairs translate online)." };
+            foreach (var t in LiveCaptionsEngine.TranslateTargets) _cmbTranslate.Items.Add(t);
+            var matchedTrans = Array.Find(LiveCaptionsEngine.TranslateTargets, t => string.Equals(t.Code, MainWindow.CaptionsTranslateTo, StringComparison.OrdinalIgnoreCase));
+            _cmbTranslate.SelectedItem = matchedTrans ?? LiveCaptionsEngine.TranslateTargets[0];
+            Grid.SetColumn(_cmbTranslate, 1);
+            transRow.Children.Add(_cmbTranslate);
+
+            _chkBilingual = new CheckBox
+            {
+                Content = "Bilingual (Orig + Trans)",
+                IsChecked = MainWindow.CaptionsBilingual,
+                Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Show Original on Line 1 and Translation on Line 2"
+            };
+            Grid.SetColumn(_chkBilingual, 2);
+            transRow.Children.Add(_chkBilingual);
+            root.Children.Add(transRow);
+
             void RestartIfListening()
             {
                 if (_loading) return;
                 MainWindow.CaptionsInputMode = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
                 if (_cmbLang.SelectedItem is CaptionLanguageOption opt)
                     MainWindow.CaptionsLanguageCulture = opt.Code;
+                if (_cmbTranslate.SelectedItem is CaptionLanguageOption topt)
+                {
+                    MainWindow.CaptionsTranslateTo = topt.Code;
+                    MainWindow.CaptionsEngine.TranslateToCode = topt.Code;
+                }
+                MainWindow.CaptionsBilingual = _chkBilingual.IsChecked == true;
+                MainWindow.CaptionsEngine.BilingualMode = MainWindow.CaptionsBilingual;
                 _main.SaveCurrentSettings();
                 if (MainWindow.CaptionsEngine.IsListening)
                     StartSelectedEngine();
@@ -742,6 +901,9 @@ namespace DecklinkSwitcher
             _cmbEngine.SelectionChanged += (_, __) => RestartIfListening();
             _cmbSource.SelectionChanged += (_, __) => RestartIfListening();
             _cmbLang.SelectionChanged += (_, __) => RestartIfListening();
+            _cmbTranslate.SelectionChanged += (_, __) => RestartIfListening();
+            _chkBilingual.Checked += (_, __) => RestartIfListening();
+            _chkBilingual.Unchecked += (_, __) => RestartIfListening();
 
             string? foundModel = LiveCaptionsEngine.FindWhisperModelPath();
             _txtStatus = new TextBlock
@@ -874,8 +1036,14 @@ namespace DecklinkSwitcher
             string eng = _cmbEngine.SelectedItem?.ToString() ?? "Whisper";
             string inp = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
             string lang = (_cmbLang.SelectedItem as CaptionLanguageOption)?.Code ?? "mr";
+            string trans = (_cmbTranslate.SelectedItem as CaptionLanguageOption)?.Code ?? "off";
+            bool bilingual = _chkBilingual.IsChecked == true;
             MainWindow.CaptionsInputMode = inp;
             MainWindow.CaptionsLanguageCulture = lang;
+            MainWindow.CaptionsTranslateTo = trans;
+            MainWindow.CaptionsBilingual = bilingual;
+            MainWindow.CaptionsEngine.TranslateToCode = trans;
+            MainWindow.CaptionsEngine.BilingualMode = bilingual;
             _main.SaveCurrentSettings();
             if (MainWindow.CaptionsEngine.Start(eng, inp, lang))
                 _main.SetCaptionsOverlayActiveState(true);

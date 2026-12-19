@@ -3561,6 +3561,8 @@ namespace DecklinkSwitcher
         public static string CaptionsCurrentText = "";
         public static string CaptionsInputMode = "Microphone";
         public static string CaptionsLanguageCulture = "";
+        public static string CaptionsTranslateTo = "off";
+        public static bool CaptionsBilingual = false;
         public static double CaptionsYPercent = 91.0;
         public static double CaptionsFontSize = 32.0;
         public static double CaptionsOpacityPercent = 88.0;

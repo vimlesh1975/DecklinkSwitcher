@@ -632,6 +632,8 @@ namespace DecklinkSwitcher
                     settings.DataSourceAutoRefreshSec = DataSourceAutoRefreshSec;
                     settings.CaptionsInputMode = CaptionsInputMode;
                     settings.CaptionsLanguageCulture = CaptionsLanguageCulture;
+                    settings.CaptionsTranslateTo = CaptionsTranslateTo;
+                    settings.CaptionsBilingual = CaptionsBilingual;
                     settings.CaptionsYPercent = CaptionsYPercent;
                     settings.CaptionsFontSize = CaptionsFontSize;
                     settings.CaptionsOpacityPercent = CaptionsOpacityPercent;
@@ -1527,6 +1529,10 @@ namespace DecklinkSwitcher
                 DataSourceAutoRefreshSec = Math.Max(0, settings.DataSourceAutoRefreshSec);
                 if (!string.IsNullOrWhiteSpace(settings.CaptionsInputMode)) CaptionsInputMode = settings.CaptionsInputMode;
                 CaptionsLanguageCulture = settings.CaptionsLanguageCulture ?? "";
+                CaptionsTranslateTo = string.IsNullOrWhiteSpace(settings.CaptionsTranslateTo) ? "off" : settings.CaptionsTranslateTo;
+                CaptionsBilingual = settings.CaptionsBilingual;
+                CaptionsEngine.TranslateToCode = CaptionsTranslateTo;
+                CaptionsEngine.BilingualMode = CaptionsBilingual;
                 CaptionsYPercent = Math.Clamp(settings.CaptionsYPercent, 10.0, 98.0);
                 CaptionsFontSize = Math.Clamp(settings.CaptionsFontSize, 22.0, 48.0);
                 CaptionsOpacityPercent = Math.Clamp(settings.CaptionsOpacityPercent, 25.0, 100.0);

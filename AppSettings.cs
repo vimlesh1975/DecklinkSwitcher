@@ -73,6 +73,8 @@ namespace DecklinkSwitcher
         public int DataSourceAutoRefreshSec { get; set; } = 0;
         public string CaptionsInputMode { get; set; } = "Microphone";
         public string CaptionsLanguageCulture { get; set; } = "";
+        public string CaptionsTranslateTo { get; set; } = "off";
+        public bool CaptionsBilingual { get; set; } = false;
         public double CaptionsYPercent { get; set; } = 91.0;
         public double CaptionsFontSize { get; set; } = 32.0;
         public double CaptionsOpacityPercent { get; set; } = 88.0;
