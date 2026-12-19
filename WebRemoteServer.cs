@@ -243,7 +243,7 @@ namespace DecklinkSwitcher
                         }
                     }
                     await using var _ = stream;
-                    using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
+                    using var reader = new StreamReader(stream, Encoding.Latin1, false, 4096, leaveOpen: true);
 
                     string? requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(requestLine)) return;
@@ -270,7 +270,8 @@ namespace DecklinkSwitcher
                             if (r <= 0) break;
                             readTotal += r;
                         }
-                        body = new string(buf, 0, readTotal);
+                        byte[] rawBytes = Encoding.Latin1.GetBytes(buf, 0, readTotal);
+                        body = Encoding.UTF8.GetString(rawBytes);
                     }
 
                     var parts = requestLine.Split(' ');

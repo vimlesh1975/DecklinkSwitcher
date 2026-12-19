@@ -127,8 +127,7 @@ namespace DecklinkSwitcher
         private PcmRingAudioStream? _sapiPgmStream;
 
         private WaveInEvent? _whisperMic;
-        private WhisperFactory? _whisperFactory;
-        private WhisperProcessor? _whisperProcessor;
+        private volatile bool _whisperActive;
         private CancellationTokenSource? _whisperCts;
 
         private readonly List<(DateTime Utc, string Text)> _transcript = new();
@@ -188,16 +187,21 @@ namespace DecklinkSwitcher
                 {
                     OnStateChanged?.Invoke(false, $"Loading {Path.GetFileName(modelPath)} ({LanguageCode})...");
 
-                    _whisperFactory = WhisperFactory.FromPath(modelPath);
-                    var builder = _whisperFactory.CreateBuilder()
+                    var factory = WhisperFactory.FromPath(modelPath);
+                    var builder = factory.CreateBuilder()
                         .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 6));
 
                     if (string.Equals(LanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
                         builder = builder.WithLanguageDetection();
                     else
+                    {
                         builder = builder.WithLanguage(LanguageCode);
+                        string? scriptPrompt = GetScriptAnchorPrompt(LanguageCode);
+                        if (!string.IsNullOrEmpty(scriptPrompt))
+                            builder = builder.WithPrompt(scriptPrompt);
+                    }
 
-                    _whisperProcessor = builder.Build();
+                    var processor = builder.Build();
 
                     lock (_whisperAudioLock) _whisperSamples.Clear();
 
@@ -228,10 +232,13 @@ namespace DecklinkSwitcher
 
                     _whisperCts = new CancellationTokenSource();
                     var ct = _whisperCts.Token;
+                    _whisperActive = true;
                     IsListening = true;
                     _lastSpeechTick = Stopwatch.GetTimestamp();
 
-                    Task.Run(() => WhisperWorkerLoop(ct), ct);
+                    // Worker owns factory & processor lifetime so native ggml-cpu-whisper.dll
+                    // is NEVER disposed while ProcessAsync is still executing.
+                    Task.Run(() => WhisperWorkerLoop(factory, processor, ct));
 
                     string modelTag = Path.GetFileNameWithoutExtension(modelPath).Replace("ggml-", "");
                     OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {InputMode} • {LanguageCode.ToUpperInvariant()}");
@@ -247,74 +254,97 @@ namespace DecklinkSwitcher
             }
         }
 
-        private async Task WhisperWorkerLoop(CancellationToken ct)
+        private async Task WhisperWorkerLoop(WhisperFactory factory, WhisperProcessor proc, CancellationToken ct)
         {
             const int targetChunkSamples = 16000 * 3; // 3.0 seconds @ 16kHz
             const int minChunkSamples = 16000 * 2;    // 2.0 seconds minimum
 
-            while (!ct.IsCancellationRequested && IsListening)
+            try
             {
-                try
+                while (!ct.IsCancellationRequested && _whisperActive)
                 {
-                    await Task.Delay(350, ct);
-                    float[]? chunk = null;
-                    lock (_whisperAudioLock)
+                    try
                     {
-                        if (_whisperSamples.Count >= targetChunkSamples)
+                        await Task.Delay(350, ct);
+                        float[]? chunk = null;
+                        lock (_whisperAudioLock)
                         {
-                            chunk = _whisperSamples.GetRange(0, targetChunkSamples).ToArray();
-                            // Keep 0.35s overlap so words on chunk boundary aren't clipped
-                            _whisperSamples.RemoveRange(0, targetChunkSamples - (int)(16000 * 0.35));
-                        }
-                        else if (_whisperSamples.Count >= minChunkSamples)
-                        {
-                            // Check if tail 0.4s is quiet -> flush early for faster latency
-                            int tailStart = _whisperSamples.Count - (int)(16000 * 0.4);
-                            double tailSum = 0;
-                            for (int i = tailStart; i < _whisperSamples.Count; i++) tailSum += _whisperSamples[i] * _whisperSamples[i];
-                            double tailRms = Math.Sqrt(tailSum / Math.Max(1, _whisperSamples.Count - tailStart));
-                            if (tailRms < 0.008)
+                            if (_whisperSamples.Count >= targetChunkSamples)
                             {
-                                chunk = _whisperSamples.ToArray();
-                                _whisperSamples.Clear();
+                                chunk = _whisperSamples.GetRange(0, targetChunkSamples).ToArray();
+                                // Keep 0.35s overlap so words on chunk boundary aren't clipped
+                                _whisperSamples.RemoveRange(0, targetChunkSamples - (int)(16000 * 0.35));
+                            }
+                            else if (_whisperSamples.Count >= minChunkSamples)
+                            {
+                                // Check if tail 0.4s is quiet -> flush early for faster latency
+                                int tailStart = _whisperSamples.Count - (int)(16000 * 0.4);
+                                double tailSum = 0;
+                                for (int i = tailStart; i < _whisperSamples.Count; i++) tailSum += _whisperSamples[i] * _whisperSamples[i];
+                                double tailRms = Math.Sqrt(tailSum / Math.Max(1, _whisperSamples.Count - tailStart));
+                                if (tailRms < 0.008)
+                                {
+                                    chunk = _whisperSamples.ToArray();
+                                    _whisperSamples.Clear();
+                                }
                             }
                         }
-                    }
 
-                    if (chunk == null || chunk.Length == 0) continue;
+                        if (chunk == null || chunk.Length == 0) continue;
 
-                    // Energy VAD: skip silence to prevent Whisper hallucinations
-                    double sumSq = 0;
-                    for (int i = 0; i < chunk.Length; i++) sumSq += chunk[i] * chunk[i];
-                    double rms = Math.Sqrt(sumSq / chunk.Length);
-                    if (rms < 0.007) continue;
+                        // Energy VAD: skip silence to prevent Whisper hallucinations
+                        double sumSq = 0;
+                        for (int i = 0; i < chunk.Length; i++) sumSq += chunk[i] * chunk[i];
+                        double rms = Math.Sqrt(sumSq / chunk.Length);
+                        if (rms < 0.007) continue;
 
-                    var proc = _whisperProcessor;
-                    if (proc == null) break;
-
-                    var sb = new StringBuilder();
-                    await foreach (var seg in proc.ProcessAsync(chunk, ct))
-                    {
-                        string t = CleanWhisperText(seg.Text);
-                        if (!string.IsNullOrWhiteSpace(t))
+                        var sb = new StringBuilder();
+                        await foreach (var seg in proc.ProcessAsync(chunk, ct))
                         {
-                            if (sb.Length > 0) sb.Append(' ');
-                            sb.Append(t);
+                            if (ct.IsCancellationRequested) break;
+                            string t = CleanWhisperText(seg.Text, LanguageCode);
+                            if (!string.IsNullOrWhiteSpace(t))
+                            {
+                                if (sb.Length > 0) sb.Append(' ');
+                                sb.Append(t);
+                            }
+                        }
+
+                        if (ct.IsCancellationRequested) break;
+
+                        string finalTxt = sb.ToString().Trim();
+                        if (!string.IsNullOrWhiteSpace(finalTxt))
+                        {
+                            PushExternalCaption(finalTxt, isFinal: true);
                         }
                     }
-
-                    string finalTxt = sb.ToString().Trim();
-                    if (!string.IsNullOrWhiteSpace(finalTxt))
-                    {
-                        PushExternalCaption(finalTxt, isFinal: true);
-                    }
+                    catch (OperationCanceledException) { break; }
+                    catch { }
                 }
-                catch (OperationCanceledException) { break; }
-                catch { }
+            }
+            finally
+            {
+                // Safely dispose native Whisper resources ONLY after ProcessAsync has completely returned
+                try { proc.Dispose(); } catch { }
+                try { factory.Dispose(); } catch { }
             }
         }
 
-        private static string CleanWhisperText(string? raw)
+        private static string? GetScriptAnchorPrompt(string langCode) => langCode.ToLowerInvariant() switch
+        {
+            "mr" => "नमस्कार, आजच्या ताज्या बातम्या. कृपया मराठी देवनागरी लिपीत लिहा.",
+            "hi" => "नमस्कार, आज की ताज़ा खबरें। कृपया हिंदी देवनागरी लिपि में लिखें।",
+            "gu" => "નમસ્કાર, આજના તાજા સમાચાર.",
+            "ta" => "வணக்கம், இன்றைய முக்கிய செய்திகள்.",
+            "te" => "నమస్కారం, నేటి ముఖ్య వార్తలు.",
+            "bn" => "নমস্কার, আজকের তাজা খবর।",
+            "kn" => "ನಮಸ್ಕಾರ, ಇಂದಿನ ಪ್ರಮುಖ ಸುದ್ದಿಗಳು.",
+            "ml" => "നമസ്കാരം, ഇന്നത്തെ പ്രധാന വാർത്തകൾ.",
+            "pa" => "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਅੱਜ ਦੀਆਂ ਤਾਜ਼ਾ ਖ਼ਬਰਾਂ।",
+            _ => null
+        };
+
+        private static string CleanWhisperText(string? raw, string langCode)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
             string t = raw.Trim();
@@ -324,6 +354,22 @@ namespace DecklinkSwitcher
                 string.Equals(t, "Thanks for watching.", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(t, "Subtitles by", StringComparison.OrdinalIgnoreCase))
                 return "";
+
+            // Prevent Perso-Arabic (Urdu) script drift when Marathi or Hindi (Devanagari) is selected
+            if (langCode is "mr" or "hi")
+            {
+                bool hasArabicUrdu = false;
+                foreach (char c in t)
+                {
+                    if ((c >= '\u0600' && c <= '\u06FF') || (c >= '\u0750' && c <= '\u077F') ||
+                        (c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF'))
+                    {
+                        hasArabicUrdu = true;
+                        break;
+                    }
+                }
+                if (hasArabicUrdu) return "";
+            }
             return t;
         }
 
@@ -404,7 +450,7 @@ namespace DecklinkSwitcher
             int outSamples = sampleFrames / 3;
             short* src = (short*)interleavedStereoPtr;
 
-            if (_whisperProcessor != null)
+            if (_whisperActive)
             {
                 lock (_whisperAudioLock)
                 {
@@ -554,15 +600,13 @@ namespace DecklinkSwitcher
 
         private void CleanupLocked()
         {
+            _whisperActive = false;
             try { _whisperCts?.Cancel(); } catch { }
             _whisperCts = null;
             try { _whisperMic?.StopRecording(); } catch { }
             try { _whisperMic?.Dispose(); } catch { }
             _whisperMic = null;
-            try { _whisperProcessor?.Dispose(); } catch { }
-            _whisperProcessor = null;
-            try { _whisperFactory?.Dispose(); } catch { }
-            _whisperFactory = null;
+            // Note: WhisperProcessor and WhisperFactory are disposed safely inside WhisperWorkerLoop's finally block
             lock (_whisperAudioLock) _whisperSamples.Clear();
 
             try { _sapiPgmStream?.Close(); } catch { }
