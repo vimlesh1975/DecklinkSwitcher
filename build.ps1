@@ -70,6 +70,15 @@ if ($Configuration -ne "Debug" -and (Test-Path $debugBinDir)) {
     }
 }
 
+# Prune non-win-x64 native runtime folders (e.g. win-arm64, win-x86, osx, linux) to keep output win-x64 only
+$runtimesDir = Join-Path $binDir "runtimes"
+if (Test-Path $runtimesDir) {
+    Get-ChildItem -Path $runtimesDir -Directory | Where-Object { $_.Name -ne "win-x64" } | ForEach-Object {
+        Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "Pruned unused runtime folder: runtimes\$($_.Name)" -ForegroundColor Yellow
+    }
+}
+
 if (-not $NoLaunch -and $destExe -and (Test-Path $destExe)) {
     Write-Host "Launching $destExe..." -ForegroundColor Cyan
     Start-Process -FilePath $destExe -WorkingDirectory $binDir

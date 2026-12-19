@@ -2027,7 +2027,7 @@ namespace DecklinkSwitcher
                 UpdateBreakingNewsPreviewElement();
                 UpdateCreditsPreviewElement();
                 UpdateTeleprompterPreviewElement();
-                if (IsCaptionsOverlayEnabled && CaptionsEngine.IsListening) CaptionsEngine.CheckAutoClear(CaptionsAutoClearSec);
+                if (IsCaptionsOverlayEnabled) CaptionsEngine.CheckAutoClear(CaptionsAutoClearSec);
                 UpdateClockPreviewElement();
                 TickLowerThirdAndScoreboard();
             };
@@ -3678,6 +3678,22 @@ namespace DecklinkSwitcher
             };
             _captionsWindow.Closed += (_, __) => _captionsWindow = null;
             _captionsWindow.Show();
+        }
+
+        internal void OpenBrowserCaptionsPage(string bcp47Lang)
+        {
+            if (_webRemoteServer == null || !_webRemoteServer.IsRunning)
+            {
+                StartWebRemote();
+            }
+            SetCaptionsOverlayActiveState(true);
+            int activePort = _webRemoteServer?.Port ?? 25000;
+            string url = $"http://localhost:{activePort}/captions?lang={Uri.EscapeDataString(bcp47Lang)}";
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch { }
         }
 
         // ==================== VERTICAL CREDITS ROLL OVERLAY ====================

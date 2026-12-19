@@ -1,24 +1,32 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using NAudio.Wave;
+using Whisper.net;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 
 namespace DecklinkSwitcher
 {
-    /// <summary>
-    /// Thread-safe blocking ring-buffer Stream feeding 16 kHz 16-bit mono PCM into System.Speech.
-    /// </summary>
+    public sealed class CaptionLanguageOption
+    {
+        public string Code { get; init; } = "mr";      // Whisper ISO code ("mr", "hi", "en", "auto", ...)
+        public string Bcp47 { get; init; } = "mr-IN";  // Browser Web Speech BCP-47 ("mr-IN", "hi-IN", "en-IN", ...)
+        public string DisplayName { get; init; } = "";
+        public override string ToString() => DisplayName;
+    }
+
     internal sealed class PcmRingAudioStream : Stream
     {
         private readonly byte[] _buf;
@@ -28,7 +36,7 @@ namespace DecklinkSwitcher
         private readonly object _lock = new();
         private volatile bool _closed;
 
-        public PcmRingAudioStream(int capacityBytes = 16000 * 2 * 4) // 4 seconds @ 16kHz mono 16-bit
+        public PcmRingAudioStream(int capacityBytes = 16000 * 2 * 4)
         {
             _buf = new byte[capacityBytes];
         }
@@ -46,7 +54,7 @@ namespace DecklinkSwitcher
                     if (_count < _buf.Length)
                         _count++;
                     else
-                        _readPos = (_readPos + 1) % _buf.Length; // overwrite oldest
+                        _readPos = (_readPos + 1) % _buf.Length;
                 }
                 Monitor.PulseAll(_lock);
             }
@@ -56,12 +64,8 @@ namespace DecklinkSwitcher
         {
             lock (_lock)
             {
-                while (_count == 0 && !_closed)
-                {
-                    Monitor.Wait(_lock, 100);
-                }
+                while (_count == 0 && !_closed) Monitor.Wait(_lock, 100);
                 if (_closed && _count == 0) return 0;
-
                 int toRead = Math.Min(count, _count);
                 for (int i = 0; i < toRead; i++)
                 {
@@ -75,11 +79,7 @@ namespace DecklinkSwitcher
 
         public override void Close()
         {
-            lock (_lock)
-            {
-                _closed = true;
-                Monitor.PulseAll(_lock);
-            }
+            lock (_lock) { _closed = true; Monitor.PulseAll(_lock); }
             base.Close();
         }
 
@@ -94,175 +94,374 @@ namespace DecklinkSwitcher
         public override void Write(byte[] buffer, int offset, int count) => WritePcm(buffer, offset, count);
     }
 
-    public sealed class CaptionLanguageOption
-    {
-        public string CultureName { get; init; } = "";
-        public string DisplayName { get; init; } = "";
-        public override string ToString() => DisplayName;
-    }
-
     /// <summary>
-    /// Real-time speech-to-text Live Captions engine powered by Windows Speech Recognition (offline).
-    /// Supports Default Microphone or live PGM Program Audio (48kHz stereo -> 16kHz mono downmix).
+    /// Real-time Live Captions engine supporting:
+    /// 1) Offline Whisper (Whisper.net — Marathi, Hindi, English &amp; 90+ languages, Mic or PGM Audio)
+    /// 2) Browser Web Speech API (Chrome/Edge via Web Remote /captions — instant Marathi/Hindi/English)
+    /// 3) Windows Speech Recognition (System.Speech — offline English)
     /// </summary>
     public sealed class LiveCaptionsEngine : IDisposable
     {
+        public static readonly CaptionLanguageOption[] SupportedLanguages =
+        {
+            new() { Code = "mr",   Bcp47 = "mr-IN", DisplayName = "Marathi (मराठी) [mr]" },
+            new() { Code = "hi",   Bcp47 = "hi-IN", DisplayName = "Hindi (हिन्दी) [hi]" },
+            new() { Code = "en",   Bcp47 = "en-IN", DisplayName = "English (India) [en]" },
+            new() { Code = "en",   Bcp47 = "en-US", DisplayName = "English (US) [en-US]" },
+            new() { Code = "auto", Bcp47 = "mr-IN", DisplayName = "Auto-Detect (Whisper) [auto]" },
+            new() { Code = "gu",   Bcp47 = "gu-IN", DisplayName = "Gujarati (ગુજરાતી) [gu]" },
+            new() { Code = "ta",   Bcp47 = "ta-IN", DisplayName = "Tamil (தமிழ்) [ta]" },
+            new() { Code = "te",   Bcp47 = "te-IN", DisplayName = "Telugu (తెలుగు) [te]" },
+            new() { Code = "bn",   Bcp47 = "bn-IN", DisplayName = "Bengali (বাংলা) [bn]" },
+            new() { Code = "kn",   Bcp47 = "kn-IN", DisplayName = "Kannada (ಕನ್ನಡ) [kn]" },
+            new() { Code = "ml",   Bcp47 = "ml-IN", DisplayName = "Malayalam (മലയാളം) [ml]" },
+            new() { Code = "pa",   Bcp47 = "pa-IN", DisplayName = "Punjabi (ਪੰਜਾਬੀ) [pa]" },
+            new() { Code = "ur",   Bcp47 = "ur-IN", DisplayName = "Urdu (اردو) [ur]" }
+        };
+
         private readonly object _lock = new();
-        private SpeechRecognitionEngine? _engine;
-        private PcmRingAudioStream? _pgmStream;
+        private readonly object _whisperAudioLock = new();
+        private readonly List<float> _whisperSamples = new();
+
+        private SpeechRecognitionEngine? _sapiEngine;
+        private PcmRingAudioStream? _sapiPgmStream;
+
+        private WaveInEvent? _whisperMic;
+        private WhisperFactory? _whisperFactory;
+        private WhisperProcessor? _whisperProcessor;
+        private CancellationTokenSource? _whisperCts;
+
         private readonly List<(DateTime Utc, string Text)> _transcript = new();
         private string _committedTail = "";
         private string _liveHypothesis = "";
         private long _lastSpeechTick = Stopwatch.GetTimestamp();
 
         public bool IsListening { get; private set; }
+        public string EngineMode { get; set; } = "Whisper"; // "Whisper" or "Windows Speech"
         public string InputMode { get; set; } = "Microphone"; // "Microphone" or "PGM Audio"
-        public string CultureName { get; set; } = "";
+        public string LanguageCode { get; set; } = "mr";
         public string CurrentDisplayText { get; private set; } = "";
         public string LastError { get; private set; } = "";
 
         public event Action<string>? OnCaptionChanged;
         public event Action<bool, string>? OnStateChanged;
 
-        public static List<CaptionLanguageOption> ListInstalledLanguages()
+        public static string GetWhisperFolder() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whisper");
+
+        public static string? FindWhisperModelPath()
         {
-            var list = new List<CaptionLanguageOption>();
-            try
-            {
-                foreach (var info in SpeechRecognitionEngine.InstalledRecognizers())
-                {
-                    list.Add(new CaptionLanguageOption
-                    {
-                        CultureName = info.Culture.Name,
-                        DisplayName = $"{info.Culture.DisplayName} [{info.Culture.Name}]"
-                    });
-                }
-            }
-            catch { }
-            return list;
+            string dir = GetWhisperFolder();
+            string small = Path.Combine(dir, "ggml-small.bin");
+            if (File.Exists(small) && new FileInfo(small).Length > 200_000_000) return small;
+            string bas = Path.Combine(dir, "ggml-base.bin");
+            if (File.Exists(bas) && new FileInfo(bas).Length > 50_000_000) return bas;
+            return null;
         }
 
-        public bool Start(string inputMode, string cultureName = "")
+        public bool Start(string engineMode, string inputMode, string languageCode)
         {
             Stop();
+            EngineMode = string.IsNullOrWhiteSpace(engineMode) ? "Whisper" : engineMode;
             InputMode = string.IsNullOrWhiteSpace(inputMode) ? "Microphone" : inputMode;
-            CultureName = (cultureName ?? "").Trim();
+            LanguageCode = string.IsNullOrWhiteSpace(languageCode) ? "mr" : languageCode.Trim().ToLowerInvariant();
             LastError = "";
+
+            if (string.Equals(EngineMode, "Windows Speech", StringComparison.OrdinalIgnoreCase))
+                return StartSapi();
+
+            return StartWhisper();
+        }
+
+        private bool StartWhisper()
+        {
+            string? modelPath = FindWhisperModelPath();
+            if (string.IsNullOrWhiteSpace(modelPath))
+            {
+                LastError = "Whisper model not found in bin\\whisper\\ggml-base.bin";
+                OnStateChanged?.Invoke(false, LastError);
+                return false;
+            }
 
             lock (_lock)
             {
                 try
                 {
-                    _engine = CreateRecognizer(CultureName);
-                    CultureName = _engine.RecognizerInfo.Culture.Name;
-                    _engine.LoadGrammar(new DictationGrammar());
-                    _engine.InitialSilenceTimeout = TimeSpan.Zero;
-                    _engine.BabbleTimeout = TimeSpan.Zero;
-                    _engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(450);
-                    _engine.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(600);
+                    OnStateChanged?.Invoke(false, $"Loading {Path.GetFileName(modelPath)} ({LanguageCode})...");
 
-                    if (string.Equals(InputMode, "PGM Audio", StringComparison.OrdinalIgnoreCase))
-                    {
-                        _pgmStream = new PcmRingAudioStream();
-                        var fmt = new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
-                        _engine.SetInputToAudioStream(_pgmStream, fmt);
-                    }
+                    _whisperFactory = WhisperFactory.FromPath(modelPath);
+                    var builder = _whisperFactory.CreateBuilder()
+                        .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 6));
+
+                    if (string.Equals(LanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
+                        builder = builder.WithLanguageDetection();
                     else
+                        builder = builder.WithLanguage(LanguageCode);
+
+                    _whisperProcessor = builder.Build();
+
+                    lock (_whisperAudioLock) _whisperSamples.Clear();
+
+                    if (string.Equals(InputMode, "Microphone", StringComparison.OrdinalIgnoreCase))
                     {
-                        _engine.SetInputToDefaultAudioDevice();
+                        _whisperMic = new WaveInEvent
+                        {
+                            WaveFormat = new WaveFormat(16000, 16, 1),
+                            BufferMilliseconds = 100
+                        };
+                        _whisperMic.DataAvailable += (_, e) =>
+                        {
+                            if (!IsListening || e.BytesRecorded < 2) return;
+                            int count = e.BytesRecorded / 2;
+                            lock (_whisperAudioLock)
+                            {
+                                for (int i = 0; i < count; i++)
+                                {
+                                    short s = BitConverter.ToInt16(e.Buffer, i * 2);
+                                    _whisperSamples.Add(s / 32768f);
+                                }
+                                if (_whisperSamples.Count > 16000 * 10)
+                                    _whisperSamples.RemoveRange(0, _whisperSamples.Count - 16000 * 10);
+                            }
+                        };
+                        _whisperMic.StartRecording();
                     }
 
-                    _engine.SpeechHypothesized += Engine_SpeechHypothesized;
-                    _engine.SpeechRecognized += Engine_SpeechRecognized;
-                    _engine.RecognizeAsync(RecognizeMode.Multiple);
-
+                    _whisperCts = new CancellationTokenSource();
+                    var ct = _whisperCts.Token;
                     IsListening = true;
                     _lastSpeechTick = Stopwatch.GetTimestamp();
-                    OnStateChanged?.Invoke(true, $"Listening ({InputMode} • {CultureName})");
+
+                    Task.Run(() => WhisperWorkerLoop(ct), ct);
+
+                    string modelTag = Path.GetFileNameWithoutExtension(modelPath).Replace("ggml-", "");
+                    OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {InputMode} • {LanguageCode.ToUpperInvariant()}");
                     return true;
                 }
                 catch (Exception ex)
                 {
                     LastError = ex.Message;
                     CleanupLocked();
-                    OnStateChanged?.Invoke(false, "Error: " + ex.Message);
+                    OnStateChanged?.Invoke(false, "Whisper error: " + ex.Message);
                     return false;
                 }
             }
         }
 
-        private static SpeechRecognitionEngine CreateRecognizer(string preferredCulture)
+        private async Task WhisperWorkerLoop(CancellationToken ct)
         {
-            var all = SpeechRecognitionEngine.InstalledRecognizers();
-            if (!string.IsNullOrWhiteSpace(preferredCulture))
+            const int targetChunkSamples = 16000 * 3; // 3.0 seconds @ 16kHz
+            const int minChunkSamples = 16000 * 2;    // 2.0 seconds minimum
+
+            while (!ct.IsCancellationRequested && IsListening)
             {
-                foreach (var info in all)
+                try
                 {
-                    if (string.Equals(info.Culture.Name, preferredCulture, StringComparison.OrdinalIgnoreCase))
-                        return new SpeechRecognitionEngine(info);
+                    await Task.Delay(350, ct);
+                    float[]? chunk = null;
+                    lock (_whisperAudioLock)
+                    {
+                        if (_whisperSamples.Count >= targetChunkSamples)
+                        {
+                            chunk = _whisperSamples.GetRange(0, targetChunkSamples).ToArray();
+                            // Keep 0.35s overlap so words on chunk boundary aren't clipped
+                            _whisperSamples.RemoveRange(0, targetChunkSamples - (int)(16000 * 0.35));
+                        }
+                        else if (_whisperSamples.Count >= minChunkSamples)
+                        {
+                            // Check if tail 0.4s is quiet -> flush early for faster latency
+                            int tailStart = _whisperSamples.Count - (int)(16000 * 0.4);
+                            double tailSum = 0;
+                            for (int i = tailStart; i < _whisperSamples.Count; i++) tailSum += _whisperSamples[i] * _whisperSamples[i];
+                            double tailRms = Math.Sqrt(tailSum / Math.Max(1, _whisperSamples.Count - tailStart));
+                            if (tailRms < 0.008)
+                            {
+                                chunk = _whisperSamples.ToArray();
+                                _whisperSamples.Clear();
+                            }
+                        }
+                    }
+
+                    if (chunk == null || chunk.Length == 0) continue;
+
+                    // Energy VAD: skip silence to prevent Whisper hallucinations
+                    double sumSq = 0;
+                    for (int i = 0; i < chunk.Length; i++) sumSq += chunk[i] * chunk[i];
+                    double rms = Math.Sqrt(sumSq / chunk.Length);
+                    if (rms < 0.007) continue;
+
+                    var proc = _whisperProcessor;
+                    if (proc == null) break;
+
+                    var sb = new StringBuilder();
+                    await foreach (var seg in proc.ProcessAsync(chunk, ct))
+                    {
+                        string t = CleanWhisperText(seg.Text);
+                        if (!string.IsNullOrWhiteSpace(t))
+                        {
+                            if (sb.Length > 0) sb.Append(' ');
+                            sb.Append(t);
+                        }
+                    }
+
+                    string finalTxt = sb.ToString().Trim();
+                    if (!string.IsNullOrWhiteSpace(finalTxt))
+                    {
+                        PushExternalCaption(finalTxt, isFinal: true);
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        }
+
+        private static string CleanWhisperText(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string t = raw.Trim();
+            if (t.StartsWith("[") && t.EndsWith("]")) return "";
+            if (t.StartsWith("(") && t.EndsWith(")")) return "";
+            if (string.Equals(t, "Thank you.", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "Thanks for watching.", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "Subtitles by", StringComparison.OrdinalIgnoreCase))
+                return "";
+            return t;
+        }
+
+        private bool StartSapi()
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var all = SpeechRecognitionEngine.InstalledRecognizers();
+                    if (all.Count == 0)
+                        throw new InvalidOperationException("No Windows Speech Recognition engine installed.");
+
+                    RecognizerInfo chosen = all[0];
+                    foreach (var info in all)
+                    {
+                        if (info.Culture.Name.StartsWith(LanguageCode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            chosen = info;
+                            break;
+                        }
+                    }
+
+                    _sapiEngine = new SpeechRecognitionEngine(chosen);
+                    _sapiEngine.LoadGrammar(new DictationGrammar());
+                    _sapiEngine.InitialSilenceTimeout = TimeSpan.Zero;
+                    _sapiEngine.BabbleTimeout = TimeSpan.Zero;
+                    _sapiEngine.EndSilenceTimeout = TimeSpan.FromMilliseconds(450);
+
+                    if (string.Equals(InputMode, "PGM Audio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _sapiPgmStream = new PcmRingAudioStream();
+                        var fmt = new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
+                        _sapiEngine.SetInputToAudioStream(_sapiPgmStream, fmt);
+                    }
+                    else
+                    {
+                        _sapiEngine.SetInputToDefaultAudioDevice();
+                    }
+
+                    _sapiEngine.SpeechHypothesized += (_, e) =>
+                    {
+                        string txt = e.Result?.Text?.Trim() ?? "";
+                        if (!string.IsNullOrWhiteSpace(txt)) PushExternalCaption(txt, isFinal: false);
+                    };
+                    _sapiEngine.SpeechRecognized += (_, e) =>
+                    {
+                        string txt = e.Result?.Text?.Trim() ?? "";
+                        if (!string.IsNullOrWhiteSpace(txt)) PushExternalCaption(txt, isFinal: true);
+                    };
+                    _sapiEngine.RecognizeAsync(RecognizeMode.Multiple);
+
+                    IsListening = true;
+                    _lastSpeechTick = Stopwatch.GetTimestamp();
+                    OnStateChanged?.Invoke(true, $"Windows Speech • {InputMode} • {chosen.Culture.Name}");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    CleanupLocked();
+                    OnStateChanged?.Invoke(false, "SAPI error: " + ex.Message);
+                    return false;
                 }
             }
-            foreach (var info in all)
-            {
-                if (info.Culture.Name.StartsWith("en", StringComparison.OrdinalIgnoreCase))
-                    return new SpeechRecognitionEngine(info);
-            }
-            if (all.Count > 0) return new SpeechRecognitionEngine(all[0]);
-            throw new InvalidOperationException("No Windows Speech Recognition engine is installed.");
         }
 
         /// <summary>
-        /// Feeds 48 kHz 16-bit interleaved stereo PCM from PGM audio mixer into the 16 kHz mono recognizer.
+        /// Feeds 48 kHz 16-bit interleaved stereo PCM from PGM audio mixer into Whisper or SAPI.
         /// Zero overhead when not listening in PGM Audio mode.
         /// </summary>
         public unsafe void FeedPgmAudio48kStereo(IntPtr interleavedStereoPtr, int sampleFrames)
         {
-            if (!IsListening || _pgmStream == null || interleavedStereoPtr == IntPtr.Zero || sampleFrames < 3)
+            if (!IsListening || !string.Equals(InputMode, "PGM Audio", StringComparison.OrdinalIgnoreCase)
+                || interleavedStereoPtr == IntPtr.Zero || sampleFrames < 3)
                 return;
 
-            // Decimate 48 kHz -> 16 kHz (3:1) and average L+R to mono
             int outSamples = sampleFrames / 3;
-            byte[] mono16k = new byte[outSamples * 2];
             short* src = (short*)interleavedStereoPtr;
-            int outIdx = 0;
-            for (int f = 0; f + 2 < sampleFrames && outIdx < outSamples; f += 3)
+
+            if (_whisperProcessor != null)
             {
-                int sum = src[f * 2] + src[f * 2 + 1]
-                        + src[(f + 1) * 2] + src[(f + 1) * 2 + 1]
-                        + src[(f + 2) * 2] + src[(f + 2) * 2 + 1];
-                short s = (short)Math.Clamp(sum / 6, -32768, 32767);
-                mono16k[outIdx * 2] = (byte)(s & 0xFF);
-                mono16k[outIdx * 2 + 1] = (byte)((s >> 8) & 0xFF);
-                outIdx++;
+                lock (_whisperAudioLock)
+                {
+                    for (int f = 0; f + 2 < sampleFrames; f += 3)
+                    {
+                        int sum = src[f * 2] + src[f * 2 + 1]
+                                + src[(f + 1) * 2] + src[(f + 1) * 2 + 1]
+                                + src[(f + 2) * 2] + src[(f + 2) * 2 + 1];
+                        _whisperSamples.Add(Math.Clamp(sum / 6, -32768, 32767) / 32768f);
+                    }
+                    if (_whisperSamples.Count > 16000 * 10)
+                        _whisperSamples.RemoveRange(0, _whisperSamples.Count - 16000 * 10);
+                }
+                return;
             }
-            _pgmStream.WritePcm(mono16k, 0, outIdx * 2);
+
+            if (_sapiPgmStream != null)
+            {
+                byte[] mono16k = new byte[outSamples * 2];
+                int outIdx = 0;
+                for (int f = 0; f + 2 < sampleFrames && outIdx < outSamples; f += 3)
+                {
+                    int sum = src[f * 2] + src[f * 2 + 1]
+                            + src[(f + 1) * 2] + src[(f + 1) * 2 + 1]
+                            + src[(f + 2) * 2] + src[(f + 2) * 2 + 1];
+                    short s = (short)Math.Clamp(sum / 6, -32768, 32767);
+                    mono16k[outIdx * 2] = (byte)(s & 0xFF);
+                    mono16k[outIdx * 2 + 1] = (byte)((s >> 8) & 0xFF);
+                    outIdx++;
+                }
+                _sapiPgmStream.WritePcm(mono16k, 0, outIdx * 2);
+            }
         }
 
-        private void Engine_SpeechHypothesized(object? sender, SpeechHypothesizedEventArgs e)
+        /// <summary>
+        /// Accepts live captions from Whisper, SAPI, or Browser Web Speech (/api/captions).
+        /// </summary>
+        public void PushExternalCaption(string text, bool isFinal)
         {
-            string txt = e.Result?.Text?.Trim() ?? "";
+            string txt = (text ?? "").Trim();
             if (string.IsNullOrWhiteSpace(txt)) return;
-            lock (_lock)
-            {
-                _liveHypothesis = txt;
-                _lastSpeechTick = Stopwatch.GetTimestamp();
-                RebuildDisplayTextLocked();
-            }
-            OnCaptionChanged?.Invoke(CurrentDisplayText);
-        }
 
-        private void Engine_SpeechRecognized(object? sender, SpeechRecognizedEventArgs e)
-        {
-            string txt = e.Result?.Text?.Trim() ?? "";
-            if (string.IsNullOrWhiteSpace(txt)) return;
             lock (_lock)
             {
-                _liveHypothesis = "";
-                _committedTail = string.IsNullOrWhiteSpace(_committedTail) ? txt : (_committedTail + " " + txt);
-                if (_committedTail.Length > 140)
-                    _committedTail = _committedTail.Substring(_committedTail.Length - 140).TrimStart();
-                _transcript.Add((DateTime.UtcNow, txt));
                 _lastSpeechTick = Stopwatch.GetTimestamp();
+                if (isFinal)
+                {
+                    _liveHypothesis = "";
+                    _committedTail = string.IsNullOrWhiteSpace(_committedTail) ? txt : (_committedTail + " " + txt);
+                    if (_committedTail.Length > 150)
+                        _committedTail = _committedTail.Substring(_committedTail.Length - 150).TrimStart();
+                    _transcript.Add((DateTime.UtcNow, txt));
+                }
+                else
+                {
+                    _liveHypothesis = txt;
+                }
                 RebuildDisplayTextLocked();
             }
             OnCaptionChanged?.Invoke(CurrentDisplayText);
@@ -273,7 +472,6 @@ namespace DecklinkSwitcher
             string combined = string.IsNullOrWhiteSpace(_liveHypothesis)
                 ? _committedTail
                 : (string.IsNullOrWhiteSpace(_committedTail) ? _liveHypothesis : _committedTail + " " + _liveHypothesis);
-
             CurrentDisplayText = FormatTwoBroadcastLines(combined, 54);
         }
 
@@ -294,7 +492,6 @@ namespace DecklinkSwitcher
                 cur.Append(w);
             }
             if (cur.Length > 0) lines.Add(cur.ToString());
-
             if (lines.Count <= 2) return string.Join("\n", lines);
             return lines[lines.Count - 2] + "\n" + lines[lines.Count - 1];
         }
@@ -357,17 +554,25 @@ namespace DecklinkSwitcher
 
         private void CleanupLocked()
         {
-            try { _pgmStream?.Close(); } catch { }
-            try { _pgmStream?.Dispose(); } catch { }
-            _pgmStream = null;
+            try { _whisperCts?.Cancel(); } catch { }
+            _whisperCts = null;
+            try { _whisperMic?.StopRecording(); } catch { }
+            try { _whisperMic?.Dispose(); } catch { }
+            _whisperMic = null;
+            try { _whisperProcessor?.Dispose(); } catch { }
+            _whisperProcessor = null;
+            try { _whisperFactory?.Dispose(); } catch { }
+            _whisperFactory = null;
+            lock (_whisperAudioLock) _whisperSamples.Clear();
 
-            if (_engine != null)
+            try { _sapiPgmStream?.Close(); } catch { }
+            try { _sapiPgmStream?.Dispose(); } catch { }
+            _sapiPgmStream = null;
+            if (_sapiEngine != null)
             {
-                try { _engine.SpeechHypothesized -= Engine_SpeechHypothesized; } catch { }
-                try { _engine.SpeechRecognized -= Engine_SpeechRecognized; } catch { }
-                try { _engine.RecognizeAsyncCancel(); } catch { }
-                try { _engine.Dispose(); } catch { }
-                _engine = null;
+                try { _sapiEngine.RecognizeAsyncCancel(); } catch { }
+                try { _sapiEngine.Dispose(); } catch { }
+                _sapiEngine = null;
             }
         }
 
@@ -379,6 +584,7 @@ namespace DecklinkSwitcher
         private readonly MainWindow _main;
         private readonly Button _btnListen;
         private readonly Button _btnOnAir;
+        private readonly ComboBox _cmbEngine;
         private readonly ComboBox _cmbSource;
         private readonly ComboBox _cmbLang;
         private readonly TextBlock _txtStatus;
@@ -389,32 +595,32 @@ namespace DecklinkSwitcher
         {
             _main = main;
 
-            Title = "Live Captions — Real-Time Speech-to-Text (CC)";
-            Width = 560;
-            Height = 575;
+            Title = "Live Captions — Offline Whisper & Browser Speech-to-Text (CC)";
+            Width = 600;
+            Height = 620;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(18, 22, 32));
             Foreground = Brushes.White;
 
             var root = new StackPanel { Margin = new Thickness(14) };
 
-            // Top row: Source + Listen + On Air + Clear
-            var topBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10), VerticalAlignment = VerticalAlignment.Center };
-            topBar.Children.Add(new TextBlock { Text = "Audio Input:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4) });
+            // Row 0: Engine + Audio Input + Start/Stop + On Air + Clear
+            var topBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
 
-            _cmbSource = new ComboBox { Width = 132, Height = 28, Margin = new Thickness(0, 0, 8, 4) };
+            topBar.Children.Add(new TextBlock { Text = "Engine:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4) });
+            _cmbEngine = new ComboBox { Width = 122, Height = 28, Margin = new Thickness(0, 0, 8, 4) };
+            _cmbEngine.Items.Add("Whisper");
+            _cmbEngine.Items.Add("Windows Speech");
+            _cmbEngine.SelectedItem = MainWindow.CaptionsEngine.EngineMode;
+            if (_cmbEngine.SelectedIndex < 0) _cmbEngine.SelectedIndex = 0;
+            topBar.Children.Add(_cmbEngine);
+
+            topBar.Children.Add(new TextBlock { Text = "Input:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4) });
+            _cmbSource = new ComboBox { Width = 110, Height = 28, Margin = new Thickness(0, 0, 8, 4) };
             _cmbSource.Items.Add("Microphone");
             _cmbSource.Items.Add("PGM Audio");
             _cmbSource.SelectedItem = MainWindow.CaptionsInputMode;
             if (_cmbSource.SelectedIndex < 0) _cmbSource.SelectedIndex = 0;
-            _cmbSource.SelectionChanged += (_, __) =>
-            {
-                if (_loading) return;
-                MainWindow.CaptionsInputMode = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
-                _main.SaveCurrentSettings();
-                if (MainWindow.CaptionsEngine.IsListening)
-                    MainWindow.CaptionsEngine.Start(MainWindow.CaptionsInputMode, MainWindow.CaptionsLanguageCulture);
-            };
             topBar.Children.Add(_cmbSource);
 
             _btnListen = new Button { Height = 28, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 4), Foreground = Brushes.White, FontWeight = FontWeights.Bold, Cursor = Cursors.Hand };
@@ -423,13 +629,7 @@ namespace DecklinkSwitcher
                 if (MainWindow.CaptionsEngine.IsListening)
                     MainWindow.CaptionsEngine.Stop();
                 else
-                {
-                    MainWindow.CaptionsInputMode = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
-                    if (_cmbLang.SelectedItem is CaptionLanguageOption opt)
-                        MainWindow.CaptionsLanguageCulture = opt.CultureName;
-                    if (MainWindow.CaptionsEngine.Start(MainWindow.CaptionsInputMode, MainWindow.CaptionsLanguageCulture))
-                        _main.SetCaptionsOverlayActiveState(true);
-                }
+                    StartSelectedEngine();
                 RefreshButtons();
             };
             topBar.Children.Add(_btnListen);
@@ -448,41 +648,69 @@ namespace DecklinkSwitcher
 
             root.Children.Add(topBar);
 
-            // Language selector row
+            // Row 1: Language + Browser STT button
             var langRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             langRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             langRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            langRow.Children.Add(new TextBlock { Text = "Speech Language:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            langRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            langRow.Children.Add(new TextBlock { Text = "Language:", Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
 
-            _cmbLang = new ComboBox
-            {
-                Height = 26,
-                ToolTip = "Installed Windows Speech Recognition languages. Add more in Windows Settings → Time & Language → Speech."
-            };
-            var langs = LiveCaptionsEngine.ListInstalledLanguages();
-            foreach (var l in langs) _cmbLang.Items.Add(l);
-            var matchedLang = langs.Find(l => string.Equals(l.CultureName, MainWindow.CaptionsLanguageCulture, StringComparison.OrdinalIgnoreCase));
-            if (matchedLang != null) _cmbLang.SelectedItem = matchedLang;
-            else if (_cmbLang.Items.Count > 0) _cmbLang.SelectedIndex = 0;
-
-            _cmbLang.SelectionChanged += (_, __) =>
-            {
-                if (_loading || _cmbLang.SelectedItem is not CaptionLanguageOption opt) return;
-                MainWindow.CaptionsLanguageCulture = opt.CultureName;
-                _main.SaveCurrentSettings();
-                if (MainWindow.CaptionsEngine.IsListening)
-                    MainWindow.CaptionsEngine.Start(MainWindow.CaptionsInputMode, MainWindow.CaptionsLanguageCulture);
-            };
+            _cmbLang = new ComboBox { Height = 26, Margin = new Thickness(0, 0, 8, 0) };
+            foreach (var l in LiveCaptionsEngine.SupportedLanguages) _cmbLang.Items.Add(l);
+            var matched = Array.Find(LiveCaptionsEngine.SupportedLanguages,
+                l => string.Equals(l.Code, MainWindow.CaptionsLanguageCulture, StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(l.Bcp47, MainWindow.CaptionsLanguageCulture, StringComparison.OrdinalIgnoreCase));
+            _cmbLang.SelectedItem = matched ?? LiveCaptionsEngine.SupportedLanguages[0];
             Grid.SetColumn(_cmbLang, 1);
             langRow.Children.Add(_cmbLang);
+
+            var btnBrowserStt = new Button
+            {
+                Content = "🌐 Browser STT (Chrome/Edge)",
+                Height = 26,
+                Padding = new Thickness(9, 0, 9, 0),
+                Background = new SolidColorBrush(Color.FromRgb(14, 116, 144)),
+                Foreground = Brushes.White,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand,
+                ToolTip = "Opens Chrome/Edge Web Speech page (fast Marathi/Hindi/Indian mic captions) streaming straight to PGM"
+            };
+            btnBrowserStt.Click += (_, __) =>
+            {
+                string bcp = (_cmbLang.SelectedItem as CaptionLanguageOption)?.Bcp47 ?? "mr-IN";
+                _main.OpenBrowserCaptionsPage(bcp);
+            };
+            Grid.SetColumn(btnBrowserStt, 2);
+            langRow.Children.Add(btnBrowserStt);
             root.Children.Add(langRow);
 
+            void RestartIfListening()
+            {
+                if (_loading) return;
+                MainWindow.CaptionsInputMode = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
+                if (_cmbLang.SelectedItem is CaptionLanguageOption opt)
+                    MainWindow.CaptionsLanguageCulture = opt.Code;
+                _main.SaveCurrentSettings();
+                if (MainWindow.CaptionsEngine.IsListening)
+                    StartSelectedEngine();
+            }
+            _cmbEngine.SelectionChanged += (_, __) => RestartIfListening();
+            _cmbSource.SelectionChanged += (_, __) => RestartIfListening();
+            _cmbLang.SelectionChanged += (_, __) => RestartIfListening();
+
+            string? foundModel = LiveCaptionsEngine.FindWhisperModelPath();
             _txtStatus = new TextBlock
             {
-                Text = MainWindow.CaptionsEngine.IsListening ? $"Listening ({MainWindow.CaptionsEngine.InputMode})" : "Idle — click Start STT to begin real-time captions.",
+                Text = MainWindow.CaptionsEngine.IsListening
+                    ? $"Listening ({MainWindow.CaptionsEngine.EngineMode} • {MainWindow.CaptionsEngine.InputMode} • {MainWindow.CaptionsEngine.LanguageCode.ToUpperInvariant()})"
+                    : (foundModel != null
+                        ? $"Ready — Whisper model loaded: {Path.GetFileName(foundModel)} (offline Marathi/Hindi/English)."
+                        : "Whisper model missing in bin\\whisper\\ — click Download Small Model or use Browser STT."),
                 Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)),
                 FontSize = 11.5,
-                Margin = new Thickness(0, 0, 0, 8)
+                Margin = new Thickness(0, 0, 0, 8),
+                TextWrapping = TextWrapping.Wrap
             };
             root.Children.Add(_txtStatus);
 
@@ -495,11 +723,12 @@ namespace DecklinkSwitcher
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
+                FontFamily = new System.Windows.Media.FontFamily("Nirmala UI, Segoe UI"),
                 Background = new SolidColorBrush(Color.FromRgb(10, 14, 22)),
                 Foreground = Brushes.White,
                 BorderBrush = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
                 Padding = new Thickness(8),
-                Margin = new Thickness(0, 0, 0, 12)
+                Margin = new Thickness(0, 0, 0, 10)
             };
             _txtLivePreview.TextChanged += (_, __) =>
             {
@@ -526,11 +755,12 @@ namespace DecklinkSwitcher
                 ("Black", "#000000"), ("Slate", "#0F172A"), ("Navy", "#1E3A8A")
             }, hex => { if (!_loading) { MainWindow.CaptionsBgColorHex = hex; _main.RefreshCaptionsOverlayContent(save: true); } });
 
-            var bot = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+            var bot = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            bot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             bot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var btnExport = new Button { Content = "💾 Export Transcript (.txt)", Height = 30, Padding = new Thickness(12, 0, 12, 0), Background = new SolidColorBrush(Color.FromRgb(30, 64, 175)), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand };
+            var btnExport = new Button { Content = "💾 Export (.txt)", Height = 30, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 0), Background = new SolidColorBrush(Color.FromRgb(30, 64, 175)), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, Cursor = Cursors.Hand };
             btnExport.Click += (_, __) =>
             {
                 var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Export Live Captions Transcript", Filter = "Text Files (*.txt)|*.txt", FileName = $"captions_{DateTime.Now:yyyyMMdd_HHmmss}.txt" };
@@ -543,15 +773,68 @@ namespace DecklinkSwitcher
             Grid.SetColumn(btnExport, 0);
             bot.Children.Add(btnExport);
 
-            var btnClose = new Button { Content = "Close", Width = 86, Height = 30, Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Foreground = Brushes.White, Cursor = Cursors.Hand };
+            var btnSmallModel = new Button
+            {
+                Content = "⬇ Download Whisper Small (Better Marathi/Hindi, 466 MB)",
+                Height = 30,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                Foreground = Brushes.White,
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Cursor = Cursors.Hand
+            };
+            btnSmallModel.Click += async (_, __) =>
+            {
+                btnSmallModel.IsEnabled = false;
+                _txtStatus.Text = "Downloading ggml-small.bin (~466 MB)... please wait...";
+                try
+                {
+                    string dir = LiveCaptionsEngine.GetWhisperFolder();
+                    Directory.CreateDirectory(dir);
+                    string dst = Path.Combine(dir, "ggml-small.bin");
+                    using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+                    using var resp = await http.GetAsync("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin", HttpCompletionOption.ResponseHeadersRead);
+                    resp.EnsureSuccessStatusCode();
+                    await using var src = await resp.Content.ReadAsStreamAsync();
+                    await using var fs = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None);
+                    await src.CopyToAsync(fs);
+                    _txtStatus.Text = "Downloaded ggml-small.bin! Restart STT to use higher-accuracy model.";
+                }
+                catch (Exception ex)
+                {
+                    _txtStatus.Text = "Download failed: " + ex.Message;
+                }
+                finally
+                {
+                    btnSmallModel.IsEnabled = true;
+                }
+            };
+            Grid.SetColumn(btnSmallModel, 1);
+            bot.Children.Add(btnSmallModel);
+
+            var btnClose = new Button { Content = "Close", Width = 80, Height = 30, Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Foreground = Brushes.White, Cursor = Cursors.Hand };
             btnClose.Click += (_, __) => Close();
-            Grid.SetColumn(btnClose, 1);
+            Grid.SetColumn(btnClose, 2);
             bot.Children.Add(btnClose);
             root.Children.Add(bot);
 
             Content = root;
             _loading = false;
             RefreshButtons();
+        }
+
+        private void StartSelectedEngine()
+        {
+            string eng = _cmbEngine.SelectedItem?.ToString() ?? "Whisper";
+            string inp = _cmbSource.SelectedItem?.ToString() ?? "Microphone";
+            string lang = (_cmbLang.SelectedItem as CaptionLanguageOption)?.Code ?? "mr";
+            MainWindow.CaptionsInputMode = inp;
+            MainWindow.CaptionsLanguageCulture = lang;
+            _main.SaveCurrentSettings();
+            if (MainWindow.CaptionsEngine.Start(eng, inp, lang))
+                _main.SetCaptionsOverlayActiveState(true);
         }
 
         public void UpdateLiveText(string text)

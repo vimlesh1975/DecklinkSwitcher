@@ -243,7 +243,7 @@ namespace DecklinkSwitcher
                         }
                     }
                     await using var _ = stream;
-                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
+                    using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
 
                     string? requestLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(requestLine)) return;
@@ -290,6 +290,24 @@ namespace DecklinkSwitcher
                     if (path == "/" || path == "/index.html")
                     {
                         await SendResponseAsync(stream, "200 OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(HtmlPage), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/captions")
+                    {
+                        await SendResponseAsync(stream, "200 OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(CaptionsHtmlPage), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/captions")
+                    {
+                        string text = !string.IsNullOrWhiteSpace(body) ? body : ParseQueryString(query, "text");
+                        bool isFinal = ParseQueryString(query, "final") == "1";
+                        if (ParseQueryString(query, "clear") == "1")
+                        {
+                            MainWindow.CaptionsEngine.ClearNow();
+                        }
+                        else if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            MainWindow.CaptionsEngine.PushExternalCaption(text, isFinal);
+                        }
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
                     }
                     else if (path == "/api/state")
                     {
@@ -1429,6 +1447,120 @@ window.addEventListener('keydown', ev => {
   else if (ev.code === 'PageDown') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop += 180; }
   else if (ev.code === 'PageUp') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop -= 180; }
 });
+</script>
+</body>
+</html>";
+
+        private const string CaptionsHtmlPage = @"<!DOCTYPE html>
+<html lang=""en"">
+<head>
+<meta charset=""utf-8"">
+<meta name=""viewport"" content=""width=device-width,initial-scale=1"">
+<title>DeckLink Switcher — Live Browser Captions (STT)</title>
+<style>
+  body { margin:0; padding:20px; background:#0b1120; color:#f1f5f9; font-family:'Nirmala UI','Segoe UI',Arial,sans-serif; max-width:760px; margin:auto; }
+  h2 { color:#38bdf8; margin:0 0 12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+  select, button { height:38px; border-radius:6px; border:1px solid #334155; font-size:14px; padding:0 12px; }
+  select { background:#1e293b; color:#fff; }
+  button { cursor:pointer; font-weight:700; color:#fff; background:#2563eb; border:none; }
+  button.stop { background:#dc2626; }
+  button.sec { background:#475569; }
+  #status { font-size:13px; color:#93c5fd; margin-bottom:12px; }
+  #box { min-height:110px; background:#000; border:1px solid #334155; border-radius:8px; padding:16px; font-size:24px; line-height:1.4; text-align:center; }
+  #interim { color:#facc15; }
+  .hint { margin-top:14px; font-size:12px; color:#94a3b8; }
+</style>
+</head>
+<body>
+  <h2>💬 Live Browser Speech-to-Text → PGM Captions</h2>
+  <div class=""bar"">
+    <select id=""lang"">
+      <option value=""mr-IN"">Marathi (मराठी) [mr-IN]</option>
+      <option value=""hi-IN"">Hindi (हिन्दी) [hi-IN]</option>
+      <option value=""en-IN"">English (India) [en-IN]</option>
+      <option value=""en-US"">English (US) [en-US]</option>
+      <option value=""gu-IN"">Gujarati (ગુજરાતી) [gu-IN]</option>
+      <option value=""ta-IN"">Tamil (தமிழ்) [ta-IN]</option>
+      <option value=""te-IN"">Telugu (తెలుగు) [te-IN]</option>
+      <option value=""bn-IN"">Bengali (বাংলা) [bn-IN]</option>
+      <option value=""kn-IN"">Kannada (ಕನ್ನಡ) [kn-IN]</option>
+      <option value=""ml-IN"">Malayalam (മലയാളം) [ml-IN]</option>
+      <option value=""pa-IN"">Punjabi (ਪੰਜਾਬੀ) [pa-IN]</option>
+      <option value=""ur-IN"">Urdu (اردو) [ur-IN]</option>
+    </select>
+    <button id=""btnToggle"">🎤 Start Listening</button>
+    <button id=""btnClear"" class=""sec"">Clear PGM</button>
+  </div>
+  <div id=""status"">Ready — select language (e.g. Marathi) and click Start Listening in Chrome or Edge.</div>
+  <div id=""box""><span id=""finalTxt""></span> <span id=""interim""></span></div>
+  <div class=""hint"">Keep this tab open while speaking. All recognized speech is sent live to DeckLink Switcher PGM Captions.</div>
+<script>
+const params = new URLSearchParams(location.search);
+const langSel = document.getElementById('lang');
+if (params.get('lang')) langSel.value = params.get('lang');
+const btnToggle = document.getElementById('btnToggle');
+const statusEl = document.getElementById('status');
+const finalEl = document.getElementById('finalTxt');
+const interimEl = document.getElementById('interim');
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, running = false;
+
+async function pushCaption(text, isFinal) {
+  try {
+    await fetch('/api/captions?final=' + (isFinal ? '1' : '0'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      body: text
+    });
+  } catch (e) {}
+}
+
+document.getElementById('btnClear').onclick = async () => {
+  finalEl.textContent = ''; interimEl.textContent = '';
+  await fetch('/api/captions?clear=1', { method: 'POST' });
+};
+
+function startRec() {
+  if (!SR) { statusEl.textContent = 'Web Speech API not supported in this browser. Please open in Chrome or Edge.'; return; }
+  rec = new SR();
+  rec.lang = langSel.value;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onstart = () => { running = true; btnToggle.textContent = '■ Stop Listening'; btnToggle.classList.add('stop'); statusEl.textContent = 'Listening (' + rec.lang + ') — streaming live to PGM...'; };
+  rec.onerror = (e) => { statusEl.textContent = 'Speech error: ' + e.error; };
+  rec.onend = () => { if (running) { try { rec.start(); } catch {} } };
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const t = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) {
+        finalEl.textContent = t;
+        interimEl.textContent = '';
+        pushCaption(t, true);
+      } else {
+        interim += t;
+      }
+    }
+    if (interim) {
+      interimEl.textContent = interim;
+      pushCaption(interim, false);
+    }
+  };
+  rec.start();
+}
+
+function stopRec() {
+  running = false;
+  if (rec) { try { rec.stop(); } catch {} rec = null; }
+  btnToggle.textContent = '🎤 Start Listening';
+  btnToggle.classList.remove('stop');
+  statusEl.textContent = 'Stopped.';
+}
+
+btnToggle.onclick = () => running ? stopRec() : startRec();
+langSel.onchange = () => { if (running) { stopRec(); startRec(); } };
 </script>
 </body>
 </html>";

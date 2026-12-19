@@ -15,6 +15,7 @@
           "NAudio": "3.1.0",
           "System.Speech": "11.0.1",
           "Vortice.Direct3D11": "3.6.2",
+          "Whisper.net": "1.9.1",
           "YoutubeExplode": "6.6.3",
           "DeckLinkAPI.Interop": "1.0.0.0",
           "runtimepack.Microsoft.Windows.SDK.NET.Ref": "10.0.19041.57"
@@ -177,6 +178,15 @@
             "assemblyVersion": "3.10.1.0",
             "fileVersion": "3.10.1.0",
             "localPath": "LibVLCSharp.dll"
+          }
+        }
+      },
+      "Microsoft.Extensions.AI.Abstractions/10.2.0": {
+        "runtime": {
+          "lib/net10.0/Microsoft.Extensions.AI.Abstractions.dll": {
+            "assemblyVersion": "10.2.0.0",
+            "fileVersion": "10.200.26.6302",
+            "localPath": "Microsoft.Extensions.AI.Abstractions.dll"
           }
         }
       },
@@ -371,6 +381,18 @@
           }
         }
       },
+      "Whisper.net/1.9.1": {
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "10.2.0"
+        },
+        "runtime": {
+          "lib/net10.0/Whisper.net.dll": {
+            "assemblyVersion": "1.9.1.0",
+            "fileVersion": "1.9.1.0",
+            "localPath": "Whisper.net.dll"
+          }
+        }
+      },
       "YoutubeExplode/6.6.3": {
         "runtime": {
           "lib/net10.0/YoutubeExplode.dll": {
@@ -449,6 +471,13 @@
       "sha512": "sha512-6iSrYMk6RU8fyftdXrfR1TW3xpR/WhEmliORuWvAu2N05wECb8k2hykWiU53/1zqx616v/qUlDbJJyqv78MDkQ==",
       "path": "libvlcsharp/3.10.1",
       "hashPath": "libvlcsharp.3.10.1.nupkg.sha512"
+    },
+    "Microsoft.Extensions.AI.Abstractions/10.2.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-ONGlIBht0ygEdKc0bCt9XWUiq19/460dAu7fCKzPM34OFJSMQIohEDTJwjCJ8vVp8znNakloc9xFF9+R/eDCYQ==",
+      "path": "microsoft.extensions.ai.abstractions/10.2.0",
+      "hashPath": "microsoft.extensions.ai.abstractions.10.2.0.nupkg.sha512"
     },
     "NAudio/3.1.0": {
       "type": "package",
@@ -561,6 +590,13 @@
       "sha512": "sha512-+fS68BN4Kn1g+Roh7qnuBdXnVrfpr9DpwPMsqe27J04nDCFUuhEvo+T5PqXU1lZwn8sLlNayWCx/U6w4gWCvuA==",
       "path": "vortice.mathematics/1.9.2",
       "hashPath": "vortice.mathematics.1.9.2.nupkg.sha512"
+    },
+    "Whisper.net/1.9.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-82WAKyyMun44cAXE80sP7vIra1oYhbVp2WrnqJm0CISTfMAvint1k/umt0SvsQH+IkDyekZ3BgMdS3Rag9SZ5A==",
+      "path": "whisper.net/1.9.1",
+      "hashPath": "whisper.net.1.9.1.nupkg.sha512"
     },
     "YoutubeExplode/6.6.3": {
       "type": "package",
