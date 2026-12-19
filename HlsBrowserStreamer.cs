@@ -29,6 +29,11 @@ namespace DecklinkSwitcher
         private CancellationTokenSource? _cts;
         private volatile byte[]? _latestVideoFrame;
         private volatile bool _manualStop;
+        private volatile bool _pipesReady;
+        private int _fps = 25;
+        private long _totalAudioBytes;
+        private long _totalVideoFrames;
+        private readonly object _syncLock = new();
 
         public bool IsStreaming { get; private set; }
         public int Port { get; private set; } = 25100;
@@ -46,9 +51,13 @@ namespace DecklinkSwitcher
             if (IsStreaming) return true;
 
             Port = port > 0 ? port : 25100;
+            _fps = Math.Max(1, fps);
             LastError = "";
             _manualStop = false;
+            _pipesReady = false;
             _latestVideoFrame = null;
+            _totalAudioBytes = 0;
+            _totalVideoFrames = 0;
 
             try
             {
@@ -88,9 +97,9 @@ namespace DecklinkSwitcher
 
                 string args =
                     $"-hide_banner -loglevel warning " +
-                    $"-f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
-                    $"-f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
-                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p " +
+                    $"-thread_queue_size 1024 -f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
+                    $"-thread_queue_size 1024 -f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
+                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p -vsync cfr " +
                     $"-b:v 4500k -g {fps} -keyint_min {fps} -sc_threshold 0 " +
                     $"-c:a aac -b:a 128k -ar 48000 " +
                     $"-f hls -hls_time 1 -hls_list_size 5 -hls_flags delete_segments+omit_endlist+independent_segments " +
@@ -127,11 +136,31 @@ namespace DecklinkSwitcher
                 OnStateChanged?.Invoke(true);
                 OnLog?.Invoke($"[HLS] Browser/HLS Stream started on port {Port} (/stream.m3u8)");
 
+                var vConnTask = _videoPipe.WaitForConnectionAsync(ct);
+                var aConnTask = _audioPipe.WaitForConnectionAsync(ct);
+
                 Task.Run(async () =>
                 {
                     try
                     {
-                        await _videoPipe.WaitForConnectionAsync(ct);
+                        await Task.WhenAll(vConnTask, aConnTask);
+                        while (_videoQueue.TryTake(out _)) { }
+                        while (_audioQueue.TryTake(out _)) { }
+                        lock (_syncLock)
+                        {
+                            _totalAudioBytes = 0;
+                            _totalVideoFrames = 0;
+                            _pipesReady = true;
+                        }
+                    }
+                    catch { }
+                }, ct);
+
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await vConnTask;
                         while (!ct.IsCancellationRequested)
                         {
                             if (_videoQueue.TryTake(out byte[]? frame, 100, ct))
@@ -145,7 +174,7 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        await _audioPipe.WaitForConnectionAsync(ct);
+                        await aConnTask;
                         while (!ct.IsCancellationRequested)
                         {
                             if (_audioQueue.TryTake(out byte[]? aud, 100, ct))
@@ -153,23 +182,6 @@ namespace DecklinkSwitcher
                         }
                     }
                     catch { }
-                }, ct);
-
-                Task.Run(async () =>
-                {
-                    var sw = Stopwatch.StartNew();
-                    long idx = 0;
-                    double frameMs = 1000.0 / fps;
-                    while (!ct.IsCancellationRequested)
-                    {
-                        byte[]? latest = _latestVideoFrame;
-                        if (latest != null && _videoQueue.Count < 25)
-                            _videoQueue.TryAdd(latest);
-                        idx++;
-                        double sleep = idx * frameMs - sw.Elapsed.TotalMilliseconds;
-                        if (sleep > 1.5)
-                            await Task.Delay((int)sleep, ct);
-                    }
                 }, ct);
 
                 return true;
@@ -315,22 +327,45 @@ namespace DecklinkSwitcher
 
         public void PushFrame(byte[] audioBytes, byte[] uyvyBytes)
         {
-            if (!IsStreaming) return;
+            if (!IsStreaming || !_pipesReady) return;
+
+            byte[]? frameCopy = null;
             if (uyvyBytes != null && uyvyBytes.Length >= 1920 * 1080 * 2)
             {
-                byte[] copy = new byte[1920 * 1080 * 2];
-                Buffer.BlockCopy(uyvyBytes, 0, copy, 0, copy.Length);
-                _latestVideoFrame = copy;
+                frameCopy = new byte[1920 * 1080 * 2];
+                Buffer.BlockCopy(uyvyBytes, 0, frameCopy, 0, frameCopy.Length);
+                _latestVideoFrame = frameCopy;
             }
-            if (audioBytes != null && audioBytes.Length > 0 && _audioQueue.Count < 180)
+
+            if (audioBytes == null || audioBytes.Length == 0) return;
+
+            lock (_syncLock)
             {
-                _audioQueue.TryAdd(audioBytes);
+                if (!_pipesReady) return;
+                byte[]? vFrame = frameCopy ?? _latestVideoFrame;
+                if (vFrame == null) return; // Wait until first video frame arrives so A/V start at t=0 together
+
+                // Avoid unbounded drift if FFmpeg stalls temporarily
+                if (_audioQueue.Count >= 120 || _videoQueue.Count >= 20) return;
+
+                if (_audioQueue.TryAdd(audioBytes))
+                {
+                    _totalAudioBytes += audioBytes.Length;
+                    // 48 kHz * 2 ch * 2 bytes = 192,000 bytes/sec
+                    long targetVideoFrames = (_totalAudioBytes * _fps) / 192000;
+                    while (_totalVideoFrames < targetVideoFrames)
+                    {
+                        if (!_videoQueue.TryAdd(vFrame)) break;
+                        _totalVideoFrames++;
+                    }
+                }
             }
         }
 
         public void Stop()
         {
             _manualStop = true;
+            _pipesReady = false;
             IsStreaming = false;
             try { _cts?.Cancel(); } catch { }
             try { _listener?.Stop(); } catch { }
