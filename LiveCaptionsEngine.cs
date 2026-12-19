@@ -585,10 +585,17 @@ namespace DecklinkSwitcher
             if (string.IsNullOrWhiteSpace(txt)) return;
 
             string target = (TranslateToCode ?? "off").Trim().ToLowerInvariant();
-            bool shouldTranslate = !skipOnlineTranslate && target != "off" && isFinal;
+            bool translationActive = !skipOnlineTranslate && target != "off";
 
-            if (shouldTranslate)
+            if (translationActive)
             {
+                // In translation-only mode (Bilingual unchecked), never show untranslated interim words on PGM
+                if (!isFinal)
+                {
+                    if (BilingualMode) CommitCaptionText(txt, isFinal: false, rawBilingual: false);
+                    return;
+                }
+
                 string srcLang = LanguageCode;
                 bool bilingual = BilingualMode;
                 _ = Task.Run(async () =>
@@ -894,6 +901,7 @@ namespace DecklinkSwitcher
                 }
                 MainWindow.CaptionsBilingual = _chkBilingual.IsChecked == true;
                 MainWindow.CaptionsEngine.BilingualMode = MainWindow.CaptionsBilingual;
+                MainWindow.CaptionsEngine.ClearNow();
                 _main.SaveCurrentSettings();
                 if (MainWindow.CaptionsEngine.IsListening)
                     StartSelectedEngine();
