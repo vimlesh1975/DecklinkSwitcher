@@ -53,6 +53,7 @@ namespace DecklinkSwitcher
         };
 
         private static readonly HttpClient _translateHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
+        private static readonly SemaphoreSlim _whisperGlobalGate = new(1, 1);
         private readonly object _lock = new();
         private volatile bool _closed;
 
@@ -159,6 +160,7 @@ namespace DecklinkSwitcher
         };
 
         private static readonly HttpClient _translateHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
+        private static readonly SemaphoreSlim _whisperGlobalGate = new(1, 1);
         private readonly object _lock = new();
         private readonly object _whisperAudioLock = new();
         private readonly List<float> _whisperSamples = new();
@@ -227,35 +229,6 @@ namespace DecklinkSwitcher
             {
                 try
                 {
-                    OnStateChanged?.Invoke(false, $"Loading {Path.GetFileName(modelPath)} ({LanguageCode})...");
-
-                    var factory = WhisperFactory.FromPath(modelPath);
-                    var builder = factory.CreateBuilder()
-                        .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 6));
-
-                    bool whisperNativeToEnglish =
-                        string.Equals(TranslateToCode, "en", StringComparison.OrdinalIgnoreCase)
-                        && !BilingualMode
-                        && !string.Equals(LanguageCode, "en", StringComparison.OrdinalIgnoreCase);
-
-                    if (whisperNativeToEnglish)
-                    {
-                        builder = builder.WithTranslate();
-                    }
-                    else if (string.Equals(LanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
-                    {
-                        builder = builder.WithLanguageDetection();
-                    }
-                    else
-                    {
-                        builder = builder.WithLanguage(LanguageCode);
-                        string? scriptPrompt = GetScriptAnchorPrompt(LanguageCode);
-                        if (!string.IsNullOrEmpty(scriptPrompt))
-                            builder = builder.WithPrompt(scriptPrompt);
-                    }
-
-                    var processor = builder.Build();
-
                     lock (_whisperAudioLock) _whisperSamples.Clear();
 
                     if (string.Equals(InputMode, "Microphone", StringComparison.OrdinalIgnoreCase))
@@ -289,13 +262,16 @@ namespace DecklinkSwitcher
                     IsListening = true;
                     _lastSpeechTick = Stopwatch.GetTimestamp();
 
-                    // Worker owns factory & processor lifetime so native ggml-cpu-whisper.dll
-                    // is NEVER disposed while ProcessAsync is still executing.
-                    Task.Run(() => WhisperWorkerLoop(factory, processor, ct));
+                    string langSnap = LanguageCode;
+                    string transSnap = TranslateToCode;
+                    bool biSnap = BilingualMode;
+                    string inpSnap = InputMode;
 
-                    string transTag = string.Equals(TranslateToCode, "off", StringComparison.OrdinalIgnoreCase) ? "" : $" → {TranslateToCode.ToUpperInvariant()}";
-                    string modelTag = Path.GetFileNameWithoutExtension(modelPath).Replace("ggml-", "");
-                    OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {InputMode} • {LanguageCode.ToUpperInvariant()}{transTag}");
+                    OnStateChanged?.Invoke(true, $"Starting Whisper ({langSnap.ToUpperInvariant()})...");
+
+                    // Serialized via _whisperGlobalGate so two native ggml-cpu-whisper contexts NEVER overlap
+                    // and ProcessAsync is NEVER aborted mid-call before native threads exit.
+                    Task.Run(() => WhisperWorkerLoop(modelPath, langSnap, transSnap, biSnap, inpSnap, ct));
                     return true;
                 }
                 catch (Exception ex)
@@ -308,13 +284,52 @@ namespace DecklinkSwitcher
             }
         }
 
-        private async Task WhisperWorkerLoop(WhisperFactory factory, WhisperProcessor proc, CancellationToken ct)
+        private async Task WhisperWorkerLoop(string modelPath, string langCode, string translateTo, bool bilingual, string inputMode, CancellationToken ct)
         {
             const int targetChunkSamples = 16000 * 3; // 3.0 seconds @ 16kHz
             const int minChunkSamples = 16000 * 2;    // 2.0 seconds minimum
 
+            bool gateEntered = false;
+            WhisperFactory? factory = null;
+            WhisperProcessor? proc = null;
+
             try
             {
+                await _whisperGlobalGate.WaitAsync(ct);
+                gateEntered = true;
+                if (ct.IsCancellationRequested || !_whisperActive) return;
+
+                factory = WhisperFactory.FromPath(modelPath);
+                var builder = factory.CreateBuilder()
+                    .WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
+
+                bool whisperNativeToEnglish =
+                    string.Equals(translateTo, "en", StringComparison.OrdinalIgnoreCase)
+                    && !bilingual
+                    && !string.Equals(langCode, "en", StringComparison.OrdinalIgnoreCase);
+
+                if (whisperNativeToEnglish)
+                {
+                    builder = builder.WithTranslate();
+                }
+                else if (string.Equals(langCode, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    builder = builder.WithLanguageDetection();
+                }
+                else
+                {
+                    builder = builder.WithLanguage(langCode);
+                    string? scriptPrompt = GetScriptAnchorPrompt(langCode);
+                    if (!string.IsNullOrEmpty(scriptPrompt))
+                        builder = builder.WithPrompt(scriptPrompt);
+                }
+
+                proc = builder.Build();
+
+                string transTag = string.Equals(translateTo, "off", StringComparison.OrdinalIgnoreCase) ? "" : $" → {translateTo.ToUpperInvariant()}";
+                string modelTag = Path.GetFileNameWithoutExtension(modelPath).Replace("ggml-", "");
+                OnStateChanged?.Invoke(true, $"Whisper ({modelTag}) • {inputMode} • {langCode.ToUpperInvariant()}{transTag}");
+
                 while (!ct.IsCancellationRequested && _whisperActive)
                 {
                     try
@@ -326,12 +341,10 @@ namespace DecklinkSwitcher
                             if (_whisperSamples.Count >= targetChunkSamples)
                             {
                                 chunk = _whisperSamples.GetRange(0, targetChunkSamples).ToArray();
-                                // Keep 0.35s overlap so words on chunk boundary aren't clipped
                                 _whisperSamples.RemoveRange(0, targetChunkSamples - (int)(16000 * 0.35));
                             }
                             else if (_whisperSamples.Count >= minChunkSamples)
                             {
-                                // Check if tail 0.4s is quiet -> flush early for faster latency
                                 int tailStart = _whisperSamples.Count - (int)(16000 * 0.4);
                                 double tailSum = 0;
                                 for (int i = tailStart; i < _whisperSamples.Count; i++) tailSum += _whisperSamples[i] * _whisperSamples[i];
@@ -346,17 +359,17 @@ namespace DecklinkSwitcher
 
                         if (chunk == null || chunk.Length == 0) continue;
 
-                        // Energy VAD: skip silence to prevent Whisper hallucinations
                         double sumSq = 0;
                         for (int i = 0; i < chunk.Length; i++) sumSq += chunk[i] * chunk[i];
                         double rms = Math.Sqrt(sumSq / chunk.Length);
                         if (rms < 0.007) continue;
 
                         var sb = new StringBuilder();
-                        await foreach (var seg in proc.ProcessAsync(chunk, ct))
+                        // CRITICAL: Pass CancellationToken.None so native ggml-cpu-whisper.dll threads
+                        // always finish cleanly before proc/factory are disposed.
+                        await foreach (var seg in proc.ProcessAsync(chunk, CancellationToken.None))
                         {
-                            if (ct.IsCancellationRequested) break;
-                            string t = CleanWhisperText(seg.Text, LanguageCode);
+                            string t = CleanWhisperText(seg.Text, whisperNativeToEnglish ? "en" : langCode);
                             if (!string.IsNullOrWhiteSpace(t))
                             {
                                 if (sb.Length > 0) sb.Append(' ');
@@ -364,27 +377,29 @@ namespace DecklinkSwitcher
                             }
                         }
 
-                        if (ct.IsCancellationRequested) break;
+                        if (ct.IsCancellationRequested || !_whisperActive) break;
 
                         string finalTxt = sb.ToString().Trim();
                         if (!string.IsNullOrWhiteSpace(finalTxt))
                         {
-                            bool alreadyTranslatedByWhisper =
-                                string.Equals(TranslateToCode, "en", StringComparison.OrdinalIgnoreCase)
-                                && !BilingualMode
-                                && !string.Equals(LanguageCode, "en", StringComparison.OrdinalIgnoreCase);
-                            PushExternalCaption(finalTxt, isFinal: true, skipOnlineTranslate: alreadyTranslatedByWhisper);
+                            PushExternalCaption(finalTxt, isFinal: true, skipOnlineTranslate: whisperNativeToEnglish);
                         }
                     }
                     catch (OperationCanceledException) { break; }
                     catch { }
                 }
             }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                LastError = ex.Message;
+                OnStateChanged?.Invoke(false, "Whisper error: " + ex.Message);
+            }
             finally
             {
-                // Safely dispose native Whisper resources ONLY after ProcessAsync has completely returned
-                try { proc.Dispose(); } catch { }
-                try { factory.Dispose(); } catch { }
+                try { proc?.Dispose(); } catch { }
+                try { factory?.Dispose(); } catch { }
+                if (gateEntered) _whisperGlobalGate.Release();
             }
         }
 
