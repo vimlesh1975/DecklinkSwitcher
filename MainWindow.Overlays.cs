@@ -2020,6 +2020,7 @@ namespace DecklinkSwitcher
                 UpdateTickerPreviewElement();
                 UpdateBreakingNewsPreviewElement();
                 UpdateCreditsPreviewElement();
+                UpdateTeleprompterPreviewElement();
                 UpdateClockPreviewElement();
                 TickLowerThirdAndScoreboard();
             };
@@ -3615,6 +3616,50 @@ namespace DecklinkSwitcher
             System.Windows.Controls.Canvas.SetLeft(PreviewCreditsOverlay, roll.StartX / 4.0);
             System.Windows.Controls.Canvas.SetTop(PreviewCreditsOverlay, (1080.0 - offsetPx) / 4.0);
             PreviewCreditsOverlay.Visibility = Visibility.Visible;
+        }
+
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpTeleprompterPreview;
+        private PreparedCreditsRoll? _lastTeleprompterPreviewRoll;
+
+        internal void EnsureTeleprompterPreviewHook()
+        {
+            TeleprompterState.OnPgmStateChanged = () =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (TeleprompterState.ShowOnPgm) EnsureTickerPreviewTimer();
+                    UpdateTeleprompterPreviewElement();
+                }));
+            };
+        }
+
+        internal void UpdateTeleprompterPreviewElement()
+        {
+            if (PreviewTeleprompterOverlay == null) return;
+            var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
+            if (!TeleprompterState.ShowOnPgm || roll == null || roll.PreviewWidth <= 0 || roll.PreviewHeight <= 0)
+            {
+                PreviewTeleprompterOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_bmpTeleprompterPreview == null || _bmpTeleprompterPreview.PixelWidth != roll.PreviewWidth || _bmpTeleprompterPreview.PixelHeight != roll.PreviewHeight)
+            {
+                _bmpTeleprompterPreview = new System.Windows.Media.Imaging.WriteableBitmap(roll.PreviewWidth, roll.PreviewHeight, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                PreviewTeleprompterOverlay.Source = _bmpTeleprompterPreview;
+                _lastTeleprompterPreviewRoll = null;
+            }
+            if (!ReferenceEquals(_lastTeleprompterPreviewRoll, roll))
+            {
+                _bmpTeleprompterPreview.WritePixels(new Int32Rect(0, 0, roll.PreviewWidth, roll.PreviewHeight), roll.PreviewBgra, roll.PreviewWidth * 4, 0);
+                _lastTeleprompterPreviewRoll = roll;
+            }
+
+            PreviewTeleprompterOverlay.Width = roll.Width / 4.0;
+            PreviewTeleprompterOverlay.Height = roll.Height / 4.0;
+            PreviewTeleprompterOverlay.Opacity = 1.0;
+            System.Windows.Controls.Canvas.SetLeft(PreviewTeleprompterOverlay, roll.StartX / 4.0);
+            System.Windows.Controls.Canvas.SetTop(PreviewTeleprompterOverlay, (120.0 - offsetPx) / 4.0);
+            PreviewTeleprompterOverlay.Visibility = Visibility.Visible;
         }
 
         internal void SetCreditsOverlayActiveState(bool enabled)

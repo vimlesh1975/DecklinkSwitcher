@@ -1432,6 +1432,7 @@ namespace DecklinkSwitcher
                 TeleprompterState.FontSizePx = settings.TeleprompterFontSizePx;
                 TeleprompterState.MirrorHorizontal = settings.TeleprompterMirrorH;
                 if (!string.IsNullOrWhiteSpace(settings.TeleprompterAlignment)) TeleprompterState.TextAlignment = settings.TeleprompterAlignment;
+                EnsureTeleprompterPreviewHook();
                 ReplayEngine.MotionFlowInterpolation = settings.ReplayMotionFlow;
                 if (ChkReplayMotionFlow != null) ChkReplayMotionFlow.IsChecked = settings.ReplayMotionFlow;
                 ColorGradeEngine.LoadAll(settings.SourceColorGrades);

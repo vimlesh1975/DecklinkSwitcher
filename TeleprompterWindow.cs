@@ -41,6 +41,7 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
         private static bool _isPlaying = false;
         private static bool _showOnPgm = false;
         private static long _resetSeq = 0;
+        public static Action? OnPgmStateChanged;
         private static PreparedCreditsRoll? _pgmRoll;
         private static bool _pgmDirty = true;
         private static double _pgmOffsetPx = 0.0;
@@ -92,7 +93,11 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
         public static bool ShowOnPgm
         {
             get { lock (_lock) return _showOnPgm; }
-            set { lock (_lock) { _showOnPgm = value; if (value) _pgmDirty = true; _pgmLastTick = Stopwatch.GetTimestamp(); } }
+            set
+            {
+                lock (_lock) { _showOnPgm = value; if (value) _pgmDirty = true; _pgmLastTick = Stopwatch.GetTimestamp(); }
+                OnPgmStateChanged?.Invoke();
+            }
         }
 
         public static long ResetSeq => Interlocked.Read(ref _resetSeq);
@@ -118,7 +123,7 @@ Union Minister Prakash Javadekar has stated that to further strengthen the India
                 _pgmLastTick = now;
                 if (_isPlaying && _pgmRoll != null)
                 {
-                    int span = 1080 + _pgmRoll.Height;
+                    int span = Math.Max(1, _pgmRoll.Height + 120);
                     _pgmOffsetPx = (_pgmOffsetPx + _speedPx * dt) % span;
                 }
                 return (_pgmRoll, _pgmOffsetPx);

@@ -1111,7 +1111,7 @@ namespace DecklinkSwitcher
             var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
-            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int screenTopY = (int)Math.Round(120.0 - offsetPx);
             int yStart = Math.Max(0, screenTopY);
             int yEnd = Math.Min(1080, screenTopY + roll.Height);
             if (yStart >= yEnd) return;
@@ -1153,7 +1153,7 @@ namespace DecklinkSwitcher
             var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
-            int screenTopY = (int)Math.Round(1080.0 - offsetPx);
+            int screenTopY = (int)Math.Round(120.0 - offsetPx);
             int yStart = Math.Max(0, screenTopY);
             int yEnd = Math.Min(1080, screenTopY + roll.Height);
             if (yStart >= yEnd) return;
