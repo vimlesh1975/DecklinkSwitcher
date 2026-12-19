@@ -1111,6 +1111,10 @@ namespace DecklinkSwitcher
             var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
+            int opScale = (int)Math.Round(Math.Clamp(TeleprompterState.OpacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+            bool mirror = TeleprompterState.MirrorHorizontal;
+
             int screenTopY = (int)Math.Round(120.0 - offsetPx);
             int yStart = Math.Max(0, screenTopY);
             int yEnd = Math.Min(1080, screenTopY + roll.Height);
@@ -1124,10 +1128,10 @@ namespace DecklinkSwitcher
                     byte* dstRow = uyvyBuffer + (sy * 1920 + roll.StartX) * 2;
                     for (int lx = 0; lx + 1 < roll.Width; lx += 2)
                     {
-                        int idx0 = srcRow + lx;
-                        int idx1 = idx0 + 1;
-                        int a0 = pA[idx0];
-                        int a1 = pA[idx1];
+                        int idx0 = mirror ? (srcRow + (roll.Width - 1 - lx)) : (srcRow + lx);
+                        int idx1 = mirror ? (srcRow + (roll.Width - 2 - lx)) : (srcRow + lx + 1);
+                        int a0 = (pA[idx0] * opScale) / 255;
+                        int a1 = (pA[idx1] * opScale) / 255;
                         if ((a0 | a1) == 0) continue;
 
                         int d = lx * 2;
@@ -1153,6 +1157,10 @@ namespace DecklinkSwitcher
             var (roll, offsetPx) = TeleprompterState.GetPgmRenderState();
             if (roll == null || roll.Width <= 0 || roll.Height <= 0) return;
 
+            int opScale = (int)Math.Round(Math.Clamp(TeleprompterState.OpacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+            bool mirror = TeleprompterState.MirrorHorizontal;
+
             int screenTopY = (int)Math.Round(120.0 - offsetPx);
             int yStart = Math.Max(0, screenTopY);
             int yEnd = Math.Min(1080, screenTopY + roll.Height);
@@ -1166,8 +1174,8 @@ namespace DecklinkSwitcher
                     byte* dstRow = bgraBuffer + (sy * 1920 + roll.StartX) * 4;
                     for (int lx = 0; lx < roll.Width; lx++)
                     {
-                        int idx = srcRow + lx;
-                        byte a = pA[idx];
+                        int idx = mirror ? (srcRow + (roll.Width - 1 - lx)) : (srcRow + lx);
+                        byte a = (byte)((pA[idx] * opScale) / 255);
                         if (a > 0)
                             BlendYuvPixelOntoBgra(dstRow + lx * 4, pY[idx], pU[idx], pV[idx], a);
                     }

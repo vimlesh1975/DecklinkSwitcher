@@ -622,6 +622,12 @@ namespace DecklinkSwitcher
                     settings.TeleprompterFontSizePx = TeleprompterState.FontSizePx;
                     settings.TeleprompterMirrorH = TeleprompterState.MirrorHorizontal;
                     settings.TeleprompterAlignment = TeleprompterState.TextAlignment;
+                    settings.TeleprompterWidthPercent = TeleprompterState.WidthPercent;
+                    settings.TeleprompterOpacityPercent = TeleprompterState.OpacityPercent;
+                    settings.TeleprompterBgColorHex = TeleprompterState.BgColorHex;
+                    settings.TeleprompterTextColorHex = TeleprompterState.TextColorHex;
+                    settings.TeleprompterFontFamily = TeleprompterState.FontFamily;
+                    settings.TeleprompterTransparentBg = TeleprompterState.TransparentBg;
                     settings.ReplayMotionFlow = ReplayEngine.MotionFlowInterpolation;
                     settings.SourceColorGrades = ColorGradeEngine.ExportAll();
                     settings.PgmColorGradeAfterDsk = ColorGradeEngine.PgmAfterDsk;
@@ -1432,6 +1438,12 @@ namespace DecklinkSwitcher
                 TeleprompterState.FontSizePx = settings.TeleprompterFontSizePx;
                 TeleprompterState.MirrorHorizontal = settings.TeleprompterMirrorH;
                 if (!string.IsNullOrWhiteSpace(settings.TeleprompterAlignment)) TeleprompterState.TextAlignment = settings.TeleprompterAlignment;
+                TeleprompterState.WidthPercent = settings.TeleprompterWidthPercent;
+                TeleprompterState.OpacityPercent = settings.TeleprompterOpacityPercent;
+                if (!string.IsNullOrWhiteSpace(settings.TeleprompterBgColorHex)) TeleprompterState.BgColorHex = settings.TeleprompterBgColorHex;
+                if (!string.IsNullOrWhiteSpace(settings.TeleprompterTextColorHex)) TeleprompterState.TextColorHex = settings.TeleprompterTextColorHex;
+                if (!string.IsNullOrWhiteSpace(settings.TeleprompterFontFamily)) TeleprompterState.FontFamily = settings.TeleprompterFontFamily;
+                TeleprompterState.TransparentBg = settings.TeleprompterTransparentBg;
                 EnsureTeleprompterPreviewHook();
                 ReplayEngine.MotionFlowInterpolation = settings.ReplayMotionFlow;
                 if (ChkReplayMotionFlow != null) ChkReplayMotionFlow.IsChecked = settings.ReplayMotionFlow;

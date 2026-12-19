@@ -54,6 +54,12 @@ namespace DecklinkSwitcher
         public double TeleprompterFontSizePx { get; set; } = 52.0;
         public bool TeleprompterMirrorH { get; set; } = false;
         public string TeleprompterAlignment { get; set; } = "Center";
+        public double TeleprompterWidthPercent { get; set; } = 85.0;
+        public double TeleprompterOpacityPercent { get; set; } = 90.0;
+        public string TeleprompterBgColorHex { get; set; } = "#0F172A";
+        public string TeleprompterTextColorHex { get; set; } = "#FFFFFF";
+        public string TeleprompterFontFamily { get; set; } = "Segoe UI";
+        public bool TeleprompterTransparentBg { get; set; } = false;
         public bool ReplayMotionFlow { get; set; } = true;
         public System.Collections.Generic.Dictionary<string, ColorGradeConfig> SourceColorGrades { get; set; } = new();
         public bool PgmColorGradeAfterDsk { get; set; } = true;

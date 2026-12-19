@@ -3656,7 +3656,11 @@ namespace DecklinkSwitcher
 
             PreviewTeleprompterOverlay.Width = roll.Width / 4.0;
             PreviewTeleprompterOverlay.Height = roll.Height / 4.0;
-            PreviewTeleprompterOverlay.Opacity = 1.0;
+            PreviewTeleprompterOverlay.Opacity = Math.Clamp(TeleprompterState.OpacityPercent, 0.0, 100.0) / 100.0;
+            PreviewTeleprompterOverlay.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+            PreviewTeleprompterOverlay.RenderTransform = TeleprompterState.MirrorHorizontal
+                ? new System.Windows.Media.ScaleTransform(-1, 1)
+                : System.Windows.Media.Transform.Identity;
             System.Windows.Controls.Canvas.SetLeft(PreviewTeleprompterOverlay, roll.StartX / 4.0);
             System.Windows.Controls.Canvas.SetTop(PreviewTeleprompterOverlay, (120.0 - offsetPx) / 4.0);
             PreviewTeleprompterOverlay.Visibility = Visibility.Visible;
