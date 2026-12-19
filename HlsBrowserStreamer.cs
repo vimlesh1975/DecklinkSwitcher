@@ -97,9 +97,9 @@ namespace DecklinkSwitcher
 
                 string args =
                     $"-hide_banner -loglevel warning " +
-                    $"-thread_queue_size 1024 -f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
-                    $"-thread_queue_size 1024 -f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
-                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p -vsync cfr " +
+                    $"-probesize 32 -analyzeduration 0 -thread_queue_size 1024 -f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
+                    $"-probesize 32 -analyzeduration 0 -thread_queue_size 1024 -f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
+                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p " +
                     $"-b:v 4500k -g {fps} -keyint_min {fps} -sc_threshold 0 " +
                     $"-c:a aac -b:a 128k -ar 48000 " +
                     $"-f hls -hls_time 1 -hls_list_size 5 -hls_flags delete_segments+omit_endlist+independent_segments " +
@@ -143,24 +143,15 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        await Task.WhenAll(vConnTask, aConnTask);
-                        while (_videoQueue.TryTake(out _)) { }
-                        while (_audioQueue.TryTake(out _)) { }
-                        lock (_syncLock)
-                        {
-                            _totalAudioBytes = 0;
-                            _totalVideoFrames = 0;
-                            _pipesReady = true;
-                        }
-                    }
-                    catch { }
-                }, ct);
-
-                Task.Run(async () =>
-                {
-                    try
-                    {
                         await vConnTask;
+                        // Feed probe frames until audioPipe connects so FFmpeg never stalls probing input 0
+                        byte[] probeFrame = _latestVideoFrame ?? CreateBlackUyvy1080();
+                        while (!ct.IsCancellationRequested && !_pipesReady)
+                        {
+                            await _videoPipe.WriteAsync(probeFrame, 0, probeFrame.Length, ct);
+                            if (!_pipesReady) await Task.Delay(20, ct);
+                        }
+
                         while (!ct.IsCancellationRequested)
                         {
                             if (_videoQueue.TryTake(out byte[]? frame, 100, ct))
@@ -175,6 +166,14 @@ namespace DecklinkSwitcher
                     try
                     {
                         await aConnTask;
+                        while (_videoQueue.TryTake(out _)) { }
+                        while (_audioQueue.TryTake(out _)) { }
+                        lock (_syncLock)
+                        {
+                            _totalAudioBytes = 0;
+                            _totalVideoFrames = 0;
+                            _pipesReady = true;
+                        }
                         while (!ct.IsCancellationRequested)
                         {
                             if (_audioQueue.TryTake(out byte[]? aud, 100, ct))
@@ -324,6 +323,19 @@ namespace DecklinkSwitcher
   </script>
 </body>
 </html>";
+
+        private static byte[] CreateBlackUyvy1080()
+        {
+            byte[] buf = new byte[1920 * 1080 * 2];
+            for (int i = 0; i < buf.Length; i += 4)
+            {
+                buf[i] = 128;
+                buf[i + 1] = 16;
+                buf[i + 2] = 128;
+                buf[i + 3] = 16;
+            }
+            return buf;
+        }
 
         public void PushFrame(byte[] audioBytes, byte[] uyvyBytes)
         {
