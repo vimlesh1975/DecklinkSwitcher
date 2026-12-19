@@ -204,6 +204,7 @@ namespace DecklinkSwitcher
             if (CmbIsoSource == null) return;
             string current = CmbIsoSource.SelectedItem?.ToString() ?? IsoRecordingSourceKey;
             CmbIsoSource.Items.Clear();
+            CmbIsoSource.Items.Add(OutputManager.CleanFeedSourceKey);
             foreach (var s in BuildCompositeSourceList())
             {
                 if (!string.IsNullOrWhiteSpace(s))
@@ -611,14 +612,56 @@ namespace DecklinkSwitcher
                 : "DeckLink SDI Fill + Key disabled (normal PGM output).";
         }
 
+        private void ChkRecCleanFeed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkRecCleanFeed?.IsChecked == true;
+            OutputManager.RecordCleanFeed = enabled;
+
+            var settings = AppSettings.Load();
+            settings.RecordCleanFeed = enabled;
+            settings.Save();
+
+            TxtStatus.Text = enabled
+                ? "Local Recording: Clean Feed (No DSK Overlays) enabled."
+                : "Local Recording: Normal PGM (with DSK overlays).";
+        }
+
+        private void ChkNdiCleanFeed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkNdiCleanFeed?.IsChecked == true;
+            OutputManager.NdiCleanFeed = enabled;
+            if (enabled && ChkNdiFillKey?.IsChecked == true)
+            {
+                ChkNdiFillKey.IsChecked = false;
+                NdiOut.FillKeyAlphaMode = false;
+            }
+
+            var settings = AppSettings.Load();
+            settings.NdiCleanFeed = enabled;
+            if (enabled) settings.NdiFillKeyMode = false;
+            settings.Save();
+
+            TxtStatus.Text = enabled
+                ? "NDI Output: Clean Feed (No DSK Overlays) enabled."
+                : "NDI Output: Normal PGM (with DSK overlays).";
+        }
+
         private void ChkNdiFillKey_Changed(object sender, RoutedEventArgs e)
         {
             if (!IsLoaded) return;
             bool enabled = ChkNdiFillKey?.IsChecked == true;
             NdiOut.FillKeyAlphaMode = enabled;
+            if (enabled && ChkNdiCleanFeed?.IsChecked == true)
+            {
+                ChkNdiCleanFeed.IsChecked = false;
+                OutputManager.NdiCleanFeed = false;
+            }
 
             var settings = AppSettings.Load();
             settings.NdiFillKeyMode = enabled;
+            if (enabled) settings.NdiCleanFeed = false;
             settings.Save();
 
             TxtStatus.Text = enabled

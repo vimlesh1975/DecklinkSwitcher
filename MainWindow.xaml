@@ -1647,6 +1647,7 @@
                                     <TextBox Name="TxtRecordingIntervalSec" Text="60" Height="26" FontSize="11" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center" TextChanged="TxtRecordingIntervalSec_TextChanged"/>
                                 </StackPanel>
                             </Grid>
+                            <CheckBox Name="ChkRecCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkRecCleanFeed_Changed" Unchecked="ChkRecCleanFeed_Changed" ToolTip="Record switched PGM video without DSK overlays (Logo, Lower Third, Ticker, Clock, LIVE, Location, etc.)."/>
                             <Button Name="BtnRecord" Content="START RECORDING" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnRecord_Click" FontWeight="Black" Cursor="Hand"/>
                             <TextBlock Name="TxtRecordTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -1710,7 +1711,8 @@
                                 <TextBlock Grid.Column="0" Text="Stream Name:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
                                 <TextBox Name="TxtNdiName" Grid.Column="2" Text="DeckLink Switcher - Program" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
                             </Grid>
-                            <CheckBox Name="ChkNdiFillKey" Content="Fill + Key (BGRA Alpha CG)" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,8" Checked="ChkNdiFillKey_Changed" Unchecked="ChkNdiFillKey_Changed" ToolTip="Sends active DSK/CG overlays with transparent Alpha channel (BGRA) over NDI instead of full PGM video."/>
+                            <CheckBox Name="ChkNdiFillKey" Content="Fill + Key (BGRA Alpha CG)" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,4" Checked="ChkNdiFillKey_Changed" Unchecked="ChkNdiFillKey_Changed" ToolTip="Sends active DSK/CG overlays with transparent Alpha channel (BGRA) over NDI instead of full PGM video."/>
+                            <CheckBox Name="ChkNdiCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkNdiCleanFeed_Changed" Unchecked="ChkNdiCleanFeed_Changed" ToolTip="Send switched PGM video over NDI without DSK overlays."/>
                             <Button Name="BtnNdi" Content="START NDI" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnNdi_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>

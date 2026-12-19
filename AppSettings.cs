@@ -59,6 +59,8 @@ namespace DecklinkSwitcher
         public bool PgmColorGradeAfterDsk { get; set; } = true;
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
+        public bool RecordCleanFeed { get; set; } = false;
+        public bool NdiCleanFeed { get; set; } = false;
         public string SrtMode { get; set; } = "Caller";
         public string SrtHost { get; set; } = "127.0.0.1";
         public int SrtPort { get; set; } = 9000;

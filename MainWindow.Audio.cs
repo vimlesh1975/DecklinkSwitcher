@@ -881,8 +881,10 @@ namespace DecklinkSwitcher
 
             if (isoActive)
             {
+                bool isoIsCleanFeed = string.Equals(isoVidKey, OutputManager.CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase);
                 byte[] isoAudBytes = new byte[totalSamples * 2];
-                if (string.Equals(isoAudPref, "PGM Audio", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(isoAudPref, "PGM Audio", StringComparison.OrdinalIgnoreCase)
+                    || (isoIsCleanFeed && string.Equals(isoAudPref, "Follow Video Source", StringComparison.OrdinalIgnoreCase)))
                 {
                     System.Runtime.InteropServices.Marshal.Copy(outBuffer, isoAudBytes, 0, isoAudBytes.Length);
                 }
@@ -899,7 +901,9 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(isoPcm, 0, isoAudBytes, 0, isoAudBytes.Length);
                 }
 
-                byte[]? isoUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(isoVidKey);
+                byte[]? isoUyvy = isoIsCleanFeed
+                    ? OutputManager.LatestCleanFeedUyvy
+                    : CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(isoVidKey);
                 if (isoUyvy != null)
                 {
                     IsoRecorder.PushFrame(isoAudBytes, isoUyvy);

@@ -1671,8 +1671,12 @@ namespace DecklinkSwitcher
                 TxtNdiName.Text = string.IsNullOrWhiteSpace(settings.NdiStreamName) ? "DeckLink Switcher - Program" : settings.NdiStreamName;
                 DeckLinkFillKeyMode = settings.DeckLinkFillKeyMode;
                 NdiOut.FillKeyAlphaMode = settings.NdiFillKeyMode;
+                OutputManager.RecordCleanFeed = settings.RecordCleanFeed;
+                OutputManager.NdiCleanFeed = settings.NdiCleanFeed && !settings.NdiFillKeyMode;
                 if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
+                if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;
+                if (ChkNdiCleanFeed != null) ChkNdiCleanFeed.IsChecked = OutputManager.NdiCleanFeed;
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

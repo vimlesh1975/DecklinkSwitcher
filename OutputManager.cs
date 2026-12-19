@@ -24,8 +24,35 @@ namespace DecklinkSwitcher
         public static readonly InstantReplayEngine ReplayEngine = new InstantReplayEngine();
         public static readonly SrtStreamer SrtOut = new SrtStreamer();
 
+        public const string CleanFeedSourceKey = "Clean Feed (PGM No DSK)";
+        public static volatile bool RecordCleanFeed = false;
+        public static volatile bool NdiCleanFeed = false;
+        private static byte[]? _cleanFeedUyvy;
+        public static volatile byte[]? LatestCleanFeedUyvy;
+
         private static byte[][]? _ndiBgraRing;
         private static int _ndiBgraRingIdx = 0;
+
+        public static bool NeedsCleanFeedSnapshot()
+        {
+            return (MainWindow.LclRecorder.IsRecording && RecordCleanFeed)
+                || (MainWindow.NdiOut.IsRunning && !MainWindow.NdiOut.FillKeyAlphaMode && NdiCleanFeed)
+                || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static unsafe void CaptureCleanFeedSnapshot(byte* uyvyBuffer)
+        {
+            if (uyvyBuffer == null || !NeedsCleanFeedSnapshot()) return;
+            int len = 1920 * 1080 * 2;
+            if (_cleanFeedUyvy == null || _cleanFeedUyvy.Length != len)
+                _cleanFeedUyvy = new byte[len];
+            fixed (byte* dst = _cleanFeedUyvy)
+            {
+                Buffer.MemoryCopy(uyvyBuffer, dst, len, len);
+                ProgramCompositor.ApplyFtbUyvy(dst);
+            }
+            LatestCleanFeedUyvy = _cleanFeedUyvy;
+        }
 
         public static void StopAllOutputs()
         {
@@ -79,7 +106,11 @@ namespace DecklinkSwitcher
                     if (MainWindow.YtStreamer.IsStreaming) MainWindow.YtStreamer.PushFrame(audBytes, uyvyBytes);
                     if (MainWindow.YtStreamer2.IsStreaming) MainWindow.YtStreamer2.PushFrame(audBytes, uyvyBytes);
                     if (MainWindow.FbStreamer.IsStreaming) MainWindow.FbStreamer.PushFrame(audBytes, uyvyBytes);
-                    if (MainWindow.LclRecorder.IsRecording) MainWindow.LclRecorder.PushFrame(audBytes, uyvyBytes);
+                    if (MainWindow.LclRecorder.IsRecording)
+                    {
+                        byte[] recFrame = (RecordCleanFeed && LatestCleanFeedUyvy != null) ? LatestCleanFeedUyvy : uyvyBytes;
+                        MainWindow.LclRecorder.PushFrame(audBytes, recFrame);
+                    }
                     if (MainWindow.NdiOut.IsRunning)
                     {
                         if (MainWindow.NdiOut.FillKeyAlphaMode)
@@ -96,7 +127,8 @@ namespace DecklinkSwitcher
                         }
                         else
                         {
-                            MainWindow.NdiOut.PushFrame(audBytes, uyvyBytes);
+                            byte[] ndiFrame = (NdiCleanFeed && LatestCleanFeedUyvy != null) ? LatestCleanFeedUyvy : uyvyBytes;
+                            MainWindow.NdiOut.PushFrame(audBytes, ndiFrame);
                         }
                     }
                     if (MainWindow.SrtOut.IsStreaming) MainWindow.SrtOut.PushFrame(audBytes, uyvyBytes);
