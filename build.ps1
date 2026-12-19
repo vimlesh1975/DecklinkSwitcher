@@ -1,5 +1,6 @@
 param(
-    [string]$Configuration = "Release"
+    [string]$Configuration = "Release",
+    [switch]$NoLaunch
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +29,7 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$destExe = $null
 $origExe = Join-Path $binDir "DecklinkSwitcher.exe"
 if (Test-Path $origExe) {
     $timestamp = Get-Date -Format "dd-MM-yyyy_HH-mm-ss"
@@ -66,4 +68,9 @@ if ($Configuration -ne "Debug" -and (Test-Path $debugBinDir)) {
             Write-Host "Copied $extFile to $Configuration output." -ForegroundColor Green
         }
     }
+}
+
+if (-not $NoLaunch -and $destExe -and (Test-Path $destExe)) {
+    Write-Host "Launching $destExe..." -ForegroundColor Cyan
+    Start-Process -FilePath $destExe -WorkingDirectory $binDir
 }

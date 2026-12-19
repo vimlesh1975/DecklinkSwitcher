@@ -293,8 +293,8 @@
             
             <!-- Output Preview -->
             <Border Grid.Row="0" Style="{StaticResource MixerPanel}" Background="{DynamicResource PgmSectionBg}" BorderBrush="{DynamicResource PgmSectionBorder}" BorderThickness="1.5" Margin="0,0,0,16">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly">
-                <StackPanel Orientation="Vertical">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly" HorizontalContentAlignment="Center">
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- LEFT: TABBED OVERLAYS (NDI CG / HTML CG / LOGO) -->
                     <TabControl Width="264" Margin="0,0,10,0" SelectedIndex="2" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
@@ -601,6 +601,26 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
+
+                                    <!-- RIGHT SIDE (INSIDE PVW/PGM CARD): ON AIR INDICATOR & SHORTCUTS -->
+                                    <StackPanel Orientation="Vertical" Margin="10,0,0,0" VerticalAlignment="Top" Width="236">
+                                        <Border Background="{DynamicResource PanelBg}" BorderBrush="#d32f2f" BorderThickness="1.5" CornerRadius="8" Padding="10,7">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="● ON AIR (PGM)" FontSize="10" FontWeight="Black" Foreground="#ef4444" Margin="0,0,0,2"/>
+                                                    <TextBlock Name="TxtPgmActiveSource" Text="Color Bars" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Name="TxtPgmMultiBoxSources" Text="" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                                </StackPanel>
+                                                <TextBlock Name="TxtPgmSourceNumber" Grid.Column="1" Text="" FontSize="28" FontWeight="Black" Foreground="#93c5fd" VerticalAlignment="Center" Margin="10,0,2,0" Visibility="Collapsed"/>
+                                            </Grid>
+                                        </Border>
+                                        <CheckBox Name="ChkNumericShortcuts" Content="1-0 Number Key Source Shortcuts" IsChecked="True" Margin="2,8,0,0" Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold" Focusable="False" Cursor="Hand" Checked="ChkNumericShortcuts_Changed" Unchecked="ChkNumericShortcuts_Changed"/>
+                                        <CheckBox Name="ChkPvwMode" Content="Preview (PVW) Bus Mode (Space = AUTO)" IsChecked="True" Margin="2,6,0,0" Foreground="#4ade80" FontSize="11" FontWeight="SemiBold" Focusable="False" Cursor="Hand" Checked="ChkPvwMode_Changed" Unchecked="ChkPvwMode_Changed"/>
+                                    </StackPanel>
                                 </StackPanel>
 
                                 <!-- TRANSITION & AUDIO CONTROLS -->
@@ -696,30 +716,10 @@
                         </Border>
 
                     </StackPanel>
-
-                    <!-- RIGHT: ON AIR INDICATOR & SHORTCUTS -->
-                    <StackPanel Orientation="Vertical" Margin="10,0,0,0" VerticalAlignment="Top" Width="236">
-                        <Border Background="{DynamicResource PanelBg}" BorderBrush="#d32f2f" BorderThickness="1.5" CornerRadius="8" Padding="10,7">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="● ON AIR (PGM)" FontSize="10" FontWeight="Black" Foreground="#ef4444" Margin="0,0,0,2"/>
-                                    <TextBlock Name="TxtPgmActiveSource" Text="Color Bars" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Name="TxtPgmMultiBoxSources" Text="" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
-                                </StackPanel>
-                                <TextBlock Name="TxtPgmSourceNumber" Grid.Column="1" Text="" FontSize="28" FontWeight="Black" Foreground="#93c5fd" VerticalAlignment="Center" Margin="10,0,2,0" Visibility="Collapsed"/>
-                            </Grid>
-                        </Border>
-                        <CheckBox Name="ChkNumericShortcuts" Content="1-0 Number Key Source Shortcuts" IsChecked="True" Margin="2,8,0,0" Foreground="{DynamicResource TextPrimary}" FontSize="11" FontWeight="SemiBold" Focusable="False" Cursor="Hand" Checked="ChkNumericShortcuts_Changed" Unchecked="ChkNumericShortcuts_Changed"/>
-                        <CheckBox Name="ChkPvwMode" Content="Preview (PVW) Bus Mode (Space = AUTO)" IsChecked="True" Margin="2,6,0,0" Foreground="#4ade80" FontSize="11" FontWeight="SemiBold" Focusable="False" Cursor="Hand" Checked="ChkPvwMode_Changed" Unchecked="ChkPvwMode_Changed"/>
-                    </StackPanel>
                     </StackPanel>
 
-                    <!-- FULL-WIDTH PGM DSK OVERLAYS BAR -->
-                    <Border Margin="0,8,0,0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="8" Padding="7,6" HorizontalAlignment="Stretch">
+                    <!-- PGM DSK OVERLAYS BAR -->
+                    <Border Margin="0,8,0,0" Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="8" Padding="7,6" HorizontalAlignment="Center">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -727,17 +727,17 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
                             <Border Grid.Column="0" Background="{DynamicResource PanelBg}" BorderBrush="#64748b" BorderThickness="1.5" CornerRadius="6" Padding="7,5" ToolTip="{Binding Text, ElementName=TxtTickerSummary}">
