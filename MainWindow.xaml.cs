@@ -628,6 +628,16 @@ namespace DecklinkSwitcher
                     settings.TeleprompterTextColorHex = TeleprompterState.TextColorHex;
                     settings.TeleprompterFontFamily = TeleprompterState.FontFamily;
                     settings.TeleprompterTransparentBg = TeleprompterState.TransparentBg;
+                    settings.DataSourcePathOrUrl = DataSourcePathOrUrl;
+                    settings.DataSourceAutoRefreshSec = DataSourceAutoRefreshSec;
+                    settings.CaptionsInputMode = CaptionsInputMode;
+                    settings.CaptionsLanguageCulture = CaptionsLanguageCulture;
+                    settings.CaptionsYPercent = CaptionsYPercent;
+                    settings.CaptionsFontSize = CaptionsFontSize;
+                    settings.CaptionsOpacityPercent = CaptionsOpacityPercent;
+                    settings.CaptionsAutoClearSec = CaptionsAutoClearSec;
+                    settings.CaptionsTextColorHex = CaptionsTextColorHex;
+                    settings.CaptionsBgColorHex = CaptionsBgColorHex;
                     settings.ReplayMotionFlow = ReplayEngine.MotionFlowInterpolation;
                     settings.SourceColorGrades = ColorGradeEngine.ExportAll();
                     settings.PgmColorGradeAfterDsk = ColorGradeEngine.PgmAfterDsk;
@@ -931,51 +941,119 @@ namespace DecklinkSwitcher
                 : (System.Windows.Media.Brush)FindResource("ButtonAltBg");
         }
 
+        private void ExecuteWithVoiceTransition(string verb, Action switchAction)
+        {
+            TransitionType prevType = ActiveTransitionType;
+            bool prevMix = IsMixEnabled;
+            bool overrideTransition = verb == "cut" || verb == "mix" || verb == "wipe" || verb == "stinger";
+
+            try
+            {
+                if (overrideTransition)
+                {
+                    bool isCurrentlyWipe = prevType == TransitionType.WipeLR || prevType == TransitionType.WipeRL ||
+                                           prevType == TransitionType.WipeTB || prevType == TransitionType.WipeBT;
+                    TransitionType targetType = verb switch
+                    {
+                        "cut" => TransitionType.Cut,
+                        "mix" => TransitionType.Mix,
+                        "wipe" => isCurrentlyWipe ? prevType : TransitionType.WipeLR,
+                        "stinger" => TransitionType.Stinger,
+                        _ => prevType
+                    };
+                    ActiveTransitionType = targetType;
+                    IsMixEnabled = targetType != TransitionType.Cut;
+                }
+
+                switchAction();
+
+                // If PVW bus mode is enabled, also take/auto the newly cued source to PGM
+                if (ChkPvwMode?.IsChecked == true && (overrideTransition || verb == "take"))
+                {
+                    if (verb == "cut")
+                        BtnPvwTake_Click(this, new RoutedEventArgs());
+                    else
+                        BtnPvwAuto_Click(this, new RoutedEventArgs());
+                }
+            }
+            finally
+            {
+                if (overrideTransition)
+                {
+                    ActiveTransitionType = prevType;
+                    IsMixEnabled = prevMix;
+                }
+            }
+        }
+
         private void HandleVoiceCommand(string actionKey, string recognizedText, float confidence)
         {
-            if (actionKey.StartsWith("take:", StringComparison.Ordinal))
+            string verb = "take";
+            string target = actionKey;
+
+            int pipeIdx = actionKey.IndexOf('|');
+            if (pipeIdx > 0)
             {
-                if (int.TryParse(actionKey.Substring(5), out int sourceNum))
+                verb = actionKey.Substring(0, pipeIdx);
+                target = actionKey.Substring(pipeIdx + 1);
+            }
+            else if (actionKey.StartsWith("take:", StringComparison.Ordinal) ||
+                     actionKey.StartsWith("cut:", StringComparison.Ordinal) ||
+                     actionKey.StartsWith("mix:", StringComparison.Ordinal) ||
+                     actionKey.StartsWith("wipe:", StringComparison.Ordinal) ||
+                     actionKey.StartsWith("stinger:", StringComparison.Ordinal))
+            {
+                int colonIdx = actionKey.IndexOf(':');
+                verb = actionKey.Substring(0, colonIdx);
+                if (int.TryParse(actionKey.Substring(colonIdx + 1), out int sourceNum))
                 {
-                    if (SwitchToSourceByNumber(sourceNum))
-                        TxtStatus.Text = $"Voice: \"{recognizedText}\" ({confidence:P0}) -> Source {sourceNum}";
+                    bool ok = false;
+                    ExecuteWithVoiceTransition(verb, () => ok = SwitchToSourceByNumber(sourceNum));
+                    if (ok)
+                        TxtStatus.Text = $"Voice: \"{recognizedText}\" ({confidence:P0}) -> {verb.ToUpperInvariant()} Source {sourceNum}";
                     else
                         TxtStatus.Text = $"Voice: Source {sourceNum} not available.";
                 }
                 return;
             }
 
-            switch (actionKey)
+            switch (target)
             {
                 case "source:media":
-                    BtnMedia_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnMedia_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:screen":
-                    if (DynamicScreens.Count > 0) SwitchToScreen(DynamicScreens[0]);
+                    if (DynamicScreens.Count > 0) ExecuteWithVoiceTransition(verb, () => SwitchToScreen(DynamicScreens[0]));
                     break;
                 case "source:webcam":
-                    if (DynamicWebcams.Count > 0) SwitchToWebcam(DynamicWebcams[0]);
+                    if (DynamicWebcams.Count > 0) ExecuteWithVoiceTransition(verb, () => SwitchToWebcam(DynamicWebcams[0]));
                     break;
                 case "source:colorbars":
-                    BtnColorBars_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnColorBars_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:matte":
-                    BtnMatte_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnMatte_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:youtube":
-                    BtnYouTube_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnYouTube_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:ndi":
-                    BtnNdi_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnNdi_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:srt":
-                    BtnSrt_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnSrt_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:html":
-                    BtnHtmlSource_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnHtmlSource_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:composite":
-                    BtnComposite_Click(this, new RoutedEventArgs());
+                    ExecuteWithVoiceTransition(verb, () => BtnComposite_Click(this, new RoutedEventArgs()));
+                    break;
+                case "action:auto":
+                    BtnPvwAuto_Click(this, new RoutedEventArgs());
+                    break;
+                case "action:pvw_take":
+                    BtnPvwTake_Click(this, new RoutedEventArgs());
                     break;
                 case "action:ftb":
                     BtnFtb_Click(this, new RoutedEventArgs());
@@ -1064,6 +1142,7 @@ namespace DecklinkSwitcher
                 _systemAudioSource?.Dispose();
                 try { _webRemoteServer?.Dispose(); } catch { }
                 try { _voiceController?.Dispose(); } catch { }
+            try { CaptionsEngine.Dispose(); } catch { }
                 try { _mainMicInput?.Dispose(); } catch { }
                 foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
                 SystemAudioPlayer.Shutdown();
@@ -1444,6 +1523,17 @@ namespace DecklinkSwitcher
                 if (!string.IsNullOrWhiteSpace(settings.TeleprompterTextColorHex)) TeleprompterState.TextColorHex = settings.TeleprompterTextColorHex;
                 if (!string.IsNullOrWhiteSpace(settings.TeleprompterFontFamily)) TeleprompterState.FontFamily = settings.TeleprompterFontFamily;
                 TeleprompterState.TransparentBg = settings.TeleprompterTransparentBg;
+                DataSourcePathOrUrl = settings.DataSourcePathOrUrl ?? "";
+                DataSourceAutoRefreshSec = Math.Max(0, settings.DataSourceAutoRefreshSec);
+                if (!string.IsNullOrWhiteSpace(settings.CaptionsInputMode)) CaptionsInputMode = settings.CaptionsInputMode;
+                CaptionsLanguageCulture = settings.CaptionsLanguageCulture ?? "";
+                CaptionsYPercent = Math.Clamp(settings.CaptionsYPercent, 10.0, 98.0);
+                CaptionsFontSize = Math.Clamp(settings.CaptionsFontSize, 22.0, 48.0);
+                CaptionsOpacityPercent = Math.Clamp(settings.CaptionsOpacityPercent, 25.0, 100.0);
+                CaptionsAutoClearSec = Math.Clamp(settings.CaptionsAutoClearSec, 0.0, 15.0);
+                if (!string.IsNullOrWhiteSpace(settings.CaptionsTextColorHex)) CaptionsTextColorHex = settings.CaptionsTextColorHex;
+                if (!string.IsNullOrWhiteSpace(settings.CaptionsBgColorHex)) CaptionsBgColorHex = settings.CaptionsBgColorHex;
+                InitializeCaptionsEngine();
                 EnsureTeleprompterPreviewHook();
                 ReplayEngine.MotionFlowInterpolation = settings.ReplayMotionFlow;
                 if (ChkReplayMotionFlow != null) ChkReplayMotionFlow.IsChecked = settings.ReplayMotionFlow;
@@ -1690,6 +1780,16 @@ namespace DecklinkSwitcher
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
                 if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;
                 if (ChkNdiCleanFeed != null) ChkNdiCleanFeed.IsChecked = OutputManager.NdiCleanFeed;
+                YtStreamer.AutoReconnectEnabled = settings.StreamAutoReconnect;
+                YtStreamer2.AutoReconnectEnabled = settings.StreamAutoReconnect;
+                FbStreamer.AutoReconnectEnabled = settings.StreamAutoReconnect;
+                SrtOut.AutoReconnectEnabled = settings.StreamAutoReconnect;
+                YtStreamer.AdaptiveBitrateEnabled = settings.StreamAdaptiveBitrate;
+                YtStreamer2.AdaptiveBitrateEnabled = settings.StreamAdaptiveBitrate;
+                FbStreamer.AdaptiveBitrateEnabled = settings.StreamAdaptiveBitrate;
+                SrtOut.AdaptiveBitrateEnabled = settings.StreamAdaptiveBitrate;
+                if (ChkStreamAutoReconnect != null) ChkStreamAutoReconnect.IsChecked = settings.StreamAutoReconnect;
+                if (ChkStreamAdaptiveBitrate != null) ChkStreamAdaptiveBitrate.IsChecked = settings.StreamAdaptiveBitrate;
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

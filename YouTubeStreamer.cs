@@ -20,16 +20,38 @@ namespace DecklinkSwitcher
         private BlockingCollection<byte[]> _audioQueue = new BlockingCollection<byte[]>(200);
         
         private CancellationTokenSource? _cts;
+        private CancellationTokenSource? _lifecycleCts;
         private Task? _videoTask;
         private Task? _audioTask;
         private Task? _feedTask;
-        
+
+        private static readonly int[] AbrLadderKbps = { 4500, 3200, 2200, 1500, 1000 };
+        private static readonly int[] ReconnectBackoffSec = { 1, 2, 5, 10 };
+        public const int MaxReconnectAttempts = 10;
+        private int _abrIndex = 0;
+        private int _badSamples = 0;
+        private int _goodSamples = 0;
+        private DateTime _stableSinceUtc = DateTime.UtcNow;
+        private DateTime _lastAbrChangeUtc = DateTime.MinValue;
+        private volatile bool _isRestartingForAbr = false;
+        private readonly object _sessionLock = new();
+
+        private string _lastStreamKey = "";
+        private string _lastBaseRtmpUrl = "rtmp://a.rtmp.youtube.com/live2/";
+
+        public string StreamLabel { get; set; } = "RTMP";
+        public int MinBitrateKbps { get; set; } = 1000;
+        public int MaxBitrateKbps { get; set; } = 4500;
         public bool IsStreaming { get; private set; }
         public string ConnectionState { get; private set; } = "OFFLINE";
         public double CurrentFps { get; private set; }
         public double CurrentBitrateKbps { get; private set; }
         public double CurrentSpeed { get; private set; }
         public string LastError { get; private set; } = "";
+        public bool AdaptiveBitrateEnabled { get; set; } = true;
+        public bool AutoReconnectEnabled { get; set; } = true;
+        public int TargetBitrateKbps => Math.Clamp(AbrLadderKbps[Math.Clamp(_abrIndex, 0, AbrLadderKbps.Length - 1)], MinBitrateKbps, MaxBitrateKbps);
+        public int ReconnectAttempt { get; private set; }
 
         private volatile bool _manualStop = false;
 
@@ -49,129 +71,256 @@ namespace DecklinkSwitcher
         public void Start(string streamKey, int width, int height, double fps, string baseRtmpUrl = "rtmp://a.rtmp.youtube.com/live2/")
         {
             if (IsStreaming) return;
-            
+
             Width = width;
             Height = height;
             Framerate = (int)Math.Round(fps);
             if (Framerate <= 0) Framerate = 30;
+            _lastStreamKey = streamKey ?? "";
+            _lastBaseRtmpUrl = string.IsNullOrWhiteSpace(baseRtmpUrl) ? "rtmp://a.rtmp.youtube.com/live2/" : baseRtmpUrl;
             _latestVideoFrame = null;
             _manualStop = false;
+            _isRestartingForAbr = false;
+            _abrIndex = 0;
+            _badSamples = 0;
+            _goodSamples = 0;
+            ReconnectAttempt = 0;
+            _lastAbrChangeUtc = DateTime.UtcNow;
+
+            _lifecycleCts?.Cancel();
+            _lifecycleCts = new CancellationTokenSource();
+            IsStreaming = true;
             ConnectionState = "CONNECTING";
             CurrentFps = 0;
             CurrentBitrateKbps = 0;
             CurrentSpeed = 0;
             LastError = "";
-            
-            _cts = new CancellationTokenSource();
-            
-            _videoQueue = new BlockingCollection<byte[]>(30);
-            _audioQueue = new BlockingCollection<byte[]>(200);
 
-            // Create named pipes BEFORE launching FFmpeg so it can connect
-            string uniqueId = Guid.NewGuid().ToString("N");
-            string videoPipeName = "decklink_video_" + uniqueId;
-            string audioPipeName = "decklink_audio_" + uniqueId;
+            LaunchFfmpegSession();
+        }
 
-            int pipeBuf = 4 * 1024 * 1024; // 4MB buffer
-            _videoPipe = new NamedPipeServerStream(videoPipeName, PipeDirection.Out, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, pipeBuf, pipeBuf);
-            _audioPipe = new NamedPipeServerStream(audioPipeName, PipeDirection.Out, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 192000, 192000);
-            
-            string ffmpegPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+        private void LaunchFfmpegSession()
+        {
+            lock (_sessionLock)
+            {
+                if (_manualStop || !IsStreaming) return;
 
-            string trimmedKey = (streamKey ?? "").Trim();
-            string rtmpUrl = (trimmedKey.StartsWith("rtmp://", StringComparison.OrdinalIgnoreCase) ||
-                              trimmedKey.StartsWith("rtmps://", StringComparison.OrdinalIgnoreCase))
-                ? trimmedKey
-                : baseRtmpUrl + trimmedKey;
-            string videoPipePath = $"\\\\.\\pipe\\{videoPipeName}";
-            string audioPipePath = $"\\\\.\\pipe\\{audioPipeName}";
-            
-            // Input is native 1920x1080 UYVY
-            int gop = Framerate * 2;
-            string args = $"-y " +
-                          $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
-                          $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
-                          $"-c:v libx264 -preset superfast -tune zerolatency -profile:v high -b:v 4500k -maxrate 4500k -bufsize 9000k -pix_fmt yuv420p " +
-                          $"-g {gop} -keyint_min {gop} -sc_threshold 0 " +
-                          $"-c:a aac -profile:a aac_low -ar 48000 -ac 2 -b:a 128k " +
-                          $"-flush_packets 1 -flvflags no_duration_filesize -f flv \"{rtmpUrl}\"";
+                CleanupFfmpegOnlyLocked();
 
-            OnLog?.Invoke($"FFmpeg args: {args}");
+                _cts = new CancellationTokenSource();
+                _videoQueue = new BlockingCollection<byte[]>(30);
+                _audioQueue = new BlockingCollection<byte[]>(200);
+                _badSamples = 0;
+                _goodSamples = 0;
+                _lastAbrChangeUtc = DateTime.UtcNow;
 
-            _ffmpegProcess = new Process();
-            var currentProcess = _ffmpegProcess;
-            currentProcess.StartInfo.FileName = ffmpegPath;
-            currentProcess.StartInfo.Arguments = args;
-            currentProcess.StartInfo.UseShellExecute = false;
-            currentProcess.StartInfo.CreateNoWindow = true;
-            currentProcess.StartInfo.RedirectStandardError = true;
-            currentProcess.StartInfo.RedirectStandardInput = true;
-            
-            currentProcess.ErrorDataReceived += (s, e) => {
-                if (e.Data == null) return;
-                ParseFfmpegTelemetry(e.Data);
-                OnLog?.Invoke("FFmpeg: " + e.Data);
-            };
-            
-            currentProcess.EnableRaisingEvents = true;
-            currentProcess.Exited += (s, e) => {
-                int code = -1;
-                try { code = currentProcess.ExitCode; } catch { }
-                OnLog?.Invoke($"FFmpeg process exited with code {code}");
-                if (_ffmpegProcess == currentProcess) {
-                    IsStreaming = false;
-                    ConnectionState = (_manualStop || code == 0) ? "OFFLINE" : "ERROR";
-                    if (ConnectionState == "ERROR" && string.IsNullOrEmpty(LastError))
-                    {
-                        LastError = $"Exited (code {code})";
-                    }
+                string uniqueId = Guid.NewGuid().ToString("N");
+                string videoPipeName = "decklink_video_" + uniqueId;
+                string audioPipeName = "decklink_audio_" + uniqueId;
+
+                int pipeBuf = 4 * 1024 * 1024;
+                _videoPipe = new NamedPipeServerStream(videoPipeName, PipeDirection.Out, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, pipeBuf, pipeBuf);
+                _audioPipe = new NamedPipeServerStream(audioPipeName, PipeDirection.Out, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 192000, 192000);
+
+                string ffmpegPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
+                string trimmedKey = _lastStreamKey.Trim();
+                string rtmpUrl = (trimmedKey.StartsWith("rtmp://", StringComparison.OrdinalIgnoreCase) ||
+                                  trimmedKey.StartsWith("rtmps://", StringComparison.OrdinalIgnoreCase))
+                    ? trimmedKey
+                    : _lastBaseRtmpUrl + trimmedKey;
+                string videoPipePath = $"\\\\.\\pipe\\{videoPipeName}";
+                string audioPipePath = $"\\\\.\\pipe\\{audioPipeName}";
+
+                int targetKbps = TargetBitrateKbps;
+                int bufKbps = targetKbps * 2;
+                int gop = Framerate * 2;
+                string args = $"-y " +
+                              $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
+                              $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
+                              $"-c:v libx264 -preset superfast -tune zerolatency -profile:v high -b:v {targetKbps}k -maxrate {targetKbps}k -bufsize {bufKbps}k -pix_fmt yuv420p " +
+                              $"-g {gop} -keyint_min {gop} -sc_threshold 0 " +
+                              $"-c:a aac -profile:a aac_low -ar 48000 -ac 2 -b:a 128k " +
+                              $"-flush_packets 1 -flvflags no_duration_filesize -f flv \"{rtmpUrl}\"";
+
+                OnLog?.Invoke($"FFmpeg RTMP ({targetKbps}k) args: {args}");
+
+                _ffmpegProcess = new Process();
+                var currentProcess = _ffmpegProcess;
+                currentProcess.StartInfo.FileName = ffmpegPath;
+                currentProcess.StartInfo.Arguments = args;
+                currentProcess.StartInfo.UseShellExecute = false;
+                currentProcess.StartInfo.CreateNoWindow = true;
+                currentProcess.StartInfo.RedirectStandardError = true;
+                currentProcess.StartInfo.RedirectStandardInput = true;
+
+                currentProcess.ErrorDataReceived += (s, e) => {
+                    if (e.Data == null) return;
+                    ParseFfmpegTelemetry(e.Data);
+                    OnLog?.Invoke("FFmpeg: " + e.Data);
+                };
+
+                currentProcess.EnableRaisingEvents = true;
+                currentProcess.Exited += (s, e) => {
+                    int code = -1;
+                    try { code = currentProcess.ExitCode; } catch { }
+                    OnLog?.Invoke($"FFmpeg process exited with code {code}");
+                    if (_ffmpegProcess != currentProcess) return;
+
                     CurrentFps = 0;
                     CurrentBitrateKbps = 0;
                     CurrentSpeed = 0;
-                }
-            };
 
-            try { currentProcess.Start(); currentProcess.BeginErrorReadLine(); } catch (Exception ex) { OnLog?.Invoke("Failed to start FFmpeg: " + ex.Message); IsStreaming = false; ConnectionState = "ERROR"; LastError = ex.Message; return; }
-            
-            IsStreaming = true;
-            
-            _videoTask = Task.Run(() => VideoPipeWorker(_cts.Token)); _audioTask = Task.Run(() => AudioPipeWorker(_cts.Token));
-            // Exact CFR frame pacer - guarantees steady video/audio delivery to FFmpeg
-            _feedTask = Task.Run(() => PacerWorker(_cts.Token));
-            
-            OnLog?.Invoke($"Streaming started. Resolution: {Width}x{Height} @ {Framerate}fps -> {rtmpUrl}");
+                    if (_manualStop || _isRestartingForAbr)
+                        return;
+
+                    if (AutoReconnectEnabled && IsStreaming)
+                    {
+                        ScheduleAutoReconnect(code);
+                    }
+                    else
+                    {
+                        IsStreaming = false;
+                        ConnectionState = code == 0 ? "OFFLINE" : "ERROR";
+                        if (ConnectionState == "ERROR" && string.IsNullOrEmpty(LastError))
+                            LastError = $"Exited (code {code})";
+                    }
+                };
+
+                try
+                {
+                    currentProcess.Start();
+                    currentProcess.BeginErrorReadLine();
+                }
+                catch (Exception ex)
+                {
+                    OnLog?.Invoke("Failed to start FFmpeg: " + ex.Message);
+                    LastError = ex.Message;
+                    if (AutoReconnectEnabled && !_manualStop)
+                    {
+                        ScheduleAutoReconnect(-1);
+                    }
+                    else
+                    {
+                        IsStreaming = false;
+                        ConnectionState = "ERROR";
+                    }
+                    return;
+                }
+
+                var ct = _cts.Token;
+                _videoTask = Task.Run(() => VideoPipeWorker(ct));
+                _audioTask = Task.Run(() => AudioPipeWorker(ct));
+                _feedTask = Task.Run(() => PacerWorker(ct));
+
+                OnLog?.Invoke($"Streaming started ({targetKbps} kbps). {Width}x{Height} @ {Framerate}fps -> {rtmpUrl}");
+            }
         }
-        
-        public void Stop()
+
+        private void ScheduleAutoReconnect(int exitCode)
         {
-            if (!IsStreaming) return;
-            _manualStop = true;
-            
-            try 
-            { 
+            var token = _lifecycleCts?.Token ?? CancellationToken.None;
+            if (ReconnectAttempt >= MaxReconnectAttempts)
+            {
+                IsStreaming = false;
+                ConnectionState = "ERROR";
+                LastError = $"Reconnect limit ({MaxReconnectAttempts}) reached (code {exitCode})";
+                OnLog?.Invoke($"[{StreamLabel}] {LastError}");
+                AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECT_FAILED", LastError);
+                return;
+            }
+
+            int delaySec = ReconnectBackoffSec[Math.Min(ReconnectAttempt, ReconnectBackoffSec.Length - 1)];
+            ReconnectAttempt++;
+            int oldKbps = TargetBitrateKbps;
+            if (AdaptiveBitrateEnabled && _abrIndex < AbrLadderKbps.Length - 1 && AbrLadderKbps[_abrIndex + 1] >= MinBitrateKbps)
+            {
+                _abrIndex++;
+            }
+            int newKbps = TargetBitrateKbps;
+            ConnectionState = "RECONNECTING";
+            LastError = $"Retry {ReconnectAttempt}/{MaxReconnectAttempts} in {delaySec}s @ {newKbps}k (code {exitCode})";
+            OnLog?.Invoke($"[{StreamLabel}] {LastError}");
+            AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECT", $"Attempt {ReconnectAttempt}/{MaxReconnectAttempts} in {delaySec}s ({oldKbps}k -> {newKbps}k, exit {exitCode})");
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(delaySec), token);
+                    if (_manualStop || !IsStreaming || token.IsCancellationRequested) return;
+                    ConnectionState = "CONNECTING";
+                    LaunchFfmpegSession();
+                }
+                catch { }
+            }, token);
+        }
+
+        private void TriggerAbrRestart(int oldKbps, string reason)
+        {
+            if (_manualStop || !IsStreaming || _isRestartingForAbr) return;
+            _isRestartingForAbr = true;
+            int nextKbps = TargetBitrateKbps;
+            string detail = $"{oldKbps}k -> {nextKbps}k ({reason})";
+            OnLog?.Invoke($"[{StreamLabel} ABR] {detail}");
+            AsRunLogger.RecordEvent("STREAM", StreamLabel, "ABR", detail);
+            ConnectionState = "CONNECTING";
+
+            var token = _lifecycleCts?.Token ?? CancellationToken.None;
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (_manualStop || !IsStreaming || token.IsCancellationRequested) return;
+                    LaunchFfmpegSession();
+                }
+                finally
+                {
+                    _isRestartingForAbr = false;
+                }
+            }, token);
+        }
+
+        private void CleanupFfmpegOnlyLocked()
+        {
+            try { _cts?.Cancel(); } catch { }
+            try
+            {
                 if (_ffmpegProcess != null && !_ffmpegProcess.HasExited)
                 {
                     try { _ffmpegProcess.StandardInput.WriteLine("q"); } catch { }
-                    _ffmpegProcess.WaitForExit(3000);
+                    _ffmpegProcess.WaitForExit(1500);
                     if (!_ffmpegProcess.HasExited) _ffmpegProcess.Kill();
                 }
-            } 
+            }
             catch { }
+            _ffmpegProcess = null;
+            try { _videoPipe?.Dispose(); } catch { }
+            try { _audioPipe?.Dispose(); } catch { }
+            _videoPipe = null;
+            _audioPipe = null;
+        }
+
+        public void Stop()
+        {
+            if (!IsStreaming && ConnectionState == "OFFLINE") return;
+            _manualStop = true;
+            _isRestartingForAbr = false;
+            try { _lifecycleCts?.Cancel(); } catch { }
+
+            lock (_sessionLock)
+            {
+                CleanupFfmpegOnlyLocked();
+            }
 
             IsStreaming = false;
             ConnectionState = "OFFLINE";
             CurrentFps = 0;
             CurrentBitrateKbps = 0;
             CurrentSpeed = 0;
-            _cts?.Cancel();
-            
-            try { _videoPipe?.Dispose(); } catch { }
-            try { _audioPipe?.Dispose(); } catch { }
-            _videoPipe = null;
-            _audioPipe = null;
-            
+            ReconnectAttempt = 0;
+
             OnLog?.Invoke("Streaming stopped.");
         }
 
@@ -200,6 +349,7 @@ namespace DecklinkSwitcher
                 if (IsStreaming && !_manualStop)
                 {
                     ConnectionState = "LIVE";
+                    EvaluateAdaptiveBitrate();
                 }
                 return;
             }
@@ -215,6 +365,57 @@ namespace DecklinkSwitcher
             {
                 ConnectionState = "ERROR";
                 LastError = line.Trim();
+            }
+        }
+
+        private void EvaluateAdaptiveBitrate()
+        {
+            if (!AdaptiveBitrateEnabled || _isRestartingForAbr || _manualStop) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastAbrChangeUtc).TotalSeconds < 15.0) return;
+
+            bool congested = (CurrentSpeed > 0 && CurrentSpeed < 0.88)
+                          || _videoQueue.Count >= 12
+                          || (CurrentFps > 0 && CurrentFps < Framerate * 0.85);
+
+            if (congested)
+            {
+                _badSamples++;
+                _goodSamples = 0;
+                _stableSinceUtc = now;
+                if (_badSamples >= 4 && _abrIndex < AbrLadderKbps.Length - 1 && AbrLadderKbps[_abrIndex + 1] >= MinBitrateKbps)
+                {
+                    int oldKbps = TargetBitrateKbps;
+                    _abrIndex++;
+                    TriggerAbrRestart(oldKbps, $"congestion speed={CurrentSpeed:0.00}x q={_videoQueue.Count}");
+                }
+                return;
+            }
+
+            _badSamples = Math.Max(0, _badSamples - 1);
+            if (ReconnectAttempt > 0 && _goodSamples >= 3)
+            {
+                AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECTED", $"Live @ {TargetBitrateKbps}k after {ReconnectAttempt} retry(s)");
+                ReconnectAttempt = 0;
+            }
+
+            bool healthy = CurrentSpeed >= 0.98 && _videoQueue.Count <= 3 && CurrentFps >= Framerate * 0.96;
+            if (healthy)
+            {
+                if (_goodSamples == 0) _stableSinceUtc = now;
+                _goodSamples++;
+                // Hysteresis: require >= 25 seconds of continuous healthy link before stepping bitrate back up
+                if (_abrIndex > 0 && AbrLadderKbps[_abrIndex - 1] <= MaxBitrateKbps && _goodSamples >= 20 && (now - _stableSinceUtc).TotalSeconds >= 25.0)
+                {
+                    int oldKbps = TargetBitrateKbps;
+                    _abrIndex--;
+                    TriggerAbrRestart(oldKbps, $"stable 25s speed={CurrentSpeed:0.00}x");
+                }
+            }
+            else
+            {
+                _goodSamples = 0;
+                _stableSinceUtc = now;
             }
         }
 

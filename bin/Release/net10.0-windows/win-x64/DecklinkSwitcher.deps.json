@@ -16,10 +16,23 @@
           "System.Speech": "11.0.1",
           "Vortice.Direct3D11": "3.6.2",
           "YoutubeExplode": "6.6.3",
-          "DeckLinkAPI.Interop": "1.0.0.0"
+          "DeckLinkAPI.Interop": "1.0.0.0",
+          "runtimepack.Microsoft.Windows.SDK.NET.Ref": "10.0.19041.57"
         },
         "runtime": {
           "DecklinkSwitcher.dll": {}
+        }
+      },
+      "runtimepack.Microsoft.Windows.SDK.NET.Ref/10.0.19041.57": {
+        "runtime": {
+          "Microsoft.Windows.SDK.NET.dll": {
+            "assemblyVersion": "10.0.19041.38",
+            "fileVersion": "10.0.19041.55"
+          },
+          "WinRT.Runtime.dll": {
+            "assemblyVersion": "2.2.0.0",
+            "fileVersion": "2.2.0.48161"
+          }
         }
       },
       "CefSharp.Common.NETCore/156.0.150": {
@@ -178,7 +191,7 @@
           "NAudio.WinMM": "3.1.0"
         },
         "runtime": {
-          "lib/net9.0-windows7.0/NAudio.dll": {
+          "lib/net9.0-windows10.0.19041/NAudio.dll": {
             "assemblyVersion": "3.1.0.0",
             "fileVersion": "3.1.0.0",
             "localPath": "NAudio.dll"
@@ -226,7 +239,7 @@
           "NAudio.Core": "3.1.0"
         },
         "runtime": {
-          "lib/net9.0/NAudio.Midi.dll": {
+          "lib/net9.0-windows10.0.19041/NAudio.Midi.dll": {
             "assemblyVersion": "3.1.0.0",
             "fileVersion": "3.1.0.0",
             "localPath": "NAudio.Midi.dll"
@@ -329,7 +342,7 @@
           "Vortice.Mathematics": "1.9.2"
         },
         "runtime": {
-          "lib/net8.0/Vortice.DirectX.dll": {
+          "lib/net8.0-windows10.0.19041/Vortice.DirectX.dll": {
             "assemblyVersion": "3.6.2.0",
             "fileVersion": "3.6.2.0",
             "localPath": "Vortice.DirectX.dll"
@@ -342,7 +355,7 @@
           "Vortice.DirectX": "3.6.2"
         },
         "runtime": {
-          "lib/net8.0/Vortice.DXGI.dll": {
+          "lib/net8.0-windows10.0.19041/Vortice.DXGI.dll": {
             "assemblyVersion": "3.6.2.0",
             "fileVersion": "3.6.2.0",
             "localPath": "Vortice.DXGI.dll"
@@ -351,7 +364,7 @@
       },
       "Vortice.Mathematics/1.9.2": {
         "runtime": {
-          "lib/net9.0/Vortice.Mathematics.dll": {
+          "lib/net9.0-windows10.0.19041/Vortice.Mathematics.dll": {
             "assemblyVersion": "1.9.2.0",
             "fileVersion": "1.9.2.0",
             "localPath": "Vortice.Mathematics.dll"
@@ -380,6 +393,11 @@
   "libraries": {
     "DecklinkSwitcher/1.0.0": {
       "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "runtimepack.Microsoft.Windows.SDK.NET.Ref/10.0.19041.57": {
+      "type": "runtimepack",
       "serviceable": false,
       "sha512": ""
     },

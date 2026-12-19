@@ -582,6 +582,7 @@
                                                             <Image Name="PreviewQrOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewCreditsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewTeleprompterOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <Image Name="PreviewCaptionsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewLiveOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewLocationOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -709,9 +710,11 @@
                                     <Button Name="BtnAsRunLog" Content="📋 As-Run" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnAsRunLog_Click" ToolTip="Open Automatic Broadcast As-Run Log (CSV)" Cursor="Hand"/>
                                     <Button Name="BtnSoundboard" Content="🎛 Soundboard" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnSoundboard_Click" ToolTip="Open 12-Pad Soundboard with Auto-Ducking" Cursor="Hand"/>
                                     <Button Name="BtnTeleprompter" Content="📜 Prompter" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnTeleprompter_Click" ToolTip="Open Operator Teleprompter Script Editor (syncs to Web Remote)" Cursor="Hand"/>
+                                    <Button Name="BtnDataSource" Content="📊 Data" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnDataSource_Click" ToolTip="Spreadsheet-Driven Graphics (CSV / Google Sheets -> Lower Third, Ticker, Breaking News, Full-Screen List)" Cursor="Hand"/>
+                                    <Button Name="BtnCaptions" Content="💬 CC" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnCaptions_Click" ToolTip="Live Captions — Real-Time Speech-to-Text (Microphone or PGM Audio)" Cursor="Hand"/>
                                     <Button Name="BtnColorGrade" Content="🎨 Color" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnColorGrade_Click" ToolTip="Per-Source Color Correction (Lift/Gamma/Gain/Sat/Temp) &amp; .cube LUT" Cursor="Hand"/>
                                     <Button Name="BtnFtb" Content="FTB" Height="26" Padding="10,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnFtb_Click" ToolTip="Fade to Black (Video + Master Audio)" Cursor="Hand"/>
-                                    <Button Name="BtnVoiceControl" Content="🎤 Voice" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnVoiceControl_Click" ToolTip="Toggle Direct Voice Commands ('Take 1', 'Take 2', 'Cut 3', 'Take Media', 'Take Screen', 'Fade to Black', 'Start/Stop Recording')" Cursor="Hand"/>
+                                    <Button Name="BtnVoiceControl" Content="🎤 Voice" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnVoiceControl_Click" ToolTip="Toggle Direct Voice Commands ('Take 1', 'Cut 2', 'Mix 2', 'Wipe 2', 'Dissolve 2', 'Stinger 2', 'Mix Media', 'Wipe Screen', 'Auto', 'Fade to Black', 'Start/Stop Recording')" Cursor="Hand"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -926,6 +929,7 @@
                                     <MenuItem Header="▶  YouTube Live / Video" Click="MenuAddYouTube_Click"/>
                                     <MenuItem Header="📡  NDI Source" Click="MenuAddNdi_Click"/>
                                     <MenuItem Header="📷  Virtual Camera (DirectShow)" Click="MenuAddVirtualCam_Click"/>
+                                    <MenuItem Header="🪟  Window Capture (WGC)" Click="MenuAddWindow_Click"/>
                                     <MenuItem Header="📶  SRT Stream" Click="MenuAddSrt_Click"/>
                                     <MenuItem Header="📞  Remote Call (WebRTC)" Click="MenuAddCall_Click"/>
                                     <MenuItem Header="🎬  Media / Video File" Click="MenuAddMedia_Click"/>
@@ -1516,7 +1520,11 @@
                     <!-- OUTPUT SECTION -->
                     <Border Background="{DynamicResource OutputSectionBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,6">
                         <StackPanel>
-                            <TextBlock Text="OUTPUTS" FontSize="15" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12" FontWeight="Black"/>
+                            <TextBlock Text="OUTPUTS" FontSize="15" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6" FontWeight="Black"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <CheckBox Name="ChkStreamAutoReconnect" Content="Auto-Reconnect" IsChecked="True" Foreground="#4ade80" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,10,0" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically reconnect RTMP (YouTube/Facebook) &amp; SRT streams after a network drop."/>
+                                <CheckBox Name="ChkStreamAdaptiveBitrate" Content="Adaptive Bitrate (ABR)" IsChecked="True" Foreground="#38bdf8" FontSize="10.5" FontWeight="SemiBold" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically lowers RTMP/SRT bitrate on congestion/drops and raises it back when the link recovers."/>
+                            </StackPanel>
 
                     <Border Background="{DynamicResource OutputCardYouTubeBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
                         <StackPanel>

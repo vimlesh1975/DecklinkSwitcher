@@ -1464,6 +1464,11 @@ namespace DecklinkSwitcher
                 BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent);
             }
 
+            if (IsCaptionsOverlayEnabled)
+            {
+                BlendPositionedPillUyvy(uyvyBuffer, _currentCaptionsPill, 50.0, CaptionsYPercent);
+            }
+
             if (IsQrOverlayEnabled && _currentQrPill != null)
             {
                 int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
@@ -1496,7 +1501,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1544,6 +1549,7 @@ namespace DecklinkSwitcher
             if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
             if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
             if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+            if (IsCaptionsOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentCaptionsPill, 50.0, CaptionsYPercent);
             if (IsQrOverlayEnabled && _currentQrPill != null)
             {
                 int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
@@ -2021,6 +2027,7 @@ namespace DecklinkSwitcher
                 UpdateBreakingNewsPreviewElement();
                 UpdateCreditsPreviewElement();
                 UpdateTeleprompterPreviewElement();
+                if (IsCaptionsOverlayEnabled && CaptionsEngine.IsListening) CaptionsEngine.CheckAutoClear(CaptionsAutoClearSec);
                 UpdateClockPreviewElement();
                 TickLowerThirdAndScoreboard();
             };
@@ -2128,6 +2135,35 @@ namespace DecklinkSwitcher
         }
 
         private readonly System.Collections.ObjectModel.ObservableCollection<TickerItemRow> _tickerItems = new();
+
+        public static string DataSourcePathOrUrl = "";
+        public static int DataSourceAutoRefreshSec = 0;
+
+        internal void ApplyDataRowsToTicker(System.Collections.Generic.IEnumerable<string> lines, bool autoEnable = false)
+        {
+            _tickerItems.Clear();
+            foreach (var line in lines)
+            {
+                if (!string.IsNullOrWhiteSpace(line))
+                    _tickerItems.Add(new TickerItemRow { IsSelected = true, Text = line.Trim() });
+            }
+            SyncTickerTextFromGrid(saveSettings: true);
+            if (autoEnable && !IsTickerOverlayEnabled)
+                SetTickerOverlayActiveState(true);
+        }
+
+        internal void ApplyDataRowsToBreakingNews(System.Collections.Generic.IEnumerable<string> lines, bool autoEnable = false)
+        {
+            _breakingNewsItems.Clear();
+            foreach (var line in lines)
+            {
+                if (!string.IsNullOrWhiteSpace(line))
+                    _breakingNewsItems.Add(new TickerItemRow { IsSelected = true, Text = line.Trim() });
+            }
+            SyncBreakingNewsFromGrid(saveSettings: true);
+            if (autoEnable && !IsBreakingNewsEnabled)
+                SetBreakingNewsActiveState(true);
+        }
 
         internal void SyncTickerTextFromGrid(bool saveSettings = true)
         {
@@ -3517,6 +3553,131 @@ namespace DecklinkSwitcher
             };
             _locationEditorWindow.Closed += (_, __) => _locationEditorWindow = null;
             _locationEditorWindow.Show();
+        }
+
+        // ==================== LIVE CAPTIONS (REAL-TIME SPEECH-TO-TEXT) ====================
+        public static readonly LiveCaptionsEngine CaptionsEngine = new LiveCaptionsEngine();
+        public static volatile bool IsCaptionsOverlayEnabled = false;
+        public static string CaptionsCurrentText = "";
+        public static string CaptionsInputMode = "Microphone";
+        public static string CaptionsLanguageCulture = "";
+        public static double CaptionsYPercent = 91.0;
+        public static double CaptionsFontSize = 32.0;
+        public static double CaptionsOpacityPercent = 88.0;
+        public static double CaptionsAutoClearSec = 6.0;
+        public static string CaptionsTextColorHex = "#FFFFFF";
+        public static string CaptionsBgColorHex = "#000000";
+        private static volatile PreparedClockPill? _currentCaptionsPill;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpCaptionsPreview;
+        private LiveCaptionsEditorWindow? _captionsWindow;
+
+        internal void InitializeCaptionsEngine()
+        {
+            CaptionsEngine.OnCaptionChanged += txt =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    CaptionsCurrentText = txt ?? "";
+                    _captionsWindow?.UpdateLiveText(CaptionsCurrentText);
+                    RefreshCaptionsOverlayContent(save: false);
+                }));
+            };
+            CaptionsEngine.OnStateChanged += (listening, status) =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _captionsWindow?.UpdateStatus(status);
+                    UpdateCaptionsButtonVisual();
+                    if (listening) EnsureTickerPreviewTimer();
+                }));
+            };
+        }
+
+        internal void RefreshCaptionsOverlayContent(bool save)
+        {
+            string text = (CaptionsCurrentText ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _currentCaptionsPill = null;
+                UpdateCaptionsPreviewElement();
+                if (save) SaveCurrentSettings();
+                return;
+            }
+
+            byte alpha = (byte)Math.Clamp((int)Math.Round(CaptionsOpacityPercent * 2.55), 0, 255);
+            var bgCol = ParseHexColor(CaptionsBgColorHex, System.Drawing.Color.Black);
+            var txtCol = ParseHexColor(CaptionsTextColorHex, System.Drawing.Color.White);
+            double fontSize = Math.Clamp(CaptionsFontSize, 22.0, 48.0);
+
+            var tf = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Nirmala UI, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+            var fmt = new System.Windows.Media.FormattedText(
+                text,
+                System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                tf,
+                fontSize,
+                new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(255, txtCol.R, txtCol.G, txtCol.B)),
+                1.0)
+            {
+                TextAlignment = TextAlignment.Center,
+                MaxTextWidth = 1520
+            };
+
+            int padX = 26;
+            int padY = 12;
+            int w = Math.Clamp(((int)Math.Ceiling(fmt.Width) + padX * 2 + 1) & ~1, 160, 1600);
+            int h = Math.Clamp((int)Math.Ceiling(fmt.Height) + padY * 2, 44, 180);
+
+            _currentCaptionsPill = RenderOverlayPill(w, h, dc =>
+            {
+                var bgBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(alpha, bgCol.R, bgCol.G, bgCol.B));
+                dc.DrawRoundedRectangle(bgBrush, null, new Rect(0, 0, w, h), 8, 8);
+                dc.DrawText(fmt, new System.Windows.Point((w - fmt.MaxTextWidth) * 0.5, (h - fmt.Height) * 0.5));
+            });
+
+            UpdateCaptionsPreviewElement();
+            if (save) SaveCurrentSettings();
+        }
+
+        internal void UpdateCaptionsPreviewElement()
+        {
+            UpdatePillPreviewImage(PreviewCaptionsOverlay, ref _bmpCaptionsPreview, _currentCaptionsPill, IsCaptionsOverlayEnabled, 50.0, CaptionsYPercent);
+        }
+
+        private void UpdateCaptionsButtonVisual()
+        {
+            if (BtnCaptions == null) return;
+            bool active = IsCaptionsOverlayEnabled || CaptionsEngine.IsListening;
+            BtnCaptions.Content = IsCaptionsOverlayEnabled ? "💬 CC ON" : (CaptionsEngine.IsListening ? "💬 CC ●" : "💬 CC");
+            BtnCaptions.Background = active
+                ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74))
+                : (System.Windows.Media.Brush)FindResource("ButtonAltBg");
+        }
+
+        internal void SetCaptionsOverlayActiveState(bool enabled)
+        {
+            bool changed = IsCaptionsOverlayEnabled != enabled;
+            IsCaptionsOverlayEnabled = enabled;
+            if (enabled) EnsureTickerPreviewTimer();
+            if (changed) AsRunLogger.RecordEvent("DSK", "CAPTIONS", enabled ? "ON" : "OFF", CaptionsInputMode);
+            UpdateCaptionsButtonVisual();
+            _captionsWindow?.RefreshButtons();
+            UpdateCaptionsPreviewElement();
+        }
+
+        private void BtnCaptions_Click(object sender, RoutedEventArgs e)
+        {
+            if (_captionsWindow != null && _captionsWindow.IsVisible)
+            {
+                _captionsWindow.Activate();
+                return;
+            }
+            _captionsWindow = new LiveCaptionsEditorWindow(this)
+            {
+                Owner = this
+            };
+            _captionsWindow.Closed += (_, __) => _captionsWindow = null;
+            _captionsWindow.Show();
         }
 
         // ==================== VERTICAL CREDITS ROLL OVERLAY ====================

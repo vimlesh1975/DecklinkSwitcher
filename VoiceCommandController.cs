@@ -140,31 +140,52 @@ namespace DecklinkSwitcher
         {
             var topChoices = new Choices();
 
-            // Numbered take/cut commands: "take 1" .. "take 20", "cut 1" .. "cut 20", etc.
-            var verbs = new Choices("take", "cut", "input", "camera");
+            // Numbered commands with explicit verb/transition:
+            // "take 2", "cut 2", "mix 2", "dissolve 2", "fade 2", "wipe 2", "stinger 2", "input 2", "camera 2"
+            var verbChoices = new Choices(
+                new SemanticResultValue("take", "take"),
+                new SemanticResultValue("input", "take"),
+                new SemanticResultValue("camera", "take"),
+                new SemanticResultValue("cut", "cut"),
+                new SemanticResultValue("mix", "mix"),
+                new SemanticResultValue("dissolve", "mix"),
+                new SemanticResultValue("fade", "mix"),
+                new SemanticResultValue("wipe", "wipe"),
+                new SemanticResultValue("stinger", "stinger")
+            );
             var numbers = new Choices();
             foreach (var (word, val) in NumberChoices)
             {
-                numbers.Add(new SemanticResultValue(word, "take:" + val));
+                numbers.Add(new SemanticResultValue(word, val));
             }
             var numberedBuilder = new GrammarBuilder { Culture = culture };
-            numberedBuilder.Append(verbs);
-            numberedBuilder.Append(new SemanticResultKey("cmd", numbers));
+            numberedBuilder.Append(new SemanticResultKey("verb", verbChoices));
+            numberedBuilder.Append(new SemanticResultKey("num", numbers));
             topChoices.Add(numberedBuilder);
 
-            // Named source commands: "take media", "cut screen", etc.
+            // Named source commands: "take media", "cut screen", "mix media", "wipe screen", "stinger camera", etc.
             var namedSources = new Choices();
             foreach (var (phrase, key) in NamedSourceChoices)
             {
                 namedSources.Add(new SemanticResultValue(phrase, key));
             }
             var namedBuilder = new GrammarBuilder { Culture = culture };
-            namedBuilder.Append(new Choices("take", "cut"));
+            namedBuilder.Append(new SemanticResultKey("verb", new Choices(
+                new SemanticResultValue("take", "take"),
+                new SemanticResultValue("cut", "cut"),
+                new SemanticResultValue("mix", "mix"),
+                new SemanticResultValue("dissolve", "mix"),
+                new SemanticResultValue("fade", "mix"),
+                new SemanticResultValue("wipe", "wipe"),
+                new SemanticResultValue("stinger", "stinger")
+            )));
             namedBuilder.Append(new SemanticResultKey("cmd", namedSources));
             topChoices.Add(namedBuilder);
 
             // Direct action commands
             var actions = new Choices(
+                new SemanticResultValue("auto", "action:auto"),
+                new SemanticResultValue("take preview", "action:pvw_take"),
                 new SemanticResultValue("fade to black", "action:ftb"),
                 new SemanticResultValue("start recording", "action:rec_start"),
                 new SemanticResultValue("stop recording", "action:rec_stop")
@@ -189,14 +210,32 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            if (e.Result.Semantics != null && e.Result.Semantics.ContainsKey("cmd"))
+            if (e.Result.Semantics == null) return;
+
+            string? actionKey = null;
+            if (e.Result.Semantics.ContainsKey("verb") && e.Result.Semantics.ContainsKey("num"))
             {
-                string? actionKey = e.Result.Semantics["cmd"].Value?.ToString();
-                if (!string.IsNullOrEmpty(actionKey))
-                {
-                    LogMessage?.Invoke($"Voice command: \"{text}\" ({confidence:P0})");
-                    CommandRecognized?.Invoke(actionKey, text, confidence);
-                }
+                string verb = e.Result.Semantics["verb"].Value?.ToString() ?? "take";
+                string num = e.Result.Semantics["num"].Value?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(num))
+                    actionKey = $"{verb}:{num}";
+            }
+            else if (e.Result.Semantics.ContainsKey("verb") && e.Result.Semantics.ContainsKey("cmd"))
+            {
+                string verb = e.Result.Semantics["verb"].Value?.ToString() ?? "take";
+                string cmd = e.Result.Semantics["cmd"].Value?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(cmd))
+                    actionKey = verb == "take" ? cmd : $"{verb}|{cmd}";
+            }
+            else if (e.Result.Semantics.ContainsKey("cmd"))
+            {
+                actionKey = e.Result.Semantics["cmd"].Value?.ToString();
+            }
+
+            if (!string.IsNullOrEmpty(actionKey))
+            {
+                LogMessage?.Invoke($"Voice command: \"{text}\" ({confidence:P0})");
+                CommandRecognized?.Invoke(actionKey, text, confidence);
             }
         }
 

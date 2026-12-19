@@ -11,9 +11,9 @@ namespace DecklinkSwitcher
     /// </summary>
     internal static class OutputManager
     {
-        public static readonly YouTubeStreamer YtStreamer = new YouTubeStreamer();
-        public static readonly YouTubeStreamer YtStreamer2 = new YouTubeStreamer();
-        public static readonly YouTubeStreamer FbStreamer = new YouTubeStreamer();
+        public static readonly YouTubeStreamer YtStreamer = new YouTubeStreamer { StreamLabel = "YouTube 1" };
+        public static readonly YouTubeStreamer YtStreamer2 = new YouTubeStreamer { StreamLabel = "YouTube 2" };
+        public static readonly YouTubeStreamer FbStreamer = new YouTubeStreamer { StreamLabel = "Facebook" };
         public static readonly LocalRecorder LclRecorder = new LocalRecorder();
         public static readonly LocalRecorder IsoRecorder = new LocalRecorder();
         public static readonly NdiSender NdiOut = new NdiSender();

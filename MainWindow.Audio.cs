@@ -879,6 +879,11 @@ namespace DecklinkSwitcher
             int volL = (maxL * 100) / 32768;
             int volR = (maxR * 100) / 32768;
 
+            if (CaptionsEngine.IsListening)
+            {
+                CaptionsEngine.FeedPgmAudio48kStereo(outBuffer, totalSamples / 2);
+            }
+
             if (isoActive)
             {
                 bool isoIsCleanFeed = string.Equals(isoVidKey, OutputManager.CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase);

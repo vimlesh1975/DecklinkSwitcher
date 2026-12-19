@@ -149,23 +149,47 @@ namespace DecklinkSwitcher
             UpdateReplayTelemetry();
         }
 
+        private void ChkStreamResilience_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool autoRec = ChkStreamAutoReconnect?.IsChecked == true;
+            bool abr = ChkStreamAdaptiveBitrate?.IsChecked == true;
+
+            YtStreamer.AutoReconnectEnabled = autoRec;
+            YtStreamer2.AutoReconnectEnabled = autoRec;
+            FbStreamer.AutoReconnectEnabled = autoRec;
+            SrtOut.AutoReconnectEnabled = autoRec;
+
+            YtStreamer.AdaptiveBitrateEnabled = abr;
+            YtStreamer2.AdaptiveBitrateEnabled = abr;
+            FbStreamer.AdaptiveBitrateEnabled = abr;
+            SrtOut.AdaptiveBitrateEnabled = abr;
+
+            var settings = AppSettings.Load();
+            settings.StreamAutoReconnect = autoRec;
+            settings.StreamAdaptiveBitrate = abr;
+            settings.Save();
+        }
+
         private void UpdateStreamCardTelemetry(YouTubeStreamer streamer, System.Windows.Controls.TextBlock? statusBadge, System.Windows.Controls.TextBlock? telemetryText)
         {
+            string? abrTag = streamer.AdaptiveBitrateEnabled ? $"ABR {streamer.TargetBitrateKbps}k" : null;
             UpdateFfmpegCardTelemetry(
                 streamer.ConnectionState, streamer.CurrentFps, streamer.CurrentBitrateKbps, streamer.CurrentSpeed,
-                null, streamer.LastError,
+                abrTag, streamer.LastError,
                 activeState: "LIVE", activeBadgeText: "● LIVE", connectingState: "CONNECTING",
-                connectingBadgeText: "● CONNECTING", connectingText: "Connecting to RTMP ingest...",
+                connectingBadgeText: "● CONNECTING", connectingText: $"Connecting ({streamer.TargetBitrateKbps}k)...",
                 statusBadge, telemetryText);
         }
 
         private void UpdateSrtOutCardTelemetry()
         {
+            string? abrTag = SrtOut.AdaptiveBitrateEnabled ? $"ABR {SrtOut.TargetBitrateKbps}k" : null;
             UpdateFfmpegCardTelemetry(
                 SrtOut.ConnectionState, SrtOut.CurrentFps, SrtOut.CurrentBitrateKbps, SrtOut.CurrentSpeed,
-                null, SrtOut.LastError,
+                abrTag, SrtOut.LastError,
                 activeState: "LIVE", activeBadgeText: "● LIVE", connectingState: "CONNECTING",
-                connectingBadgeText: "● CONNECTING", connectingText: "Connecting SRT...",
+                connectingBadgeText: "● CONNECTING", connectingText: $"Connecting SRT ({SrtOut.TargetBitrateKbps}k)...",
                 TxtSrtOutStatus, TxtSrtOutTelemetry);
         }
 
@@ -306,12 +330,13 @@ namespace DecklinkSwitcher
             if (statusBadge != null)
             {
                 statusBadge.Text = state == activeState ? activeBadgeText
+                    : state == "RECONNECTING" ? "● RECONNECTING"
                     : state == connectingState ? connectingBadgeText
                     : state == "ERROR" ? "● ERROR"
                     : "● OFFLINE";
 
                 var color = state == activeState ? System.Windows.Media.Color.FromRgb(34, 197, 94)
-                    : state == connectingState ? System.Windows.Media.Color.FromRgb(245, 158, 11)
+                    : (state == connectingState || state == "RECONNECTING") ? System.Windows.Media.Color.FromRgb(245, 158, 11)
                     : state == "ERROR" ? System.Windows.Media.Color.FromRgb(239, 68, 68)
                     : System.Windows.Media.Color.FromRgb(156, 163, 175);
 
@@ -328,6 +353,12 @@ namespace DecklinkSwitcher
                     string szStr = !string.IsNullOrWhiteSpace(sizeText) ? $"  •  {sizeText}" : "";
                     telemetryText.Text = $"{fpsStr}  •  {brStr}{spdStr}{szStr}";
                     telemetryText.ToolTip = null;
+                }
+                else if (state == "RECONNECTING")
+                {
+                    string msg = string.IsNullOrWhiteSpace(lastError) ? "Reconnecting..." : lastError;
+                    telemetryText.Text = msg;
+                    telemetryText.ToolTip = msg;
                 }
                 else if (state == connectingState)
                 {
@@ -1167,6 +1198,22 @@ namespace DecklinkSwitcher
                 ToggleMultiviewer();
                 return;
             }
+            if ((System.Windows.Input.Keyboard.Modifiers & (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt))
+                == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt))
+            {
+                if (e.Key == System.Windows.Input.Key.Right && _dataSourceWindow != null && _dataSourceWindow.IsVisible)
+                {
+                    e.Handled = true;
+                    _dataSourceWindow.StepNext();
+                    return;
+                }
+                if (e.Key == System.Windows.Input.Key.Left && _dataSourceWindow != null && _dataSourceWindow.IsVisible)
+                {
+                    e.Handled = true;
+                    _dataSourceWindow.StepPrevious();
+                    return;
+                }
+            }
 
             if (ChkNumericShortcuts != null && ChkNumericShortcuts.IsChecked != true)
                 return;
@@ -1229,7 +1276,23 @@ namespace DecklinkSwitcher
         private AsRunLogWindow? _asRunLogWindow;
         private SoundboardWindow? _soundboardWindow;
         private TeleprompterEditorWindow? _teleprompterWindow;
+        private DataSourceWindow? _dataSourceWindow;
         private ColorGradeWindow? _colorGradeWindow;
+
+        private void BtnDataSource_Click(object sender, RoutedEventArgs e)
+        {
+            if (_dataSourceWindow != null && _dataSourceWindow.IsVisible)
+            {
+                _dataSourceWindow.Activate();
+                return;
+            }
+            _dataSourceWindow = new DataSourceWindow(this)
+            {
+                Owner = this
+            };
+            _dataSourceWindow.Closed += (_, __) => _dataSourceWindow = null;
+            _dataSourceWindow.Show();
+        }
 
         private void BtnColorGrade_Click(object sender, RoutedEventArgs e)
         {

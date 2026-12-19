@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <OutputPath>bin\$(Configuration)\net10.0-windows\win-x64\</OutputPath>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -26,7 +29,7 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;placeholder.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;placeholder.png;sample_graphics.csv" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="DeckLinkAPI.Interop">
       <HintPath>DeckLinkAPI.Interop.dll</HintPath>
     </Reference>

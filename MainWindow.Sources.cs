@@ -51,6 +51,7 @@ namespace DecklinkSwitcher
             public SrtSource? SrtSrc { get; set; }
             public NdiSource? NdiSrc { get; set; }
             public DirectShowCameraSource? VirtualCamSrc { get; set; }
+            public WindowCaptureSource? WindowCaptureSrc { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
             public System.Windows.Threading.DispatcherTimer? MediaSeekTimer { get; set; }
             public System.Windows.Controls.TextBlock? StatusText { get; set; }
@@ -844,6 +845,19 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddWindow_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_win_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "Window",
+                Name = NextExtraSourceName("Window"),
+                Url = ""
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         private void MenuAddYouTube_Click(object sender, RoutedEventArgs e)
         {
             var cfg = new ExtraSourceConfig
@@ -1001,6 +1015,7 @@ namespace DecklinkSwitcher
                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
+                "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                 _ => true // Matte, ChromaKey
@@ -1229,7 +1244,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -3359,6 +3374,166 @@ namespace DecklinkSwitcher
                     vcamSrc.Start(cfg.Url);
                 }
             }
+            else if (cfg.Kind == "Window")
+            {
+                var winSrc = new WindowCaptureSource();
+                extra.WindowCaptureSrc = winSrc;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Offline (Select window)",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                var winRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                winRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                winRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                winRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+                var cmbWin = new System.Windows.Controls.ComboBox
+                {
+                    Height = 24,
+                    FontSize = 10.5
+                };
+                var btnRefresh = new System.Windows.Controls.Button
+                {
+                    Content = "↻",
+                    Width = 26,
+                    Height = 24,
+                    FontSize = 11,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 47, 63)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Refresh Open Windows"
+                };
+                System.Windows.Controls.Grid.SetColumn(cmbWin, 0);
+                System.Windows.Controls.Grid.SetColumn(btnRefresh, 2);
+                winRow.Children.Add(cmbWin);
+                winRow.Children.Add(btnRefresh);
+                stack.Children.Add(winRow);
+
+                var chkCursor = new System.Windows.Controls.CheckBox
+                {
+                    Content = "Capture Mouse Cursor",
+                    IsChecked = false,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 205, 230)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                chkCursor.Checked += (_, __) => winSrc.SetCursorVisible(true);
+                chkCursor.Unchecked += (_, __) => winSrc.SetCursorVisible(false);
+                stack.Children.Add(chkCursor);
+
+                var btnConnect = new System.Windows.Controls.Button
+                {
+                    Content = "Capture",
+                    Height = 26,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                extra.StartStopButton = btnConnect;
+                stack.Children.Add(btnConnect);
+
+                void populateWindows(string? preferred, bool autoStart)
+                {
+                    var wins = WindowCaptureSource.ListCapturableWindows();
+                    cmbWin.Items.Clear();
+                    foreach (var w in wins) cmbWin.Items.Add(w);
+
+                    WindowCaptureTarget? match = null;
+                    if (!string.IsNullOrWhiteSpace(preferred))
+                    {
+                        match = wins.FirstOrDefault(w => string.Equals(w.DisplayName, preferred, StringComparison.OrdinalIgnoreCase))
+                             ?? wins.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w.Title) && preferred.Contains(w.Title, StringComparison.OrdinalIgnoreCase))
+                             ?? wins.FirstOrDefault(w => !string.IsNullOrWhiteSpace(w.ProcessName) && preferred.Contains($"[{w.ProcessName}]", StringComparison.OrdinalIgnoreCase));
+                    }
+                    if (match != null)
+                    {
+                        cmbWin.SelectedItem = match;
+                        if (autoStart) winSrc.Start(match.Hwnd, match.DisplayName);
+                    }
+                    else if (cmbWin.Items.Count > 0)
+                    {
+                        cmbWin.SelectedIndex = 0;
+                    }
+                }
+
+                btnRefresh.Click += (_, __) => populateWindows((cmbWin.SelectedItem as WindowCaptureTarget)?.DisplayName ?? cfg.Url, false);
+                cmbWin.DropDownOpened += (_, __) => populateWindows((cmbWin.SelectedItem as WindowCaptureTarget)?.DisplayName ?? cfg.Url, false);
+
+                winSrc.OnUyvy1080Frame += (uyvy) =>
+                {
+                    lock (extra.Uyvy1080)
+                    {
+                        Buffer.BlockCopy(uyvy, 0, extra.Uyvy1080, 0, Math.Min(uyvy.Length, extra.Uyvy1080.Length));
+                    }
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            LatestExtraSourceUyvy ??= new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+                winSrc.OnPreviewBufferUpdated += (prev) =>
+                {
+                    Buffer.BlockCopy(prev, 0, extra.Preview480, 0, Math.Min(prev.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prev, 480 * 4, 0);
+                            if (_activeSourceType == 10 && _activeExtraSource == extra)
+                                WritePgmPreviewFrame(prev);
+                        }
+                        catch { }
+                    });
+                };
+                winSrc.OnStatusChanged += (st, running) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.IsRunning = running;
+                        statusTxt.Text = st;
+                        btnConnect.Content = running ? "Stop" : "Capture";
+                        btnConnect.Background = running
+                            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28))
+                            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
+                    });
+                };
+
+                btnConnect.Click += (_, __) =>
+                {
+                    if (winSrc.IsStreaming)
+                    {
+                        winSrc.Stop();
+                    }
+                    else
+                    {
+                        if (cmbWin.SelectedItem is not WindowCaptureTarget target)
+                        {
+                            statusTxt.Text = "Select a window first";
+                            return;
+                        }
+                        cfg.Url = target.DisplayName;
+                        SaveCurrentSettings();
+                        winSrc.Start(target.Hwnd, target.DisplayName);
+                    }
+                };
+
+                populateWindows(cfg.Url, !string.IsNullOrWhiteSpace(cfg.Url));
+            }
             else if (cfg.Kind == "ChromaKey")
             {
                 var infoTxt = new System.Windows.Controls.TextBlock
@@ -3496,6 +3671,7 @@ namespace DecklinkSwitcher
             try { extra.SrtSrc?.Dispose(); } catch { }
             try { extra.NdiSrc?.Dispose(); } catch { }
             try { extra.VirtualCamSrc?.Dispose(); } catch { }
+            try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
             SyncCompositeSourceFlags();
 
@@ -3514,6 +3690,7 @@ namespace DecklinkSwitcher
             try { extra.SrtSrc?.Dispose(); } catch { }
                 try { extra.NdiSrc?.Dispose(); } catch { }
                 try { extra.VirtualCamSrc?.Dispose(); } catch { }
+            try { extra.WindowCaptureSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
             CallReturnBridge.Shutdown();
@@ -4801,6 +4978,7 @@ namespace DecklinkSwitcher
                                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
                                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
+                "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                                 _ => true
