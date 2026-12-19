@@ -17,6 +17,8 @@
 x64/
 x86/
 build/
+*.bak
+*_wpftmp.csproj
 
 # Ignore bin except for bin/Release/net10.0-windows/win-x64/
 bin/*
