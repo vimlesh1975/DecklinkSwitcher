@@ -232,6 +232,7 @@ namespace DecklinkSwitcher
             applySourceButtonStyle(BtnSrtSource, _activeSourceType == 11, !(_activeSourceType == 11) && isPvw(11));
             applySourceButtonStyle(BtnNdiSource, _activeSourceType == 8, !(_activeSourceType == 8) && isPvw(8));
             applySourceButtonStyle(BtnSpout2Source, _activeSourceType == 13, !(_activeSourceType == 13) && isPvw(13));
+            applySourceButtonStyle(BtnOmtSource, _activeSourceType == 14, !(_activeSourceType == 14) && isPvw(14));
             applySourceButtonStyle(BtnHtmlSource, _activeSourceType == 7, !(_activeSourceType == 7) && isPvw(7));
             applySourceButtonStyle(BtnComposite, _activeSourceType == 9 && _activeCompositeSceneId == null, !(_activeSourceType == 9 && _activeCompositeSceneId == null) && isPvw(9, compId: null));
             foreach (var sc in _extraCompositeScenes)
@@ -397,6 +398,8 @@ namespace DecklinkSwitcher
                 return LatestNdiUyvy;
             if (string.Equals(sourceKey, "Spout2", StringComparison.OrdinalIgnoreCase))
                 return LatestSpout2Uyvy;
+            if (string.Equals(sourceKey, "OMT", StringComparison.OrdinalIgnoreCase))
+                return LatestOmtUyvy;
             if (string.Equals(sourceKey, "HTML", StringComparison.OrdinalIgnoreCase))
                 return LatestHtmlSourceUyvy;
             if (string.Equals(sourceKey, "Color Bars", StringComparison.OrdinalIgnoreCase))
@@ -4101,6 +4104,156 @@ namespace DecklinkSwitcher
             BtnDisconnectSpout2.IsEnabled = false;
         }
 
+        private void SetupOmtSource()
+        {
+            _omtSource.OnLog = Log;
+            _omtSource.OnPreviewBufferUpdated = buf =>
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    _bmpOmt?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    if (_activeSourceType == 14)
+                        WritePgmPreviewFrame(buf);
+                });
+            };
+            _omtSource.OnUyvy1080Updated = uyvy =>
+            {
+                lock (_pgmLock)
+                {
+                    if (LatestOmtUyvy == null || LatestOmtUyvy.Length != 1920 * 1080 * 2)
+                        LatestOmtUyvy = new byte[1920 * 1080 * 2];
+                    Buffer.BlockCopy(uyvy, 0, LatestOmtUyvy, 0, LatestOmtUyvy.Length);
+                }
+            };
+            _omtSource.OnAudioLevelArrived = (l, r) =>
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    double omtL = l * OmtAudioLevel;
+                    double omtR = r * OmtAudioLevel;
+                    AudioBarOmtL.Value = omtL;
+                    AudioBarOmtR.Value = omtR;
+                    if (_activeSourceType == 14)
+                    {
+                        AudioOutputL.Value = omtL * PgmAudioLevel;
+                        AudioOutputR.Value = omtR * PgmAudioLevel;
+                    }
+                });
+            };
+            _omtSource.OnStatusChanged = (status, isLive, isError) =>
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    TxtOmtStatus.Text = status;
+                    if (isError)
+                    {
+                        TxtOmtStatus.Foreground = System.Windows.Media.Brushes.IndianRed;
+                        TxtOmtStatusIcon.Foreground = System.Windows.Media.Brushes.IndianRed;
+                        PnlOmtStatusOverlay.Visibility = Visibility.Visible;
+                    }
+                    else if (isLive)
+                    {
+                        TxtOmtStatus.Foreground = System.Windows.Media.Brushes.LimeGreen;
+                        TxtOmtStatusIcon.Foreground = System.Windows.Media.Brushes.LimeGreen;
+                        PnlOmtStatusOverlay.Visibility = Visibility.Collapsed;
+                        BtnConnectOmt.IsEnabled = false;
+                        BtnDisconnectOmt.IsEnabled = true;
+                    }
+                    else
+                    {
+                        TxtOmtStatus.Foreground = (System.Windows.Media.Brush)FindResource("TextDim");
+                        TxtOmtStatusIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xff, 0xa7, 0x26));
+                        PnlOmtStatusOverlay.Visibility = Visibility.Visible;
+                        if (!_omtSource.IsRunning)
+                        {
+                            BtnConnectOmt.IsEnabled = true;
+                            BtnDisconnectOmt.IsEnabled = false;
+                        }
+                    }
+                });
+            };
+        }
+
+        private void BtnOmtSource_Click(object sender, RoutedEventArgs e)
+        {
+            if (_omtSource == null || !_omtSource.IsStreaming)
+            {
+                WarnSourceUnavailable("OMT Input", "Not connected");
+                _ = AutoConnectOmtAsync();
+                return;
+            }
+            if (HandlePvwCueIfEnabled(14, "OMT Input")) return;
+            if (_activeSourceType != 14) BeginMixIfEnabled();
+            _activeSourceType = 14; ActiveSourceType = 14; ActiveInputName = "OMT"; Log("Switched to OMT Input");
+            _activeScreen = null; _activeWebcam = null; _activeInput = null;
+            UpdateProgramSourceFlags();
+        }
+
+        private void PreviewOmt_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnOmtSource_Click(null, null);
+
+        private async void BtnRefreshOmt_Click(object sender, RoutedEventArgs e) => await RefreshOmtSourcesAsync();
+
+        private async Task RefreshOmtSourcesAsync()
+        {
+            string? previous = CmbOmtSources?.SelectedItem as string;
+            if (BtnRefreshOmt != null) BtnRefreshOmt.IsEnabled = false;
+            try
+            {
+                var sources = await Task.Run(() => OmtSource.FindSources(Log));
+                CmbOmtSources.ItemsSource = sources;
+                var match = sources.FirstOrDefault(s => string.Equals(s, previous, StringComparison.OrdinalIgnoreCase));
+                CmbOmtSources.SelectedItem = match ?? (sources.Count > 0 ? sources[0] : null);
+                Log($"[OMT Input] Found {sources.Count} source(s)");
+                if (!_omtSource.IsRunning)
+                    TxtOmtStatus.Text = sources.Count > 0 ? "OFFLINE" : "No sources";
+            }
+            catch (Exception ex)
+            {
+                Log($"[OMT Input] Refresh error: {ex.Message}");
+            }
+            finally
+            {
+                if (BtnRefreshOmt != null) BtnRefreshOmt.IsEnabled = true;
+            }
+        }
+
+        private async Task AutoConnectOmtAsync()
+        {
+            try
+            {
+                if (_omtSource.IsRunning) return;
+                if (CmbOmtSources.Items.Count == 0) await RefreshOmtSourcesAsync();
+                if (!_omtSource.IsRunning && CmbOmtSources.SelectedItem is string)
+                    BtnConnectOmt_Click(null, null);
+            }
+            catch (Exception ex) { Log("[OMT Input] Auto-connect error: " + ex.Message); }
+        }
+
+        private void BtnConnectOmt_Click(object sender, RoutedEventArgs e)
+        {
+            if (CmbOmtSources.SelectedItem is not string address || string.IsNullOrWhiteSpace(address))
+            {
+                TxtOmtStatus.Text = "Select source";
+                return;
+            }
+            BtnConnectOmt.IsEnabled = false;
+            BtnDisconnectOmt.IsEnabled = true;
+            _omtSource.Start(address);
+        }
+
+        private void BtnDisconnectOmt_Click(object sender, RoutedEventArgs e)
+        {
+            _omtSource.Stop();
+            BtnConnectOmt.IsEnabled = true;
+            BtnDisconnectOmt.IsEnabled = false;
+        }
+
+        private void SldOmtAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_omtSource != null) _omtSource.AudioLevel = (float)e.NewValue;
+            OmtAudioLevel = (float)e.NewValue;
+        }
+
         private void SldNdiAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_ndiSource != null) _ndiSource.AudioLevel = (float)e.NewValue;
@@ -5047,6 +5200,7 @@ namespace DecklinkSwitcher
                     10 => _activeExtraSource != null && fe.Tag is string eid && string.Equals(eid, _activeExtraSource.Config.Id, StringComparison.OrdinalIgnoreCase),
                     11 => fe == TileSrt,
                     13 => fe == TileSpout2,
+                    14 => fe == TileOmt,
                     _ => false
                 };
                 if (match) return i + 1;
@@ -5092,6 +5246,7 @@ namespace DecklinkSwitcher
                     else if (fe == TileHtmlSource) { name = "HTML / Web"; isAvailable = _htmlSource != null && _htmlSource.IsRunning; }
                     else if (fe == TileNdi) { name = "NDI Source"; isAvailable = _ndiSource != null && _ndiSource.IsStreaming; }
                     else if (fe == TileSpout2) { name = "Spout2 Input"; isAvailable = _spout2Source != null && _spout2Source.IsLive; }
+                    else if (fe == TileOmt) { name = "OMT Input"; isAvailable = _omtSource != null && _omtSource.IsStreaming; }
                     else if (fe == TileSrt) { name = "SRT Input"; isAvailable = _srtSource != null && _srtSource.IsStreaming; }
                     else if (fe == TileComposite) { name = "Multi-Box"; }
                     else if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
@@ -5146,6 +5301,7 @@ namespace DecklinkSwitcher
                 {
                     html = IsHtmlOverlayEnabled,
                     ndi = IsNdiOverlayEnabled,
+                    omt = IsOmtOverlayEnabled,
                     logo = IsLogoOverlayEnabled,
                     ticker = IsTickerOverlayEnabled,
                     breaking = IsBreakingNewsEnabled,
@@ -5217,6 +5373,9 @@ namespace DecklinkSwitcher
                                 break;
                             case "ndi":
                                 BtnToggleNdiOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "omt":
+                                BtnToggleOmtOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                             case "logo":
                                 BtnToggleLogo?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -5437,6 +5596,7 @@ namespace DecklinkSwitcher
             if (fe == TileHtmlSource) { BtnHtmlSource_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileNdi) { BtnNdi_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileSpout2) { BtnSpout2Source_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileOmt) { BtnOmtSource_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileSrt) { BtnSrt_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileComposite) { BtnComposite_Click(this, new RoutedEventArgs()); return true; }
 
@@ -5571,6 +5731,7 @@ namespace DecklinkSwitcher
                     10 => extraSource != null && fe.Tag is string eid && eid == extraSource.Config.Id,
                     11 => fe == TileSrt,
                     13 => fe == TileSpout2,
+                    14 => fe == TileOmt,
                     _ => false
                 };
                 if (match) return i + 1;
@@ -5612,6 +5773,7 @@ namespace DecklinkSwitcher
                         break;
                     case 11: BtnSrtSource_Click(this, new RoutedEventArgs()); break;
                     case 13: BtnSpout2Source_Click(this, new RoutedEventArgs()); break;
+                    case 14: BtnOmtSource_Click(this, new RoutedEventArgs()); break;
                 }
             }
             finally
@@ -5730,6 +5892,13 @@ namespace DecklinkSwitcher
                     preview = PreviewSpout2?.Source;
                     isPgm = _activeSourceType == 13;
                     isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 13;
+                }
+                else if (fe == TileOmt)
+                {
+                    name = "OMT Input";
+                    preview = PreviewOmt?.Source;
+                    isPgm = _activeSourceType == 14;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 14;
                 }
                 else if (fe == TileHtmlSource)
                 {
@@ -6260,7 +6429,7 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12 || _activeSourceType == 13)
+                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12 || _activeSourceType == 13 || _activeSourceType == 14)
                         {
                             if (_activeSourceType == 9)
                             {
@@ -6319,6 +6488,13 @@ namespace DecklinkSwitcher
                                         lock (MainWindow._pgmLock)
                                         {
                                             uyvyBytes = (byte[])LatestSpout2Uyvy.Clone();
+                                        }
+                                    }
+                                    else if (_activeSourceType == 14 && LatestOmtUyvy != null)
+                                    {
+                                        lock (MainWindow._pgmLock)
+                                        {
+                                            uyvyBytes = (byte[])LatestOmtUyvy.Clone();
                                         }
                                     }
                                     else if (_activeSourceType == 8 && LatestNdiUyvy != null)

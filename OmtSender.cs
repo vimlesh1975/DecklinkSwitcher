@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using libomtnet;
+
+namespace DecklinkSwitcher
+{
+    /// <summary>
+    /// Open Media Transport (OMT) network sender using libomtnet + libvmx.
+    /// Streams DecklinkSwitcher's 1920x1080 UYVY PGM video + 48kHz stereo audio over LAN.
+    /// </summary>
+    public sealed class OmtSender : IDisposable
+    {
+        private readonly object _lock = new object();
+        private OMTSend? _sender;
+        private CancellationTokenSource? _cts;
+        private Task? _workerTask;
+        private volatile bool _isRunning;
+        private volatile byte[]? _latestVideo;
+        private int _videoPending = 0;
+        private readonly ConcurrentQueue<byte[]> _audioQueue = new();
+
+        public bool IsRunning => _isRunning;
+        public volatile bool FillKeyAlphaMode = false;
+        public string SenderName { get; private set; } = "DeckLink Switcher PGM";
+        public string QualityName { get; private set; } = "Default";
+        public string LastError { get; private set; } = "";
+        public Action<string>? OnLog;
+
+        private static string SanitizeAscii(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "DeckLink Switcher PGM";
+            var sb = new StringBuilder(name.Length);
+            foreach (char c in name.Trim())
+            {
+                sb.Append(c >= 32 && c <= 126 ? c : '_');
+            }
+            string res = sb.ToString().Trim();
+            return string.IsNullOrEmpty(res) ? "DeckLink Switcher PGM" : res;
+        }
+
+        public static OMTQuality ParseQuality(string? quality)
+        {
+            return (quality ?? "Default").Trim().ToLowerInvariant() switch
+            {
+                "low" => OMTQuality.Low,
+                "medium" => OMTQuality.Medium,
+                "high" => OMTQuality.High,
+                _ => OMTQuality.Default
+            };
+        }
+
+        public bool Start(string senderName = "DeckLink Switcher PGM", string quality = "Default")
+        {
+            lock (_lock)
+            {
+                if (_isRunning) return true;
+
+                try
+                {
+                    LastError = "";
+                    SenderName = SanitizeAscii(senderName);
+                    QualityName = string.IsNullOrWhiteSpace(quality) ? "Default" : quality.Trim();
+                    OMTQuality omtQuality = ParseQuality(QualityName);
+
+                    _sender = new OMTSend(SenderName, omtQuality);
+                    _sender.SetSenderInformation(new OMTSenderInfo("DecklinkSwitcher", "DecklinkSwitcher", "1.0"));
+
+                    while (_audioQueue.TryDequeue(out _)) { }
+                    _latestVideo = null;
+                    Interlocked.Exchange(ref _videoPending, 0);
+
+                    _cts = new CancellationTokenSource();
+                    var token = _cts.Token;
+                    _isRunning = true;
+                    _workerTask = Task.Factory.StartNew(() => SendLoop(token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+                    OnLog?.Invoke($"[OMT Output] Started sender \"{SenderName}\" (Quality={QualityName})");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    OnLog?.Invoke($"[OMT Output] Start failed: {ex.Message}");
+                    CleanupLocked();
+                    return false;
+                }
+            }
+        }
+
+        public void PushFrame(byte[]? audioPcm16, byte[]? videoBytes)
+        {
+            if (!_isRunning) return;
+
+            int expectedLen = FillKeyAlphaMode ? (1920 * 1080 * 4) : (1920 * 1080 * 2);
+            if (videoBytes != null && videoBytes.Length == expectedLen)
+            {
+                _latestVideo = videoBytes;
+                Interlocked.Exchange(ref _videoPending, 1);
+            }
+
+            if (audioPcm16 != null && audioPcm16.Length >= 4 && _audioQueue.Count < 32)
+            {
+                _audioQueue.Enqueue(audioPcm16);
+            }
+        }
+
+        private unsafe void SendLoop(CancellationToken token)
+        {
+            float[] planarFloat = new float[48000 * 2];
+            while (!token.IsCancellationRequested && _isRunning)
+            {
+                bool didWork = false;
+                var sender = _sender;
+                if (sender == null) break;
+
+                try
+                {
+                    if (Interlocked.Exchange(ref _videoPending, 0) == 1)
+                    {
+                        byte[]? vid = _latestVideo;
+                        bool isBgraAlpha = vid != null && vid.Length == 1920 * 1080 * 4;
+                        if (vid != null && (isBgraAlpha || vid.Length == 1920 * 1080 * 2))
+                        {
+                            fixed (byte* pVid = vid)
+                            {
+                                var vf = new OMTMediaFrame
+                                {
+                                    Type = OMTFrameType.Video,
+                                    Codec = (int)(isBgraAlpha ? OMTCodec.BGRA : OMTCodec.UYVY),
+                                    Width = 1920,
+                                    Height = 1080,
+                                    Stride = isBgraAlpha ? (1920 * 4) : (1920 * 2),
+                                    Flags = isBgraAlpha ? OMTVideoFlags.Alpha : OMTVideoFlags.None,
+                                    FrameRateN = 25000,
+                                    FrameRateD = 1000,
+                                    AspectRatio = 16.0f / 9.0f,
+                                    ColorSpace = OMTColorSpace.BT709,
+                                    Timestamp = -1,
+                                    Data = (IntPtr)pVid,
+                                    DataLength = vid.Length
+                                };
+                                sender.Send(vf);
+                            }
+                            didWork = true;
+                        }
+                    }
+
+                    while (_audioQueue.TryDequeue(out byte[]? pcm))
+                    {
+                        if (pcm == null || pcm.Length < 4) continue;
+                        int samplesPerCh = pcm.Length / 4; // stereo 16-bit
+                        if (samplesPerCh * 2 > planarFloat.Length)
+                            planarFloat = new float[samplesPerCh * 2];
+
+                        fixed (byte* pPcm = pcm)
+                        fixed (float* pOut = planarFloat)
+                        {
+                            short* s = (short*)pPcm;
+                            float* chL = pOut;
+                            float* chR = pOut + samplesPerCh;
+                            const float scale = 1.0f / 32768.0f;
+                            for (int i = 0; i < samplesPerCh; i++)
+                            {
+                                chL[i] = s[i * 2] * scale;
+                                chR[i] = s[i * 2 + 1] * scale;
+                            }
+
+                            var af = new OMTMediaFrame
+                            {
+                                Type = OMTFrameType.Audio,
+                                Codec = (int)OMTCodec.FPA1,
+                                SampleRate = 48000,
+                                Channels = 2,
+                                SamplesPerChannel = samplesPerCh,
+                                Timestamp = -1,
+                                Data = (IntPtr)pOut,
+                                DataLength = samplesPerCh * 2 * sizeof(float)
+                            };
+                            sender.Send(af);
+                        }
+                        didWork = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                }
+
+                if (!didWork)
+                    Thread.Sleep(2);
+            }
+        }
+
+        public void Stop()
+        {
+            CancellationTokenSource? cts;
+            Task? worker;
+            lock (_lock)
+            {
+                if (!_isRunning && _sender == null) return;
+                _isRunning = false;
+                cts = _cts;
+                worker = _workerTask;
+                _cts = null;
+                _workerTask = null;
+            }
+
+            try { cts?.Cancel(); } catch { }
+            try { worker?.Wait(1000); } catch { }
+            try { cts?.Dispose(); } catch { }
+
+            lock (_lock)
+            {
+                CleanupLocked();
+                OnLog?.Invoke($"[OMT Output] Stopped sender \"{SenderName}\".");
+            }
+        }
+
+        private void CleanupLocked()
+        {
+            _isRunning = false;
+            try { _sender?.Dispose(); } catch { }
+            _sender = null;
+            _latestVideo = null;
+            while (_audioQueue.TryDequeue(out _)) { }
+        }
+
+        public void Dispose() => Stop();
+    }
+}

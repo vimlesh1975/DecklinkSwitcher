@@ -19,6 +19,7 @@ namespace DecklinkSwitcher
         public static readonly NdiSender NdiOut = new NdiSender();
         public static readonly VirtualCamSender VirtualCamOut = new VirtualCamSender();
         public static readonly Spout2Sender SpoutOut = new Spout2Sender();
+        public static readonly OmtSender OmtOut = new OmtSender();
         public static readonly UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
         public static readonly HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
         public static readonly InstantReplayEngine ReplayEngine = new InstantReplayEngine();
@@ -65,6 +66,7 @@ namespace DecklinkSwitcher
             try { NdiOut.Stop(); } catch { }
             try { VirtualCamOut.Stop(); } catch { }
             try { SpoutOut.Stop(); } catch { }
+            try { OmtOut.Stop(); } catch { }
             try { UdpOut.Stop(); } catch { }
             try { HlsOut.Stop(); } catch { }
             try { ReplayEngine.Dispose(); } catch { }
@@ -79,6 +81,7 @@ namespace DecklinkSwitcher
                 || MainWindow.NdiOut.IsRunning
                 || MainWindow.VirtualCamOut.IsRunning
                 || MainWindow.SpoutOut.IsRunning
+                || MainWindow.OmtOut.IsRunning
                 || MainWindow.UdpOut.IsStreaming
                 || MainWindow.HlsOut.IsStreaming
                 || MainWindow.ReplayEngine.IsBuffering
@@ -97,6 +100,7 @@ namespace DecklinkSwitcher
                     || MainWindow.FbStreamer.IsStreaming
                     || MainWindow.LclRecorder.IsRecording
                     || MainWindow.NdiOut.IsRunning
+                    || MainWindow.OmtOut.IsRunning
                     || MainWindow.SrtOut.IsStreaming
                     || MainWindow.UdpOut.IsStreaming
                     || MainWindow.HlsOut.IsStreaming)
@@ -129,6 +133,20 @@ namespace DecklinkSwitcher
                         {
                             byte[] ndiFrame = (NdiCleanFeed && LatestCleanFeedUyvy != null) ? LatestCleanFeedUyvy : uyvyBytes;
                             MainWindow.NdiOut.PushFrame(audBytes, ndiFrame);
+                        }
+                    }
+                    if (MainWindow.OmtOut.IsRunning)
+                    {
+                        if (MainWindow.OmtOut.FillKeyAlphaMode)
+                        {
+                            byte[] srcBgra = ProgramCompositor.RenderOverlaysBgra1080();
+                            byte[] copyBgra = new byte[srcBgra.Length];
+                            Buffer.BlockCopy(srcBgra, 0, copyBgra, 0, srcBgra.Length);
+                            MainWindow.OmtOut.PushFrame(audBytes, copyBgra);
+                        }
+                        else
+                        {
+                            MainWindow.OmtOut.PushFrame(audBytes, uyvyBytes);
                         }
                     }
                     if (MainWindow.SrtOut.IsStreaming) MainWindow.SrtOut.PushFrame(audBytes, uyvyBytes);

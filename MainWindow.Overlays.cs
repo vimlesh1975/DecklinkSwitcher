@@ -1409,6 +1409,15 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (IsOmtOverlayEnabled)
+            {
+                var omtOv = CurrentOmtOverlay;
+                if (omtOv != null)
+                {
+                    BlendPreparedRegionUyvy(uyvyBuffer, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
+                }
+            }
+
             if (IsHtmlOverlayEnabled)
             {
                 var htmlOv = CurrentHtmlOverlay;
@@ -1501,7 +1510,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1525,6 +1534,12 @@ namespace DecklinkSwitcher
                 var ndiOv = CurrentNdiOverlay;
                 if (ndiOv != null)
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, ndiOv.StartX, ndiOv.StartY, ndiOv.Width, ndiOv.Height, ndiOv.Y, ndiOv.U, ndiOv.V, ndiOv.A, NdiOverlayOpacityPercent);
+            }
+            if (IsOmtOverlayEnabled)
+            {
+                var omtOv = CurrentOmtOverlay;
+                if (omtOv != null)
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
             }
             if (IsHtmlOverlayEnabled)
             {
@@ -1825,6 +1840,147 @@ namespace DecklinkSwitcher
             if (_isUpdatingLogoUi || !IsLoaded) return;
             UpdateNdiOverlayPreviewElement();
             SaveCurrentSettings();
+        }
+
+        // ---------------- OMT CG Overlay Controls ----------------
+        private void SetupOmtOverlaySource()
+        {
+            _omtOverlaySource.OnLog = Log;
+            _omtOverlaySource.OnOverlayFrameUpdated = (frame) => {
+                CurrentOmtOverlay = frame;
+            };
+            _omtOverlaySource.OnPreviewBufferUpdated = (buf) => {
+                Application.Current.Dispatcher.BeginInvoke(() => {
+                    _bmpOmtOverlay.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    if (TxtOmtOverlayPreviewPlaceholder != null && TxtOmtOverlayPreviewPlaceholder.Visibility != Visibility.Collapsed)
+                        TxtOmtOverlayPreviewPlaceholder.Visibility = Visibility.Collapsed;
+                });
+            };
+            _omtOverlaySource.OnStatusChanged = (status, isLive, isError) => {
+                Application.Current.Dispatcher.BeginInvoke(() => {
+                    if (TxtOmtOverlayStatus != null)
+                    {
+                        TxtOmtOverlayStatus.Text = "Status: " + status;
+                        TxtOmtOverlayStatus.Foreground = isError
+                            ? System.Windows.Media.Brushes.IndianRed
+                            : (isLive ? System.Windows.Media.Brushes.LimeGreen : (System.Windows.Media.Brush)FindResource("TextDim"));
+                    }
+                    if (!isLive && TxtOmtOverlayPreviewPlaceholder != null)
+                        TxtOmtOverlayPreviewPlaceholder.Visibility = Visibility.Visible;
+
+                    bool offline = status == "OFFLINE";
+                    if (BtnConnectOmtOverlay != null) BtnConnectOmtOverlay.IsEnabled = offline;
+                    if (BtnDisconnectOmtOverlay != null) BtnDisconnectOmtOverlay.IsEnabled = !offline;
+                });
+            };
+        }
+
+        private async void BtnRefreshOmtOverlay_Click(object sender, RoutedEventArgs e) => await RefreshOmtOverlaySourcesAsync();
+
+        private async Task RefreshOmtOverlaySourcesAsync()
+        {
+            string? previous = CmbOmtOverlaySources?.SelectedItem as string;
+            if (BtnRefreshOmtOverlay != null) BtnRefreshOmtOverlay.IsEnabled = false;
+            if (TxtOmtOverlayStatus != null) TxtOmtOverlayStatus.Text = "Status: Searching...";
+            try
+            {
+                var sources = await Task.Run(() => OmtSource.FindSources(Log));
+                CmbOmtOverlaySources.ItemsSource = sources;
+                var match = sources.FirstOrDefault(s => string.Equals(s, previous, StringComparison.OrdinalIgnoreCase));
+                CmbOmtOverlaySources.SelectedItem = match ?? (sources.Count > 0 ? sources[0] : null);
+                Log($"[OMT CG] Found {sources.Count} source(s)");
+                if (!_omtOverlaySource.IsRunning && TxtOmtOverlayStatus != null)
+                    TxtOmtOverlayStatus.Text = sources.Count > 0 ? "Status: OFFLINE" : "Status: No sources";
+            }
+            catch (Exception ex)
+            {
+                Log("[OMT CG] Refresh error: " + ex.Message);
+            }
+            finally
+            {
+                if (BtnRefreshOmtOverlay != null) BtnRefreshOmtOverlay.IsEnabled = true;
+            }
+        }
+
+        private void BtnConnectOmtOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            if (CmbOmtOverlaySources.SelectedItem is not string addr || string.IsNullOrWhiteSpace(addr))
+            {
+                if (TxtOmtOverlayStatus != null) TxtOmtOverlayStatus.Text = "Status: Select source";
+                return;
+            }
+            BtnConnectOmtOverlay.IsEnabled = false;
+            BtnDisconnectOmtOverlay.IsEnabled = true;
+            _omtOverlaySource.Start(addr);
+        }
+
+        private void BtnDisconnectOmtOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            _omtOverlaySource.Stop();
+            SetOmtOverlayActiveState(false);
+            BtnConnectOmtOverlay.IsEnabled = true;
+            BtnDisconnectOmtOverlay.IsEnabled = false;
+        }
+
+        private async void BtnToggleOmtOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsOmtOverlayEnabled && !_omtOverlaySource.IsRunning)
+            {
+                if (CmbOmtOverlaySources.SelectedItem is string)
+                {
+                    BtnConnectOmtOverlay_Click(sender, e);
+                }
+                else
+                {
+                    await RefreshOmtOverlaySourcesAsync();
+                    if (CmbOmtOverlaySources.SelectedItem is string)
+                        BtnConnectOmtOverlay_Click(sender, e);
+                    else
+                        return;
+                }
+            }
+            SetOmtOverlayActiveState(!IsOmtOverlayEnabled);
+        }
+
+        private void SetOmtOverlayActiveState(bool enabled)
+        {
+            IsOmtOverlayEnabled = enabled && _omtOverlaySource != null && _omtOverlaySource.IsRunning;
+            _isUpdatingLogoUi = true;
+            try
+            {
+                if (BtnToggleOmtOverlay != null)
+                {
+                    BtnToggleOmtOverlay.Content = IsOmtOverlayEnabled ? "CG: ON" : "CG: OFF";
+                    BtnToggleOmtOverlay.Background = IsOmtOverlayEnabled
+                        ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2e, 0x7d, 0x32))
+                        : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x42, 0x42, 0x42));
+                }
+            }
+            finally
+            {
+                _isUpdatingLogoUi = false;
+            }
+            UpdateOmtOverlayPreviewElement();
+        }
+
+        private void UpdateOmtOverlayPreviewElement()
+        {
+            if (PreviewOmtOverlay == null) return;
+            if (!IsOmtOverlayEnabled)
+            {
+                PreviewOmtOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            PreviewOmtOverlay.Opacity = Math.Clamp(OmtOverlayOpacityPercent / 100.0, 0.0, 1.0);
+            PreviewOmtOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void SldOmtOverlayOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            OmtOverlayOpacityPercent = e.NewValue;
+            if (TxtOmtOverlayOpacityVal != null) TxtOmtOverlayOpacityVal.Text = $"{(int)Math.Round(e.NewValue)}%";
+            if (_isUpdatingLogoUi || !IsLoaded) return;
+            UpdateOmtOverlayPreviewElement();
         }
 
         // ==================== HORIZONTAL SCROLL TICKER OVERLAY ====================

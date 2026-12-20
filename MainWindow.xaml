@@ -381,6 +381,51 @@
                         </Border>
                         </TabItem>
 
+                        <TabItem Header="OMT CG">
+                            <Border Background="{DynamicResource OverlayCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="OMT CG OVERLAY" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" FontWeight="Black"/>
+                                        <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}" Margin="0,0,0,8" HorizontalAlignment="Center">
+                                            <Grid Width="216" Height="121" ClipToBounds="True">
+                                                <Border Background="#1a1a24"/>
+                                                <Image Name="PreviewOmtOverlayDedicated" Stretch="Uniform" Width="216" Height="121"/>
+                                                <TextBlock Name="TxtOmtOverlayPreviewPlaceholder" Text="OMT CG PREVIEW" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="Select OMT CG Source (Alpha Channel):" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,4"/>
+                                        <ComboBox Name="CmbOmtOverlaySources" Height="26" FontSize="11" Margin="0,0,0,6" ToolTip="Select OMT CG graphic / overlay feed"/>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="70"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnRefreshOmtOverlay" Grid.Column="0" Content="Scan" Height="28" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnRefreshOmtOverlay_Click" Cursor="Hand" ToolTip="Scan for OMT CG sources"/>
+                                            <Button Name="BtnConnectOmtOverlay" Grid.Column="2" Content="Load" Height="28" FontSize="11" FontWeight="Bold" Background="#2e7d32" Foreground="White" Click="BtnConnectOmtOverlay_Click" Cursor="Hand"/>
+                                            <Button Name="BtnDisconnectOmtOverlay" Grid.Column="4" Content="Stop" Height="28" FontSize="11" FontWeight="Bold" Background="#c62828" Foreground="White" Click="BtnDisconnectOmtOverlay_Click" Cursor="Hand"/>
+                                            <Button Name="BtnToggleOmtOverlay" Grid.Column="6" Content="CG: OFF" Height="28" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleOmtOverlay_Click" Cursor="Hand"/>
+                                        </Grid>
+                                        <TextBlock Name="TxtOmtOverlayStatus" Text="Status: OFFLINE" FontSize="10" Foreground="{DynamicResource TextDim}" Margin="0,0,0,6"/>
+                                        <Grid Margin="0,2,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="38"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Opacity:" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center"/>
+                                            <Slider Name="SldOmtOverlayOpacity" Grid.Column="1" Minimum="10" Maximum="100" Value="100" SmallChange="5" LargeChange="10" VerticalAlignment="Center" ValueChanged="SldOmtOverlayOpacity_ValueChanged"/>
+                                            <TextBlock Name="TxtOmtOverlayOpacityVal" Grid.Column="2" Text="100%" FontSize="10" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </TabItem>
+
                         <TabItem Header="HTML CG" FontSize="11" FontWeight="Bold">
                         <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False"><StackPanel Margin="0,0,6,0">
@@ -572,6 +617,7 @@
                                                             <Image Name="PreviewPipOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
                                                         <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                        <Image Name="PreviewOmtOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -1219,6 +1265,52 @@
                     </StackPanel>
                 </Border>
 
+                <Border Name="TileOmt" Style="{StaticResource MixerPanel}">
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
+                            <ProgressBar Name="AudioBarOmtL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
+                            <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
+                                <Grid Width="158" Height="100">
+                                    <Image Name="PreviewOmt" Stretch="Uniform" MouseDown="PreviewOmt_MouseDown" Cursor="Hand"/>
+                                    <StackPanel Name="PnlOmtStatusOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock Name="TxtOmtStatusIcon" Text="🌐" FontSize="20" HorizontalAlignment="Center" Foreground="#ffa726" Margin="0,0,0,2"/>
+                                        <TextBlock Name="TxtOmtStatus" Text="OFFLINE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <ProgressBar Name="AudioBarOmtR" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="8,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
+                            <StackPanel Orientation="Vertical" VerticalAlignment="Center" Width="32">
+                                <Slider Name="SldOmtAudio" Orientation="Vertical" Height="84" HorizontalAlignment="Center" Minimum="0" Maximum="1.5" Value="1" SmallChange="0.05" LargeChange="0.1" ValueChanged="SldOmtAudio_ValueChanged"/>
+                                <TextBlock Text="{Binding Value, ElementName=SldOmtAudio, StringFormat={}{0:P0}}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Button Name="BtnOmtSource" Content="OMT Input" FontSize="14" FontWeight="SemiBold" Height="36" Click="BtnOmtSource_Click" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Margin="0,0,0,8" Cursor="Hand"/>
+                        <Expander Name="ExpanderOmt" Header="OMT Sources" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,8" IsExpanded="True" MaxWidth="200">
+                            <StackPanel Orientation="Vertical" Margin="0,4,0,0">
+                                <ComboBox Name="CmbOmtSources" Height="24" FontSize="11" Margin="0,0,0,6" ToolTip="OMT sources discovered on the LAN"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
+                                    <Button Name="BtnRefreshOmt" Content="Refresh" FontSize="11" FontWeight="Bold" Height="26" Width="55" Click="BtnRefreshOmt_Click" Background="{DynamicResource ButtonBg}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,6,0" Cursor="Hand"/>
+                                    <Button Name="BtnConnectOmt" Content="Connect" FontSize="11" FontWeight="Bold" Height="26" Width="60" Click="BtnConnectOmt_Click" Background="#2e7d32" Foreground="White" Margin="0,0,6,0" Cursor="Hand"/>
+                                    <Button Name="BtnDisconnectOmt" Content="Stop" FontSize="11" FontWeight="Bold" Height="26" Width="45" Click="BtnDisconnectOmt_Click" Background="#c62828" Foreground="White" IsEnabled="False" Cursor="Hand"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Name="CmbAudioStateOmt" Grid.Column="0" FontSize="12" Height="26" SelectionChanged="CmbAudioState_SelectionChanged">
+                                <ComboBoxItem Content="AFV" IsSelected="True"/>
+                                <ComboBoxItem Content="ON"/>
+                                <ComboBoxItem Content="OFF"/>
+                            </ComboBox>
+                            <ToggleButton Name="BtnPflOmt" Grid.Column="2" Content="PFL" Tag="OMT" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <Border Name="TileHtmlSource" Style="{StaticResource MixerPanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
@@ -1832,6 +1924,31 @@
                             <TextBlock Text="Zero-copy GPU feed to OBS (Spout2 plugin), Resolume, TouchDesigner on this PC." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
                             <TextBox Name="TxtSpoutName" Text="DeckLink Switcher PGM" Height="26" Margin="0,0,0,8" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
                             <Button Name="BtnSpout" Content="START SPOUT2" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnSpout_Click" FontWeight="Black" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- OMT OUTPUT -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,6,0,6">
+                        <StackPanel>
+                            <TextBlock Text="OMT OUTPUT (NETWORK)" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,6"/>
+                            <TextBlock Text="Open Media Transport (vMix, OBS OMT, CasparCG) — low-latency LAN video + audio." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <TextBox Name="TxtOmtName" Text="DeckLink Switcher PGM" Height="26" Margin="0,0,0,6" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Quality:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbOmtQuality" Grid.Column="2" Height="26" FontSize="11">
+                                    <ComboBoxItem Content="Default" IsSelected="True"/>
+                                    <ComboBoxItem Content="Low"/>
+                                    <ComboBoxItem Content="Medium"/>
+                                    <ComboBoxItem Content="High"/>
+                                </ComboBox>
+                            </Grid>
+                            <CheckBox Name="ChkOmtFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkOmtFillKeyAlpha_Changed" Unchecked="ChkOmtFillKeyAlpha_Changed" ToolTip="Send transparent BGRA DSK overlays with Alpha channel over OMT."/>
+                            <Button Name="BtnOmtOut" Content="START OMT" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnOmtOut_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>
 

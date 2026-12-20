@@ -745,6 +745,7 @@ namespace DecklinkSwitcher
     <div class=""overlays"" id=""overlayBar"">
       <button class=""ov-btn"" id=""ov_html"" onclick=""toggleOverlay('html')"">HTML CG: OFF</button>
       <button class=""ov-btn"" id=""ov_ndi"" onclick=""toggleOverlay('ndi')"">NDI CG: OFF</button>
+      <button class=""ov-btn"" id=""ov_omt"" onclick=""toggleOverlay('omt')"">OMT CG: OFF</button>
       <button class=""ov-btn"" id=""ov_logo"" onclick=""toggleOverlay('logo')"">LOGO: OFF</button>
       <button class=""ov-btn"" id=""ov_ticker"" onclick=""toggleOverlay('ticker')"">TICKER: OFF</button>
       <button class=""ov-btn"" id=""ov_breaking"" onclick=""toggleOverlay('breaking')"">BREAKING: OFF</button>
@@ -972,7 +973,7 @@ const VOICE_NUM_WORDS = {
 const VOICE_NAMED = {
   'media':'source:media', 'screen':'source:screen', 'desktop':'source:screen', 'webcam':'source:webcam',
   'color bars':'source:colorbars', 'bars':'source:colorbars', 'matte':'source:matte', 'youtube':'source:youtube',
-  'ndi':'source:ndi', 'srt':'source:srt', 'spout':'source:spout2', 'spout 2':'source:spout2', 'spout2':'source:spout2', 'html':'source:html', 'web':'source:html',
+  'ndi':'source:ndi', 'srt':'source:srt', 'spout':'source:spout2', 'spout 2':'source:spout2', 'spout2':'source:spout2', 'omt':'source:omt', 'html':'source:html', 'web':'source:html',
   'composite':'source:composite', 'multibox':'source:composite'
 };
 
@@ -1124,6 +1125,7 @@ function render() {
   const ovDefs = [
     ['ov_html', 'HTML CG', ov.html],
     ['ov_ndi', 'NDI CG', ov.ndi],
+    ['ov_omt', 'OMT CG', ov.omt],
     ['ov_logo', 'LOGO', ov.logo],
     ['ov_ticker', 'TICKER', ov.ticker],
     ['ov_breaking', 'BREAKING', ov.breaking],

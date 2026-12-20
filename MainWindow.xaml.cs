@@ -68,14 +68,25 @@ namespace DecklinkSwitcher
         private System.Windows.Media.Imaging.WriteableBitmap _bmpSpout2;
         private Spout2Source _spout2Source = new Spout2Source();
         internal static byte[]? LatestSpout2Uyvy = new byte[1920 * 1080 * 2];
+
+        private System.Windows.Media.Imaging.WriteableBitmap _bmpOmt;
+        private OmtSource _omtSource = new OmtSource();
+        public static float OmtAudioLevel = 1.0f;
+        public static AudioState StateOmt = AudioState.AFV;
+        internal static byte[]? LatestOmtUyvy = new byte[1920 * 1080 * 2];
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlSource;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlOverlay;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpNdiOverlay;
+        private System.Windows.Media.Imaging.WriteableBitmap _bmpOmtOverlay;
         internal System.Windows.Media.Imaging.WriteableBitmap _bmpComposite;
         private NdiOverlaySource _ndiOverlaySource = new NdiOverlaySource();
         public static volatile bool IsNdiOverlayEnabled = false;
         internal static volatile PreparedHtmlOverlayFrame? CurrentNdiOverlay = null;
         public static double NdiOverlayOpacityPercent = 100.0;
+        private OmtOverlaySource _omtOverlaySource = new OmtOverlaySource();
+        public static volatile bool IsOmtOverlayEnabled = false;
+        internal static volatile PreparedHtmlOverlayFrame? CurrentOmtOverlay = null;
+        public static double OmtOverlayOpacityPercent = 100.0;
         private ScreenInputViewModel? _activeScreen;
         private WebcamInputViewModel? _activeWebcam;
         private SystemAudioSource _systemAudioSource = new();
@@ -115,6 +126,7 @@ namespace DecklinkSwitcher
         public static NdiSender NdiOut => OutputManager.NdiOut;
         public static VirtualCamSender VirtualCamOut => OutputManager.VirtualCamOut;
         public static Spout2Sender SpoutOut => OutputManager.SpoutOut;
+        public static OmtSender OmtOut => OutputManager.OmtOut;
         public static UdpMulticastStreamer UdpOut => OutputManager.UdpOut;
         public static HlsBrowserStreamer HlsOut => OutputManager.HlsOut;
         public static InstantReplayEngine ReplayEngine => OutputManager.ReplayEngine;
@@ -223,6 +235,7 @@ namespace DecklinkSwitcher
             _bmpHtmlSource = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpHtmlOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpNdiOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            _bmpOmtOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpComposite = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             PreviewColorBars.Source = _bmpColorBars;
             PreviewMatte.Source = _bmpMatte;
@@ -236,13 +249,19 @@ namespace DecklinkSwitcher
             _bmpSpout2 = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             PreviewSpout2.Source = _bmpSpout2;
             SetupSpout2Source();
-            Loaded += async (s, e) => { try { await RefreshNdiSourcesAsync(); await RefreshNdiOverlaySourcesAsync(); await RefreshSpout2SourcesAsync(); } catch { } };
+            _bmpOmt = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            PreviewOmt.Source = _bmpOmt;
+            SetupOmtSource();
+            Loaded += async (s, e) => { try { await RefreshNdiSourcesAsync(); await RefreshNdiOverlaySourcesAsync(); await RefreshSpout2SourcesAsync(); await RefreshOmtSourcesAsync(); await RefreshOmtOverlaySourcesAsync(); } catch { } };
             PreviewHtmlSource.Source = _bmpHtmlSource;
             PreviewHtmlOverlay.Source = _bmpHtmlOverlay;
             if (PreviewHtmlOverlayDedicated != null) PreviewHtmlOverlayDedicated.Source = _bmpHtmlOverlay;
             if (PreviewNdiOverlay != null) PreviewNdiOverlay.Source = _bmpNdiOverlay;
             if (PreviewNdiOverlayDedicated != null) PreviewNdiOverlayDedicated.Source = _bmpNdiOverlay;
             SetupNdiOverlaySource();
+            if (PreviewOmtOverlay != null) PreviewOmtOverlay.Source = _bmpOmtOverlay;
+            if (PreviewOmtOverlayDedicated != null) PreviewOmtOverlayDedicated.Source = _bmpOmtOverlay;
+            SetupOmtOverlaySource();
             
             try
             {
@@ -1057,6 +1076,9 @@ namespace DecklinkSwitcher
                 case "source:spout2":
                     ExecuteWithVoiceTransition(verb, () => BtnSpout2Source_Click(this, new RoutedEventArgs()));
                     break;
+                case "source:omt":
+                    ExecuteWithVoiceTransition(verb, () => BtnOmtSource_Click(this, new RoutedEventArgs()));
+                    break;
                 case "source:html":
                     ExecuteWithVoiceTransition(verb, () => BtnHtmlSource_Click(this, new RoutedEventArgs()));
                     break;
@@ -1150,7 +1172,9 @@ namespace DecklinkSwitcher
                 if (_srtSource != null) _srtSource.Dispose();
                 try { _ndiSource?.Dispose(); } catch { }
                 try { _spout2Source?.Dispose(); } catch { }
+                try { _omtSource?.Dispose(); } catch { }
                 try { _ndiOverlaySource?.Dispose(); } catch { }
+                try { _omtOverlaySource?.Dispose(); } catch { }
                 if (_htmlSource != null) _htmlSource.Dispose();
                 if (_htmlOverlaySource != null) _htmlOverlaySource.Dispose();
                 HtmlBrowserSource.ShutdownCef();

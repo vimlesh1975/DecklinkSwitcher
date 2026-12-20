@@ -754,6 +754,16 @@ namespace DecklinkSwitcher
                             }
                         }
                     }
+                    else if (sourceType == 14) // OMT Input direct 1080p UYVY
+                    {
+                        lock (MainWindow._pgmLock)
+                        {
+                            if (MainWindow.LatestOmtUyvy != null)
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestOmtUyvy, 0, outputBuffer, MainWindow.LatestOmtUyvy.Length);
+                            }
+                        }
+                    }
                     else if (sourceType == 8) // NDI source direct 1080p UYVY
                     {
                         lock (MainWindow._pgmLock)

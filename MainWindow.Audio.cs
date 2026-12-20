@@ -209,6 +209,8 @@ namespace DecklinkSwitcher
                 StateSrt = (AudioState)CmbAudioStateSrt.SelectedIndex;
             if (CmbAudioStateNdi != null && CmbAudioStateNdi.SelectedIndex >= 0)
                 StateNdi = (AudioState)CmbAudioStateNdi.SelectedIndex;
+            if (CmbAudioStateOmt != null && CmbAudioStateOmt.SelectedIndex >= 0)
+                StateOmt = (AudioState)CmbAudioStateOmt.SelectedIndex;
             if (CmbAudioStateHtml != null && CmbAudioStateHtml.SelectedIndex >= 0)
                 StateHtml = (AudioState)CmbAudioStateHtml.SelectedIndex;
             UpdateHtmlSourceMuteState();
@@ -715,6 +717,9 @@ namespace DecklinkSwitcher
             mixSource("NDI", NdiAudioLevel, StateNdi,
                 activeSourceType == 8 || MatchesChromaAudio(activeChromaCfg, "NDI", "NDI Source"),
                 (audioMixRunning && prevType == 8) || MatchesChromaAudio(prevChromaCfg, "NDI", "NDI Source"));
+            mixSource("OMT", OmtAudioLevel, StateOmt,
+                activeSourceType == 14 || MatchesChromaAudio(activeChromaCfg, "OMT", "OMT Input"),
+                (audioMixRunning && prevType == 14) || MatchesChromaAudio(prevChromaCfg, "OMT", "OMT Input"));
             mixSource("Color Bars", ColorBarsAudioLevel, StateColorBars,
                 activeSourceType == 1 || MatchesChromaAudio(activeChromaCfg, "Color Bars"),
                 (audioMixRunning && prevType == 1) || MatchesChromaAudio(prevChromaCfg, "Color Bars"));

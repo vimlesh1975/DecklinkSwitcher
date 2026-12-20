@@ -864,6 +864,39 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void ChkOmtFillKeyAlpha_Changed(object sender, RoutedEventArgs e)
+        {
+            OmtOut.FillKeyAlphaMode = ChkOmtFillKeyAlpha?.IsChecked == true;
+        }
+
+        private void BtnOmtOut_Click(object sender, RoutedEventArgs e)
+        {
+            if (OmtOut.IsRunning)
+            {
+                OmtOut.Stop();
+                ApplyOutputButtonStyle(BtnOmtOut, false, "STOP OMT", "START OMT");
+                if (TxtOmtName != null) TxtOmtName.IsEnabled = true;
+                if (CmbOmtQuality != null) CmbOmtQuality.IsEnabled = true;
+                TxtStatus.Text = "OMT output stopped.";
+                return;
+            }
+            UpdatePgmPreviewSynthetic();
+            OmtOut.OnLog = Log;
+            OmtOut.FillKeyAlphaMode = ChkOmtFillKeyAlpha?.IsChecked == true;
+            string q = (CmbOmtQuality?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Default";
+            if (OmtOut.Start(TxtOmtName.Text.Trim(), q))
+            {
+                ApplyOutputButtonStyle(BtnOmtOut, true, "■ STOP OMT", "START OMT");
+                if (TxtOmtName != null) TxtOmtName.IsEnabled = false;
+                if (CmbOmtQuality != null) CmbOmtQuality.IsEnabled = false;
+                TxtStatus.Text = $"OMT sender \"{OmtOut.SenderName}\" started ({OmtOut.QualityName}).";
+            }
+            else
+            {
+                System.Windows.MessageBox.Show("Failed to start OMT sender.\n\n" + OmtOut.LastError, "OMT Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void BtnUdp_Click(object sender, RoutedEventArgs e)
         {
             if (UdpOut.IsStreaming)
@@ -1495,6 +1528,7 @@ namespace DecklinkSwitcher
             else if (_activeSourceType == 11) seedUyvy = LatestSrtUyvy;
             else if (_activeSourceType == 12) seedUyvy = LatestReplayUyvy;
             else if (_activeSourceType == 13) seedUyvy = LatestSpout2Uyvy;
+            else if (_activeSourceType == 14) seedUyvy = LatestOmtUyvy;
             else if (_activeSourceType == 1 || _activeSourceType == 2) seedUyvy = BuildSyntheticUyvy1080(_activeSourceType);
 
             if (seedUyvy != null && seedUyvy.Length == 1920 * 1080 * 2)

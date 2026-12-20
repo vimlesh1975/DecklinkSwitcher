@@ -60,6 +60,7 @@ namespace DecklinkSwitcher
             ("srt", "source:srt"),
             ("spout", "source:spout2"),
             ("spout two", "source:spout2"),
+            ("omt", "source:omt"),
             ("html", "source:html"),
             ("web", "source:html"),
             ("composite", "source:composite"),

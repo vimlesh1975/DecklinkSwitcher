@@ -29,9 +29,12 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;placeholder.png;sample_graphics.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="DecklinkSwitcherVirtualCamera64.dll;DecklinkSwitcherVirtualCamera32.dll;libvmx.dll;placeholder.png;sample_graphics.csv" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="DeckLinkAPI.Interop">
       <HintPath>DeckLinkAPI.Interop.dll</HintPath>
+    </Reference>
+    <Reference Include="libomtnet">
+      <HintPath>libomtnet.dll</HintPath>
     </Reference>
   </ItemGroup>
 
