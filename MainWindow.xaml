@@ -974,6 +974,8 @@
                                     <MenuItem Header="🌐  HTML / Web Page" Click="MenuAddHtml_Click"/>
                                     <MenuItem Header="▶  YouTube Live / Video" Click="MenuAddYouTube_Click"/>
                                     <MenuItem Header="📡  NDI Source" Click="MenuAddNdi_Click"/>
+                                    <MenuItem Header="⚡  Spout2 Source" Click="MenuAddSpout2_Click"/>
+                                    <MenuItem Header="🌐  OMT Source" Click="MenuAddOmt_Click"/>
                                     <MenuItem Header="📷  Virtual Camera (DirectShow)" Click="MenuAddVirtualCam_Click"/>
                                     <MenuItem Header="🪟  Window Capture (WGC)" Click="MenuAddWindow_Click"/>
                                     <MenuItem Header="📶  SRT Stream" Click="MenuAddSrt_Click"/>

@@ -229,7 +229,7 @@ namespace DecklinkSwitcher
             string current = CmbIsoSource.SelectedItem?.ToString() ?? IsoRecordingSourceKey;
             CmbIsoSource.Items.Clear();
             CmbIsoSource.Items.Add(OutputManager.CleanFeedSourceKey);
-            foreach (var s in BuildCompositeSourceList())
+            foreach (var s in BuildIsoSelectableSourceList())
             {
                 if (!string.IsNullOrWhiteSpace(s))
                     CmbIsoSource.Items.Add(s);
@@ -297,7 +297,7 @@ namespace DecklinkSwitcher
                 string aud = CmbIsoAudio?.SelectedItem?.ToString() ?? "Follow Video Source";
                 IsoRecordingSourceKey = src;
                 IsoRecordingAudioKey = aud;
-                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
 
                 string safeName = string.Concat(src.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_');
                 if (string.IsNullOrEmpty(safeName)) safeName = "Source";
@@ -589,7 +589,7 @@ namespace DecklinkSwitcher
             CmbYt2Source.Items.Clear();
             CmbYt2Source.Items.Add("PGM");
             CmbYt2Source.Items.Add(OutputManager.CleanFeedSourceKey);
-            foreach (var s in BuildCompositeSourceList())
+            foreach (var s in BuildIsoSelectableSourceList())
             {
                 if (!CmbYt2Source.Items.Contains(s))
                     CmbYt2Source.Items.Add(s);
@@ -660,7 +660,7 @@ namespace DecklinkSwitcher
 
                 Yt2SourceKey = CmbYt2Source?.SelectedItem?.ToString() ?? "PGM";
                 Yt2AudioKey = CmbYt2Audio?.SelectedItem?.ToString() ?? "Follow Video Source";
-                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
 
                 var settings = AppSettings.Load();
                 settings.YouTubeServerUrl2 = ytServer2;

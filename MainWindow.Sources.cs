@@ -50,6 +50,8 @@ namespace DecklinkSwitcher
             public YouTubeSource? YtSource { get; set; }
             public SrtSource? SrtSrc { get; set; }
             public NdiSource? NdiSrc { get; set; }
+            public Spout2Source? Spout2Src { get; set; }
+            public OmtSource? OmtSrc { get; set; }
             public DirectShowCameraSource? VirtualCamSrc { get; set; }
             public WindowCaptureSource? WindowCaptureSrc { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
@@ -510,6 +512,51 @@ namespace DecklinkSwitcher
         }
         private void PreviewComposite_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnComposite_Click(null, null);
 
+        private readonly byte[] _isoCompositeWorkUyvy = new byte[1920 * 1080 * 2];
+        private readonly byte[] _isoCompositePreview480 = new byte[480 * 270 * 4];
+
+        internal byte[]? ResolveIsoOrReturnUyvy1080(string sourceKey)
+        {
+            if (string.Equals(sourceKey, "Multi-Box", StringComparison.OrdinalIgnoreCase))
+            {
+                CompositeLayerConfig[] snapshot;
+                lock (_compositeLock) snapshot = CompositeLayers.ToArray();
+                lock (_compositeRenderLock)
+                {
+                    CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, _isoCompositeWorkUyvy, _isoCompositePreview480, CompositeBackgroundHex);
+                    return (byte[])_isoCompositeWorkUyvy.Clone();
+                }
+            }
+
+            var extraComp = _extraCompositeScenes.FirstOrDefault(s =>
+                string.Equals(s.Config.Name, sourceKey, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s.Config.Id, sourceKey, StringComparison.OrdinalIgnoreCase));
+            if (extraComp != null)
+            {
+                CompositeLayerConfig[] snapshot;
+                lock (_compositeLock) snapshot = extraComp.Config.Layers.ToArray();
+                lock (_compositeRenderLock)
+                {
+                    CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, _isoCompositeWorkUyvy, _isoCompositePreview480, extraComp.Config.BackgroundHex);
+                    return (byte[])_isoCompositeWorkUyvy.Clone();
+                }
+            }
+
+            return ResolveCompositeSourceUyvy1080(sourceKey);
+        }
+
+        private System.Collections.Generic.List<string> BuildIsoSelectableSourceList()
+        {
+            var list = BuildCompositeSourceList();
+            if (!list.Contains("Multi-Box")) list.Add("Multi-Box");
+            foreach (var sc in _extraCompositeScenes)
+            {
+                if (!string.IsNullOrWhiteSpace(sc.Config.Name) && !list.Contains(sc.Config.Name))
+                    list.Add(sc.Config.Name);
+            }
+            return list;
+        }
+
         private System.Collections.Generic.List<string> BuildCompositeSourceList()
         {
             var sources = new System.Collections.Generic.List<string>();
@@ -896,6 +943,36 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddSpout2_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_spout2_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "Spout2",
+                Name = NextExtraSourceName("Spout2"),
+                Url = "",
+                AudioLevel = 1.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
+        private void MenuAddOmt_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_omt_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "Omt",
+                Name = NextExtraSourceName("OMT"),
+                Url = "",
+                AudioLevel = 1.0,
+                AudioState = "AFV"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         private void MenuAddCall_Click(object sender, RoutedEventArgs e)
         {
             string token = Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -1022,6 +1099,8 @@ namespace DecklinkSwitcher
                 "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                "Spout2" => extra.Spout2Src != null && extra.Spout2Src.IsLive,
+                "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
@@ -2580,6 +2659,298 @@ namespace DecklinkSwitcher
                 stack.Children.Add(ctrlRow);
                 stack.Children.Add(statusTxt);
             }
+            else if (cfg.Kind == "Spout2")
+            {
+                var spoutSrc = new Spout2Source();
+                extra.Spout2Src = spoutSrc;
+                spoutSrc.OnLog = Log;
+
+                spoutSrc.OnPreviewBufferUpdated += bgra480 =>
+                {
+                    Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                            WritePgmPreviewFrame(bgra480);
+                    });
+                };
+                spoutSrc.OnUyvy1080Updated += uyvy1080 =>
+                {
+                    Buffer.BlockCopy(uyvy1080, 0, extra.Uyvy1080, 0, Math.Min(uyvy1080.Length, extra.Uyvy1080.Length));
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                                LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy1080, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy1080.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+
+                var srcRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                srcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                srcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+                var cmbSource = new System.Windows.Controls.ComboBox
+                {
+                    IsEditable = true,
+                    Height = 24,
+                    FontSize = 10.5,
+                    Text = cfg.Url ?? "",
+                    Margin = new Thickness(0, 0, 4, 0)
+                };
+                if (!string.IsNullOrWhiteSpace(cfg.Url)) cmbSource.Items.Add(cfg.Url);
+                cmbSource.LostFocus += (_, __) => { cfg.Url = cmbSource.Text.Trim(); SaveCurrentSettings(); };
+
+                var btnScan = new System.Windows.Controls.Button
+                {
+                    Content = "🔍",
+                    Width = 26,
+                    Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 11,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = "Scan Spout2 Senders"
+                };
+
+                System.Windows.Controls.Grid.SetColumn(cmbSource, 0);
+                System.Windows.Controls.Grid.SetColumn(btnScan, 1);
+                srcRow.Children.Add(cmbSource);
+                srcRow.Children.Add(btnScan);
+                stack.Children.Add(srcRow);
+
+                var btnStart = new System.Windows.Controls.Button
+                {
+                    Content = "Connect",
+                    Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 11,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    Margin = new Thickness(0, 0, 0, 4)
+                };
+                extra.StartStopButton = btnStart;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Idle",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(145, 160, 185)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                spoutSrc.OnStatusChanged += (st, _, __) => Dispatcher.BeginInvoke(() => statusTxt.Text = st);
+
+                btnScan.Click += async (_, __) =>
+                {
+                    btnScan.IsEnabled = false;
+                    statusTxt.Text = "Scanning Spout2...";
+                    try
+                    {
+                        var found = await Task.Run(() => Spout2Source.GetAvailableSenders());
+                        string prevText = cmbSource.Text;
+                        cmbSource.Items.Clear();
+                        foreach (var item in found) cmbSource.Items.Add(item);
+                        if (!string.IsNullOrWhiteSpace(prevText)) cmbSource.Text = prevText;
+                        else if (found.Count > 0) cmbSource.SelectedIndex = 0;
+                        statusTxt.Text = found.Count > 0 ? $"Found {found.Count} sender(s)" : "No Spout2 senders";
+                    }
+                    finally { btnScan.IsEnabled = true; }
+                };
+
+                btnStart.Click += (_, __) =>
+                {
+                    if (!extra.IsRunning)
+                    {
+                        cfg.Url = cmbSource.Text.Trim();
+                        if (string.IsNullOrWhiteSpace(cfg.Url)) return;
+                        extra.IsRunning = true;
+                        btnStart.Content = "Stop";
+                        SaveCurrentSettings();
+                        spoutSrc.Start(cfg.Url);
+                    }
+                    else
+                    {
+                        extra.IsRunning = false;
+                        btnStart.Content = "Connect";
+                        spoutSrc.Stop();
+                    }
+                };
+
+                stack.Children.Add(btnStart);
+                stack.Children.Add(statusTxt);
+            }
+            else if (cfg.Kind == "Omt")
+            {
+                var omtSrc = new OmtSource { AudioChannelName = cfg.Id };
+                extra.OmtSrc = omtSrc;
+                omtSrc.OnLog = Log;
+
+                omtSrc.OnPreviewBufferUpdated += bgra480 =>
+                {
+                    Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                            WritePgmPreviewFrame(bgra480);
+                    });
+                };
+                omtSrc.OnUyvy1080Updated += uyvy1080 =>
+                {
+                    Buffer.BlockCopy(uyvy1080, 0, extra.Uyvy1080, 0, Math.Min(uyvy1080.Length, extra.Uyvy1080.Length));
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                                LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy1080, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy1080.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+
+                var srcRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                srcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                srcRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+                var cmbSource = new System.Windows.Controls.ComboBox
+                {
+                    IsEditable = true,
+                    Height = 24,
+                    FontSize = 10.5,
+                    Text = cfg.Url ?? "",
+                    Margin = new Thickness(0, 0, 4, 0)
+                };
+                if (!string.IsNullOrWhiteSpace(cfg.Url)) cmbSource.Items.Add(cfg.Url);
+                cmbSource.LostFocus += (_, __) => { cfg.Url = cmbSource.Text.Trim(); SaveCurrentSettings(); };
+
+                var btnScan = new System.Windows.Controls.Button
+                {
+                    Content = "🔍",
+                    Width = 26,
+                    Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 11,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    ToolTip = "Scan OMT Sources"
+                };
+
+                System.Windows.Controls.Grid.SetColumn(cmbSource, 0);
+                System.Windows.Controls.Grid.SetColumn(btnScan, 1);
+                srcRow.Children.Add(cmbSource);
+                srcRow.Children.Add(btnScan);
+                stack.Children.Add(srcRow);
+
+                var ctrlRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+                ctrlRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+                var btnStart = new System.Windows.Controls.Button
+                {
+                    Content = "Connect",
+                    Height = 24,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 11,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false,
+                    Margin = new Thickness(0, 0, 4, 0)
+                };
+                extra.StartStopButton = btnStart;
+
+                var cmbAudio = new System.Windows.Controls.ComboBox { Width = 58, Height = 24, FontSize = 10 };
+                cmbAudio.Items.Add("AFV");
+                cmbAudio.Items.Add("ON");
+                cmbAudio.Items.Add("OFF");
+                cmbAudio.SelectedIndex = (int)extra.AudioState;
+                cmbAudio.SelectionChanged += (_, __) =>
+                {
+                    if (cmbAudio.SelectedIndex >= 0)
+                    {
+                        extra.AudioState = (AudioState)cmbAudio.SelectedIndex;
+                        cfg.AudioState = extra.AudioState.ToString();
+                        SaveCurrentSettings();
+                    }
+                };
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Idle",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(145, 160, 185)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                omtSrc.OnStatusChanged += (st, _, __) => Dispatcher.BeginInvoke(() => statusTxt.Text = st);
+
+                btnScan.Click += async (_, __) =>
+                {
+                    btnScan.IsEnabled = false;
+                    statusTxt.Text = "Scanning OMT...";
+                    try
+                    {
+                        var found = await Task.Run(() => OmtSource.FindSources(Log));
+                        string prevText = cmbSource.Text;
+                        cmbSource.Items.Clear();
+                        foreach (var item in found) cmbSource.Items.Add(item);
+                        if (!string.IsNullOrWhiteSpace(prevText)) cmbSource.Text = prevText;
+                        else if (found.Count > 0) cmbSource.SelectedIndex = 0;
+                        statusTxt.Text = found.Count > 0 ? $"Found {found.Count} source(s)" : "No OMT sources";
+                    }
+                    finally { btnScan.IsEnabled = true; }
+                };
+
+                btnStart.Click += (_, __) =>
+                {
+                    if (!extra.IsRunning)
+                    {
+                        cfg.Url = cmbSource.Text.Trim();
+                        if (string.IsNullOrWhiteSpace(cfg.Url)) return;
+                        extra.IsRunning = true;
+                        btnStart.Content = "Stop";
+                        SaveCurrentSettings();
+                        omtSrc.Start(cfg.Url);
+                    }
+                    else
+                    {
+                        extra.IsRunning = false;
+                        btnStart.Content = "Connect";
+                        omtSrc.Stop();
+                    }
+                };
+
+                var btnPflOmt = CreatePflToggleButton(cfg.Id, 24);
+                btnPflOmt.Margin = new Thickness(4, 0, 0, 0);
+                System.Windows.Controls.Grid.SetColumn(btnStart, 0);
+                System.Windows.Controls.Grid.SetColumn(cmbAudio, 1);
+                System.Windows.Controls.Grid.SetColumn(btnPflOmt, 2);
+                ctrlRow.Children.Add(btnStart);
+                ctrlRow.Children.Add(cmbAudio);
+                ctrlRow.Children.Add(btnPflOmt);
+                stack.Children.Add(ctrlRow);
+                stack.Children.Add(statusTxt);
+            }
             else if (cfg.Kind == "Media")
             {
                 var mediaSrc = new VlcMediaSource { AudioChannelName = cfg.Id };
@@ -3678,6 +4049,8 @@ namespace DecklinkSwitcher
             try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
             try { extra.NdiSrc?.Dispose(); } catch { }
+            try { extra.Spout2Src?.Dispose(); } catch { }
+            try { extra.OmtSrc?.Dispose(); } catch { }
             try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
@@ -3697,6 +4070,8 @@ namespace DecklinkSwitcher
                 try { extra.YtSource?.Dispose(); } catch { }
             try { extra.SrtSrc?.Dispose(); } catch { }
                 try { extra.NdiSrc?.Dispose(); } catch { }
+            try { extra.Spout2Src?.Dispose(); } catch { }
+            try { extra.OmtSrc?.Dispose(); } catch { }
                 try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
@@ -5268,6 +5643,8 @@ namespace DecklinkSwitcher
                                 "YouTube" => extra.YtSource != null && extra.YtSource.IsStreaming,
                                 "SRT" => extra.SrtSrc != null && extra.SrtSrc.IsStreaming,
                                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
+                "Spout2" => extra.Spout2Src != null && extra.Spout2Src.IsLive,
+                "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
                                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,

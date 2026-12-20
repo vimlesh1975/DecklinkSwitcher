@@ -754,7 +754,7 @@ namespace DecklinkSwitcher
             System.Collections.Generic.List<(string CallId, int[]? Contrib, string ReturnAudioChoice)>? activeCallReturns = null;
             foreach (var extra in extraSnapshot)
             {
-                if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
+                if (extra.Config.Kind == "YouTube" || extra.Config.Kind == "SRT" || extra.Config.Kind == "Ndi" || extra.Config.Kind == "Omt" || extra.Config.Kind == "Media" || extra.Config.Kind == "Call")
                 {
                     bool extraActive = (activeSourceType == 10 && activeInputName == extra.Config.Id) || MatchesChromaAudio(activeChromaCfg, extra.Config.Id, extra.Config.Name);
                     bool extraPrev = (audioMixRunning && prevType == 10 && prevName == extra.Config.Id) || MatchesChromaAudio(prevChromaCfg, extra.Config.Id, extra.Config.Name);
