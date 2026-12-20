@@ -660,6 +660,7 @@ namespace DecklinkSwitcher
 
                 Yt2SourceKey = CmbYt2Source?.SelectedItem?.ToString() ?? "PGM";
                 Yt2AudioKey = CmbYt2Audio?.SelectedItem?.ToString() ?? "Follow Video Source";
+                CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
 
                 var settings = AppSettings.Load();
                 settings.YouTubeServerUrl2 = ytServer2;

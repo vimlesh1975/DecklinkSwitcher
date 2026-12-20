@@ -521,6 +521,8 @@ namespace DecklinkSwitcher
             sources.Add("SRT");
             sources.Add("HTML");
             sources.Add("NDI");
+            sources.Add("Spout2");
+            sources.Add("OMT");
             sources.Add("Color Bars");
             foreach (var extra in GetExtraSourcesSnapshot())
             {
