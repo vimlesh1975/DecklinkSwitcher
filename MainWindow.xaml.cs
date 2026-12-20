@@ -64,6 +64,10 @@ namespace DecklinkSwitcher
         public static float NdiAudioLevel = 1.0f;
         public static AudioState StateNdi = AudioState.AFV;
         internal static byte[]? LatestNdiUyvy = new byte[1920 * 1080 * 2];
+
+        private System.Windows.Media.Imaging.WriteableBitmap _bmpSpout2;
+        private Spout2Source _spout2Source = new Spout2Source();
+        internal static byte[]? LatestSpout2Uyvy = new byte[1920 * 1080 * 2];
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlSource;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlOverlay;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpNdiOverlay;
@@ -229,7 +233,10 @@ namespace DecklinkSwitcher
             _bmpNdi = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             PreviewNdi.Source = _bmpNdi;
             SetupNdiSource();
-            Loaded += async (s, e) => { try { await RefreshNdiSourcesAsync(); await RefreshNdiOverlaySourcesAsync(); } catch { } };
+            _bmpSpout2 = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            PreviewSpout2.Source = _bmpSpout2;
+            SetupSpout2Source();
+            Loaded += async (s, e) => { try { await RefreshNdiSourcesAsync(); await RefreshNdiOverlaySourcesAsync(); await RefreshSpout2SourcesAsync(); } catch { } };
             PreviewHtmlSource.Source = _bmpHtmlSource;
             PreviewHtmlOverlay.Source = _bmpHtmlOverlay;
             if (PreviewHtmlOverlayDedicated != null) PreviewHtmlOverlayDedicated.Source = _bmpHtmlOverlay;
@@ -1045,6 +1052,9 @@ namespace DecklinkSwitcher
                 case "source:srt":
                     ExecuteWithVoiceTransition(verb, () => BtnSrt_Click(this, new RoutedEventArgs()));
                     break;
+                case "source:spout2":
+                    ExecuteWithVoiceTransition(verb, () => BtnSpout2Source_Click(this, new RoutedEventArgs()));
+                    break;
                 case "source:html":
                     ExecuteWithVoiceTransition(verb, () => BtnHtmlSource_Click(this, new RoutedEventArgs()));
                     break;
@@ -1137,6 +1147,7 @@ namespace DecklinkSwitcher
                 if (_youtubeSource != null) _youtubeSource.Dispose();
                 if (_srtSource != null) _srtSource.Dispose();
                 try { _ndiSource?.Dispose(); } catch { }
+                try { _spout2Source?.Dispose(); } catch { }
                 try { _ndiOverlaySource?.Dispose(); } catch { }
                 if (_htmlSource != null) _htmlSource.Dispose();
                 if (_htmlOverlaySource != null) _htmlOverlaySource.Dispose();

@@ -744,6 +744,16 @@ namespace DecklinkSwitcher
                             }
                         }
                     }
+                    else if (sourceType == 13) // Spout2 Input direct 1080p UYVY
+                    {
+                        lock (MainWindow._pgmLock)
+                        {
+                            if (MainWindow.LatestSpout2Uyvy != null)
+                            {
+                                System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestSpout2Uyvy, 0, outputBuffer, MainWindow.LatestSpout2Uyvy.Length);
+                            }
+                        }
+                    }
                     else if (sourceType == 8) // NDI source direct 1080p UYVY
                     {
                         lock (MainWindow._pgmLock)

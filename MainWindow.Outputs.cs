@@ -1453,6 +1453,7 @@ namespace DecklinkSwitcher
             else if (_activeSourceType == 6) seedUyvy = LatestYouTubeUyvy;
             else if (_activeSourceType == 11) seedUyvy = LatestSrtUyvy;
             else if (_activeSourceType == 12) seedUyvy = LatestReplayUyvy;
+            else if (_activeSourceType == 13) seedUyvy = LatestSpout2Uyvy;
             else if (_activeSourceType == 1 || _activeSourceType == 2) seedUyvy = BuildSyntheticUyvy1080(_activeSourceType);
 
             if (seedUyvy != null && seedUyvy.Length == 1920 * 1080 * 2)

@@ -58,6 +58,8 @@ namespace DecklinkSwitcher
             ("youtube", "source:youtube"),
             ("ndi", "source:ndi"),
             ("srt", "source:srt"),
+            ("spout", "source:spout2"),
+            ("spout two", "source:spout2"),
             ("html", "source:html"),
             ("web", "source:html"),
             ("composite", "source:composite"),

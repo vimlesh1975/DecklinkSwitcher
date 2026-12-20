@@ -1192,6 +1192,33 @@
                     </StackPanel>
                 </Border>
 
+                <Border Name="TileSpout2" Style="{StaticResource MixerPanel}">
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
+                            <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
+                                <Grid Width="158" Height="100">
+                                    <Image Name="PreviewSpout2" Stretch="Uniform" MouseDown="PreviewSpout2_MouseDown" Cursor="Hand"/>
+                                    <StackPanel Name="PnlSpout2StatusOverlay" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock Name="TxtSpout2StatusIcon" Text="⚡" FontSize="20" HorizontalAlignment="Center" Foreground="#26c6da" Margin="0,0,0,2"/>
+                                        <TextBlock Name="TxtSpout2Status" Text="OFFLINE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                        <Button Name="BtnSpout2Source" Content="Spout2 Input" FontSize="14" FontWeight="SemiBold" Height="36" Click="BtnSpout2Source_Click" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Margin="0,0,0,8" Cursor="Hand"/>
+                        <Expander Name="ExpanderSpout2" Header="Spout2 Senders" Foreground="{DynamicResource TextPrimary}" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,8" IsExpanded="True" MaxWidth="200">
+                            <StackPanel Orientation="Vertical" Margin="0,4,0,0">
+                                <ComboBox Name="CmbSpout2Sources" Height="24" FontSize="11" Margin="0,0,0,6" ToolTip="Active Spout2 senders on this PC"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
+                                    <Button Name="BtnRefreshSpout2" Content="Refresh" FontSize="11" FontWeight="Bold" Height="26" Width="55" Click="BtnRefreshSpout2_Click" Background="{DynamicResource ButtonBg}" Foreground="{DynamicResource TextPrimary}" Margin="0,0,6,0" Cursor="Hand"/>
+                                    <Button Name="BtnConnectSpout2" Content="Connect" FontSize="11" FontWeight="Bold" Height="26" Width="60" Click="BtnConnectSpout2_Click" Background="#2e7d32" Foreground="White" Margin="0,0,6,0" Cursor="Hand"/>
+                                    <Button Name="BtnDisconnectSpout2" Content="Stop" FontSize="11" FontWeight="Bold" Height="26" Width="45" Click="BtnDisconnectSpout2_Click" Background="#c62828" Foreground="White" IsEnabled="False" Cursor="Hand"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+
                 <Border Name="TileHtmlSource" Style="{StaticResource MixerPanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">

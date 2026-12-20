@@ -972,7 +972,7 @@ const VOICE_NUM_WORDS = {
 const VOICE_NAMED = {
   'media':'source:media', 'screen':'source:screen', 'desktop':'source:screen', 'webcam':'source:webcam',
   'color bars':'source:colorbars', 'bars':'source:colorbars', 'matte':'source:matte', 'youtube':'source:youtube',
-  'ndi':'source:ndi', 'srt':'source:srt', 'html':'source:html', 'web':'source:html',
+  'ndi':'source:ndi', 'srt':'source:srt', 'spout':'source:spout2', 'spout 2':'source:spout2', 'spout2':'source:spout2', 'html':'source:html', 'web':'source:html',
   'composite':'source:composite', 'multibox':'source:composite'
 };
 

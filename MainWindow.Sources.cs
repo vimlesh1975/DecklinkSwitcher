@@ -231,6 +231,7 @@ namespace DecklinkSwitcher
             applySourceButtonStyle(BtnYouTube, _activeSourceType == 6, !(_activeSourceType == 6) && isPvw(6));
             applySourceButtonStyle(BtnSrtSource, _activeSourceType == 11, !(_activeSourceType == 11) && isPvw(11));
             applySourceButtonStyle(BtnNdiSource, _activeSourceType == 8, !(_activeSourceType == 8) && isPvw(8));
+            applySourceButtonStyle(BtnSpout2Source, _activeSourceType == 13, !(_activeSourceType == 13) && isPvw(13));
             applySourceButtonStyle(BtnHtmlSource, _activeSourceType == 7, !(_activeSourceType == 7) && isPvw(7));
             applySourceButtonStyle(BtnComposite, _activeSourceType == 9 && _activeCompositeSceneId == null, !(_activeSourceType == 9 && _activeCompositeSceneId == null) && isPvw(9, compId: null));
             foreach (var sc in _extraCompositeScenes)
@@ -394,6 +395,8 @@ namespace DecklinkSwitcher
                 return LatestSrtUyvy;
             if (string.Equals(sourceKey, "NDI", StringComparison.OrdinalIgnoreCase))
                 return LatestNdiUyvy;
+            if (string.Equals(sourceKey, "Spout2", StringComparison.OrdinalIgnoreCase))
+                return LatestSpout2Uyvy;
             if (string.Equals(sourceKey, "HTML", StringComparison.OrdinalIgnoreCase))
                 return LatestHtmlSourceUyvy;
             if (string.Equals(sourceKey, "Color Bars", StringComparison.OrdinalIgnoreCase))
@@ -3969,6 +3972,136 @@ namespace DecklinkSwitcher
             BtnDisconnectNdi.IsEnabled = false;
         }
 
+        private void SetupSpout2Source()
+        {
+            _spout2Source.OnLog = Log;
+            _spout2Source.OnPreviewBufferUpdated = buf =>
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    _bmpSpout2?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    if (_activeSourceType == 13)
+                        WritePgmPreviewFrame(buf);
+                });
+            };
+            _spout2Source.OnUyvy1080Updated = uyvy =>
+            {
+                lock (_pgmLock)
+                {
+                    if (LatestSpout2Uyvy == null || LatestSpout2Uyvy.Length != 1920 * 1080 * 2)
+                        LatestSpout2Uyvy = new byte[1920 * 1080 * 2];
+                    Buffer.BlockCopy(uyvy, 0, LatestSpout2Uyvy, 0, LatestSpout2Uyvy.Length);
+                }
+            };
+            _spout2Source.OnStatusChanged = (status, isLive, isError) =>
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    TxtSpout2Status.Text = status;
+                    if (isError)
+                    {
+                        TxtSpout2Status.Foreground = System.Windows.Media.Brushes.IndianRed;
+                        TxtSpout2StatusIcon.Foreground = System.Windows.Media.Brushes.IndianRed;
+                        PnlSpout2StatusOverlay.Visibility = Visibility.Visible;
+                    }
+                    else if (isLive)
+                    {
+                        TxtSpout2Status.Foreground = System.Windows.Media.Brushes.LimeGreen;
+                        TxtSpout2StatusIcon.Foreground = System.Windows.Media.Brushes.LimeGreen;
+                        PnlSpout2StatusOverlay.Visibility = Visibility.Collapsed;
+                        BtnConnectSpout2.IsEnabled = false;
+                        BtnDisconnectSpout2.IsEnabled = true;
+                    }
+                    else
+                    {
+                        TxtSpout2Status.Foreground = (System.Windows.Media.Brush)FindResource("TextDim");
+                        TxtSpout2StatusIcon.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x26, 0xc6, 0xda));
+                        PnlSpout2StatusOverlay.Visibility = Visibility.Visible;
+                        if (!_spout2Source.IsRunning)
+                        {
+                            BtnConnectSpout2.IsEnabled = true;
+                            BtnDisconnectSpout2.IsEnabled = false;
+                        }
+                    }
+                });
+            };
+        }
+
+        private void BtnSpout2Source_Click(object sender, RoutedEventArgs e)
+        {
+            if (_spout2Source == null || !_spout2Source.IsLive)
+            {
+                WarnSourceUnavailable("Spout2 Input", "Not connected");
+                _ = AutoConnectSpout2Async();
+                return;
+            }
+            if (HandlePvwCueIfEnabled(13, "Spout2 Input")) return;
+            if (_activeSourceType != 13) BeginMixIfEnabled();
+            _activeSourceType = 13; ActiveSourceType = 13; ActiveInputName = "Spout2"; Log("Switched to Spout2 Input");
+            _activeScreen = null; _activeWebcam = null; _activeInput = null;
+            UpdateProgramSourceFlags();
+        }
+
+        private void PreviewSpout2_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnSpout2Source_Click(null, null);
+
+        private async void BtnRefreshSpout2_Click(object sender, RoutedEventArgs e) => await RefreshSpout2SourcesAsync();
+
+        private async Task RefreshSpout2SourcesAsync()
+        {
+            string? previous = CmbSpout2Sources?.SelectedItem as string;
+            if (BtnRefreshSpout2 != null) BtnRefreshSpout2.IsEnabled = false;
+            try
+            {
+                string? selfName = SpoutOut.IsRunning ? SpoutOut.SenderName : null;
+                var senders = await Task.Run(() => Spout2Source.GetAvailableSenders(selfName));
+                CmbSpout2Sources.ItemsSource = senders;
+                var match = senders.FirstOrDefault(s => string.Equals(s, previous, StringComparison.OrdinalIgnoreCase));
+                CmbSpout2Sources.SelectedItem = match ?? (senders.Count > 0 ? senders[0] : null);
+                Log($"[Spout2 Input] Found {senders.Count} sender(s)");
+                if (!_spout2Source.IsRunning)
+                    TxtSpout2Status.Text = senders.Count > 0 ? "OFFLINE" : "No senders";
+            }
+            catch (Exception ex)
+            {
+                Log($"[Spout2 Input] Refresh error: {ex.Message}");
+            }
+            finally
+            {
+                if (BtnRefreshSpout2 != null) BtnRefreshSpout2.IsEnabled = true;
+            }
+        }
+
+        private async Task AutoConnectSpout2Async()
+        {
+            try
+            {
+                if (_spout2Source.IsRunning) return;
+                if (CmbSpout2Sources.Items.Count == 0) await RefreshSpout2SourcesAsync();
+                if (!_spout2Source.IsRunning && CmbSpout2Sources.SelectedItem is string)
+                    BtnConnectSpout2_Click(null, null);
+            }
+            catch (Exception ex) { Log("[Spout2 Input] Auto-connect error: " + ex.Message); }
+        }
+
+        private void BtnConnectSpout2_Click(object sender, RoutedEventArgs e)
+        {
+            if (CmbSpout2Sources.SelectedItem is not string senderName || string.IsNullOrWhiteSpace(senderName))
+            {
+                TxtSpout2Status.Text = "Select sender";
+                return;
+            }
+            BtnConnectSpout2.IsEnabled = false;
+            BtnDisconnectSpout2.IsEnabled = true;
+            _spout2Source.Start(senderName);
+        }
+
+        private void BtnDisconnectSpout2_Click(object sender, RoutedEventArgs e)
+        {
+            _spout2Source.Stop();
+            BtnConnectSpout2.IsEnabled = true;
+            BtnDisconnectSpout2.IsEnabled = false;
+        }
+
         private void SldNdiAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_ndiSource != null) _ndiSource.AudioLevel = (float)e.NewValue;
@@ -4914,6 +5047,7 @@ namespace DecklinkSwitcher
                         : (fe.Tag is string cid && string.Equals(cid, _activeCompositeSceneId, StringComparison.OrdinalIgnoreCase)),
                     10 => _activeExtraSource != null && fe.Tag is string eid && string.Equals(eid, _activeExtraSource.Config.Id, StringComparison.OrdinalIgnoreCase),
                     11 => fe == TileSrt,
+                    13 => fe == TileSpout2,
                     _ => false
                 };
                 if (match) return i + 1;
@@ -4958,6 +5092,7 @@ namespace DecklinkSwitcher
                     else if (fe == TileYouTube) { name = "YouTube Live"; isAvailable = _youtubeSource != null && _youtubeSource.IsStreaming; }
                     else if (fe == TileHtmlSource) { name = "HTML / Web"; isAvailable = _htmlSource != null && _htmlSource.IsRunning; }
                     else if (fe == TileNdi) { name = "NDI Source"; isAvailable = _ndiSource != null && _ndiSource.IsStreaming; }
+                    else if (fe == TileSpout2) { name = "Spout2 Input"; isAvailable = _spout2Source != null && _spout2Source.IsLive; }
                     else if (fe == TileSrt) { name = "SRT Input"; isAvailable = _srtSource != null && _srtSource.IsStreaming; }
                     else if (fe == TileComposite) { name = "Multi-Box"; }
                     else if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
@@ -5302,6 +5437,7 @@ namespace DecklinkSwitcher
             if (fe == TileYouTube) { BtnYouTube_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileHtmlSource) { BtnHtmlSource_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileNdi) { BtnNdi_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileSpout2) { BtnSpout2Source_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileSrt) { BtnSrt_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileComposite) { BtnComposite_Click(this, new RoutedEventArgs()); return true; }
 
@@ -5435,6 +5571,7 @@ namespace DecklinkSwitcher
                         : fe.Tag is string tid && tid == compositeSceneId,
                     10 => extraSource != null && fe.Tag is string eid && eid == extraSource.Config.Id,
                     11 => fe == TileSrt,
+                    13 => fe == TileSpout2,
                     _ => false
                 };
                 if (match) return i + 1;
@@ -5475,6 +5612,7 @@ namespace DecklinkSwitcher
                         extraSource?.CutButton?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                         break;
                     case 11: BtnSrtSource_Click(this, new RoutedEventArgs()); break;
+                    case 13: BtnSpout2Source_Click(this, new RoutedEventArgs()); break;
                 }
             }
             finally
@@ -5586,6 +5724,13 @@ namespace DecklinkSwitcher
                     preview = PreviewNdi?.Source;
                     isPgm = _activeSourceType == 8;
                     isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 8;
+                }
+                else if (fe == TileSpout2)
+                {
+                    name = "Spout2 Input";
+                    preview = PreviewSpout2?.Source;
+                    isPgm = _activeSourceType == 13;
+                    isPvw = !isPgm && _isPvwModeEnabled && _pvwSourceType == 13;
                 }
                 else if (fe == TileHtmlSource)
                 {
@@ -6116,7 +6261,7 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12)
+                        if (_activeSourceType == 1 || _activeSourceType == 2 || _activeSourceType == 3 || _activeSourceType == 4 || _activeSourceType == 5 || _activeSourceType == 6 || _activeSourceType == 7 || _activeSourceType == 8 || _activeSourceType == 9 || _activeSourceType == 10 || _activeSourceType == 11 || _activeSourceType == 12 || _activeSourceType == 13)
                         {
                             if (_activeSourceType == 9)
                             {
@@ -6168,6 +6313,13 @@ namespace DecklinkSwitcher
                                         lock (MainWindow._pgmLock)
                                         {
                                             uyvyBytes = (byte[])LatestReplayUyvy.Clone();
+                                        }
+                                    }
+                                    else if (_activeSourceType == 13 && LatestSpout2Uyvy != null)
+                                    {
+                                        lock (MainWindow._pgmLock)
+                                        {
+                                            uyvyBytes = (byte[])LatestSpout2Uyvy.Clone();
                                         }
                                     }
                                     else if (_activeSourceType == 8 && LatestNdiUyvy != null)
