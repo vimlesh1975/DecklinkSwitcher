@@ -1653,7 +1653,26 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="Profile:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
-                                <ComboBox Name="CmbRecordingProfile" Grid.Column="2" Height="28" FontSize="11" DisplayMemberPath="DisplayName"/>
+                                <ComboBox Name="CmbRecordingProfile" Grid.Column="2" Height="28" FontSize="11" DisplayMemberPath="DisplayName" SelectionChanged="CmbRecordingProfile_SelectionChanged"/>
+                            </Grid>
+                            <Grid Name="PnlMp4LowBitrate" Margin="0,0,0,8" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Bitrate:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbMp4LowBitrate" Grid.Column="2" Height="26" FontSize="11" SelectionChanged="CmbMp4LowBitrate_SelectionChanged">
+                                    <ComboBoxItem Content="Auto (CRF 24)" Tag="" IsSelected="True"/>
+                                    <ComboBoxItem Content="1 Mbps" Tag="1000k"/>
+                                    <ComboBoxItem Content="1.5 Mbps" Tag="1500k"/>
+                                    <ComboBoxItem Content="2 Mbps" Tag="2000k"/>
+                                    <ComboBoxItem Content="3 Mbps" Tag="3000k"/>
+                                    <ComboBoxItem Content="4 Mbps" Tag="4000k"/>
+                                    <ComboBoxItem Content="5 Mbps" Tag="5000k"/>
+                                    <ComboBoxItem Content="6 Mbps" Tag="6000k"/>
+                                    <ComboBoxItem Content="8 Mbps" Tag="8000k"/>
+                                </ComboBox>
                             </Grid>
                             
                             <TextBlock Text="Recording Directory:" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,4"/>

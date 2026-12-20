@@ -440,6 +440,30 @@ namespace DecklinkSwitcher
                 CmbRecordingMode.IsEnabled = !isRec;
             if (TxtRecordingIntervalSec != null)
                 TxtRecordingIntervalSec.IsEnabled = !isRec && isInterval;
+            UpdateMp4LowBitrateUiState();
+        }
+
+        private void UpdateMp4LowBitrateUiState()
+        {
+            bool isMp4Low = (CmbRecordingProfile?.SelectedItem as RecordingProfileDefinition)?.DisplayName == "MP4 Low Bitrate";
+            bool isRec = LclRecorder?.IsRecording == true;
+            if (PnlMp4LowBitrate != null)
+                PnlMp4LowBitrate.Visibility = isMp4Low ? Visibility.Visible : Visibility.Collapsed;
+            if (CmbMp4LowBitrate != null)
+                CmbMp4LowBitrate.IsEnabled = !isRec;
+        }
+
+        private void CmbRecordingProfile_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateMp4LowBitrateUiState();
+            if (!IsLoaded || _isLoadingSettings) return;
+            SaveCurrentSettings();
+        }
+
+        private void CmbMp4LowBitrate_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isLoadingSettings) return;
+            SaveCurrentSettings();
         }
 
         private void CmbRecordingMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -490,7 +514,24 @@ namespace DecklinkSwitcher
 
                     SaveCurrentSettings();
                     UpdatePgmPreviewSynthetic();
-                    LclRecorder.Start(profile, dir, 1920, 1080, 25, intervalMode, intervalSec);
+                    RecordingProfileDefinition effectiveProfile = profile;
+                    if (profile.DisplayName == "MP4 Low Bitrate" &&
+                        CmbMp4LowBitrate?.SelectedItem is ComboBoxItem brItem &&
+                        brItem.Tag is string brTag &&
+                        !string.IsNullOrWhiteSpace(brTag))
+                    {
+                        int kbps = int.TryParse(brTag.TrimEnd('k', 'K'), out int parsedK) ? parsedK : 2000;
+                        string rateArgs = $"-b:v {kbps}k -maxrate {kbps}k -bufsize {kbps * 2}k";
+                        string customOpts = profile.OutputOptions.Replace("-crf 24", rateArgs, StringComparison.OrdinalIgnoreCase);
+                        effectiveProfile = new RecordingProfileDefinition(
+                            profile.DisplayName,
+                            profile.ContainerExtension,
+                            customOpts,
+                            profile.VideoFilter,
+                            profile.FileNameSuffix,
+                            profile.UseDualMonoAudio);
+                    }
+                    LclRecorder.Start(effectiveProfile, dir, 1920, 1080, 25, intervalMode, intervalSec);
                     _recordStartUtc = DateTime.UtcNow;
                     EnsureTelemetryTimer();
                     ApplyOutputButtonStyle(BtnRecord, true, "■ STOP REC  00:00:00", "START RECORDING");

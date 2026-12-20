@@ -4052,8 +4052,7 @@ namespace DecklinkSwitcher
             if (BtnRefreshSpout2 != null) BtnRefreshSpout2.IsEnabled = false;
             try
             {
-                string? selfName = SpoutOut.IsRunning ? SpoutOut.SenderName : null;
-                var senders = await Task.Run(() => Spout2Source.GetAvailableSenders(selfName));
+                var senders = await Task.Run(() => Spout2Source.GetAvailableSenders());
                 CmbSpout2Sources.ItemsSource = senders;
                 var match = senders.FirstOrDefault(s => string.Equals(s, previous, StringComparison.OrdinalIgnoreCase));
                 CmbSpout2Sources.SelectedItem = match ?? (senders.Count > 0 ? senders[0] : null);

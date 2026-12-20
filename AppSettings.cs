@@ -93,6 +93,7 @@ namespace DecklinkSwitcher
         public double AudioLevelMedia { get; set; } = 1.0;
         
         public string SelectedRecordingProfile { get; set; } = "MP4 High Quality";
+        public string Mp4LowBitrate { get; set; } = "Auto (CRF 24)";
         public string RecordingDirectory { get; set; } = "";
         public string RecordingMode { get; set; } = "Infinite Record";
         public int RecordingIntervalSeconds { get; set; } = 60;

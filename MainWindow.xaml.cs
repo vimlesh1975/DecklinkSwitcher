@@ -719,6 +719,8 @@ namespace DecklinkSwitcher
                     if (TxtFbServerUrl != null) settings.FacebookServerUrl = TxtFbServerUrl.Text.Trim();
                     if (TxtFbStreamKey != null) settings.FacebookStreamKey = TxtFbStreamKey.Text.Trim();
                     settings.SelectedRecordingProfile = (CmbRecordingProfile.SelectedItem as RecordingProfileDefinition)?.DisplayName ?? "MP4 High Quality";
+                    if (CmbMp4LowBitrate?.SelectedItem is ComboBoxItem mp4LowBrItem)
+                        settings.Mp4LowBitrate = mp4LowBrItem.Content?.ToString() ?? "Auto (CRF 24)";
                     settings.RecordingDirectory = TxtRecordingDirectory.Text;
                     if (CmbIsoSource?.SelectedItem != null) settings.IsoRecordingSource = CmbIsoSource.SelectedItem.ToString() ?? "Input 1";
                     settings.InstantReplaySource = CmbReplaySource?.SelectedItem?.ToString() ?? ReplaySourceKey;
@@ -1888,6 +1890,19 @@ namespace DecklinkSwitcher
                 {
                     CmbRecordingProfile.SelectedIndex = 0;
                 }
+                if (CmbMp4LowBitrate != null)
+                {
+                    string savedBr = string.IsNullOrWhiteSpace(settings.Mp4LowBitrate) ? "Auto (CRF 24)" : settings.Mp4LowBitrate;
+                    foreach (ComboBoxItem item in CmbMp4LowBitrate.Items)
+                    {
+                        if (string.Equals(item.Content?.ToString(), savedBr, StringComparison.OrdinalIgnoreCase))
+                        {
+                            CmbMp4LowBitrate.SelectedItem = item;
+                            break;
+                        }
+                    }
+                }
+                UpdateMp4LowBitrateUiState();
                 if (CmbIsoProfile != null && CmbIsoProfile.SelectedIndex == -1 && CmbIsoProfile.Items.Count > 0)
                 {
                     CmbIsoProfile.SelectedIndex = 0;
