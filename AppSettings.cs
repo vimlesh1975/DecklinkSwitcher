@@ -274,6 +274,8 @@ namespace DecklinkSwitcher
         public double ScoreboardOpacityPercent { get; set; } = 92.0;
 
         public string IsoRecordingSource { get; set; } = "Input 1";
+        public string YouTube2Source { get; set; } = "PGM";
+        public string YouTube2Audio { get; set; } = "Follow Video Source";
         public string InstantReplaySource { get; set; } = "Input 1";
         public string SpoutSenderName { get; set; } = "DeckLink Switcher PGM";
         public string UdpOutputUrl { get; set; } = "udp://239.255.0.1:5000?pkt_size=1316";

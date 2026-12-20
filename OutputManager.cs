@@ -38,7 +38,8 @@ namespace DecklinkSwitcher
         {
             return (MainWindow.LclRecorder.IsRecording && RecordCleanFeed)
                 || (MainWindow.NdiOut.IsRunning && !MainWindow.NdiOut.FillKeyAlphaMode && NdiCleanFeed)
-                || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase));
+                || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
+                || (MainWindow.YtStreamer2.IsStreaming && string.Equals(MainWindow.Yt2SourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase));
         }
 
         public static unsafe void CaptureCleanFeedSnapshot(byte* uyvyBuffer)
@@ -108,7 +109,7 @@ namespace DecklinkSwitcher
                     byte[] audBytes = new byte[audioSampleCount * 4];
                     Marshal.Copy(modifiedAudioBuffer, audBytes, 0, audBytes.Length);
                     if (MainWindow.YtStreamer.IsStreaming) MainWindow.YtStreamer.PushFrame(audBytes, uyvyBytes);
-                    if (MainWindow.YtStreamer2.IsStreaming) MainWindow.YtStreamer2.PushFrame(audBytes, uyvyBytes);
+                    if (MainWindow.YtStreamer2.IsStreaming && !MainWindow.IsYt2IsoMode) MainWindow.YtStreamer2.PushFrame(audBytes, uyvyBytes);
                     if (MainWindow.FbStreamer.IsStreaming) MainWindow.FbStreamer.PushFrame(audBytes, uyvyBytes);
                     if (MainWindow.LclRecorder.IsRecording)
                     {

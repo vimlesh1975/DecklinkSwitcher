@@ -123,6 +123,9 @@ namespace DecklinkSwitcher
         public static LocalRecorder IsoRecorder => OutputManager.IsoRecorder;
         public static volatile string IsoRecordingSourceKey = "Input 1";
         public static volatile string IsoRecordingAudioKey = "Follow Video Source";
+        public static volatile string Yt2SourceKey = "PGM";
+        public static volatile string Yt2AudioKey = "Follow Video Source";
+        public static bool IsYt2IsoMode => !string.Equals(Yt2SourceKey, "PGM", StringComparison.OrdinalIgnoreCase);
         public static NdiSender NdiOut => OutputManager.NdiOut;
         public static VirtualCamSender VirtualCamOut => OutputManager.VirtualCamOut;
         public static Spout2Sender SpoutOut => OutputManager.SpoutOut;
@@ -742,6 +745,8 @@ namespace DecklinkSwitcher
                         settings.Mp4LowBitrate = mp4LowBrItem.Content?.ToString() ?? "Auto (CRF 24)";
                     settings.RecordingDirectory = TxtRecordingDirectory.Text;
                     if (CmbIsoSource?.SelectedItem != null) settings.IsoRecordingSource = CmbIsoSource.SelectedItem.ToString() ?? "Input 1";
+                    if (CmbYt2Source?.SelectedItem != null) settings.YouTube2Source = CmbYt2Source.SelectedItem.ToString() ?? "PGM";
+                    if (CmbYt2Audio?.SelectedItem != null) settings.YouTube2Audio = CmbYt2Audio.SelectedItem.ToString() ?? "Follow Video Source";
                     settings.InstantReplaySource = CmbReplaySource?.SelectedItem?.ToString() ?? ReplaySourceKey;
                     if (TxtSpoutName != null) settings.SpoutSenderName = TxtSpoutName.Text.Trim();
                     if (TxtUdpUrl != null) settings.UdpOutputUrl = TxtUdpUrl.Text.Trim();
@@ -1952,6 +1957,20 @@ namespace DecklinkSwitcher
                     CmbIsoAudio_DropDownOpened(null, EventArgs.Empty);
                     CmbIsoAudio.SelectedItem = IsoRecordingAudioKey;
                     if (CmbIsoAudio.SelectedIndex < 0 && CmbIsoAudio.Items.Count > 0) CmbIsoAudio.SelectedIndex = 0;
+                }
+                Yt2SourceKey = string.IsNullOrWhiteSpace(settings.YouTube2Source) ? "PGM" : settings.YouTube2Source;
+                Yt2AudioKey = string.IsNullOrWhiteSpace(settings.YouTube2Audio) ? "Follow Video Source" : settings.YouTube2Audio;
+                if (CmbYt2Source != null)
+                {
+                    CmbYt2Source_DropDownOpened(null, EventArgs.Empty);
+                    CmbYt2Source.SelectedItem = Yt2SourceKey;
+                    if (CmbYt2Source.SelectedIndex < 0 && CmbYt2Source.Items.Count > 0) CmbYt2Source.SelectedIndex = 0;
+                }
+                if (CmbYt2Audio != null)
+                {
+                    CmbYt2Audio_DropDownOpened(null, EventArgs.Empty);
+                    CmbYt2Audio.SelectedItem = Yt2AudioKey;
+                    if (CmbYt2Audio.SelectedIndex < 0 && CmbYt2Audio.Items.Count > 0) CmbYt2Audio.SelectedIndex = 0;
                 }
                 ReplaySourceKey = string.IsNullOrWhiteSpace(settings.InstantReplaySource) ? "Input 1" : settings.InstantReplaySource;
                 if (CmbReplaySource != null)

@@ -426,6 +426,11 @@ namespace DecklinkSwitcher
             string isoAudPref = IsoRecordingAudioKey;
             string? isoAudioChannelKey = null;
 
+            bool yt2IsoActive = YtStreamer2.IsStreaming && IsYt2IsoMode;
+            string yt2VidKey = Yt2SourceKey;
+            string yt2AudPref = Yt2AudioKey;
+            string? yt2AudioChannelKey = null;
+
             static string ResolveReturnAudioChannelKey(string? uiKey, DynamicExtraSource[] extras)
             {
                 if (string.IsNullOrWhiteSpace(uiKey)) return "";
@@ -433,6 +438,7 @@ namespace DecklinkSwitcher
                 if (string.Equals(uiKey, "YouTube Live", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "YouTube", StringComparison.OrdinalIgnoreCase)) return "YouTube";
                 if (string.Equals(uiKey, "SRT Input", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "SRT", StringComparison.OrdinalIgnoreCase)) return "SRT";
                 if (string.Equals(uiKey, "NDI Source", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "NDI", StringComparison.OrdinalIgnoreCase)) return "NDI";
+                if (string.Equals(uiKey, "OMT Input", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "OMT", StringComparison.OrdinalIgnoreCase)) return "OMT";
                 if (string.Equals(uiKey, "Microphone", StringComparison.OrdinalIgnoreCase)) return "MainMic";
                 if (uiKey.StartsWith("Screen", StringComparison.OrdinalIgnoreCase) || string.Equals(uiKey, "System Audio", StringComparison.OrdinalIgnoreCase)) return "System Audio";
                 var matchExtra = extras.FirstOrDefault(x => string.Equals(x.Config.Name, uiKey, StringComparison.OrdinalIgnoreCase) || string.Equals(x.Config.Id, uiKey, StringComparison.OrdinalIgnoreCase));
@@ -450,6 +456,21 @@ namespace DecklinkSwitcher
                     {
                         wantedReturnAudioKeys ??= new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         wantedReturnAudioKeys.Add(isoAudioChannelKey);
+                    }
+                }
+            }
+
+            if (yt2IsoActive)
+            {
+                string audChoice = string.Equals(yt2AudPref, "Follow Video Source", StringComparison.OrdinalIgnoreCase) ? yt2VidKey : yt2AudPref;
+                if (!string.Equals(audChoice, "None", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(audChoice, "PGM Audio", StringComparison.OrdinalIgnoreCase))
+                {
+                    yt2AudioChannelKey = ResolveReturnAudioChannelKey(audChoice, extraSnapshot);
+                    if (!string.IsNullOrEmpty(yt2AudioChannelKey))
+                    {
+                        wantedReturnAudioKeys ??= new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        wantedReturnAudioKeys.Add(yt2AudioChannelKey);
                     }
                 }
             }
@@ -917,6 +938,37 @@ namespace DecklinkSwitcher
                 if (isoUyvy != null)
                 {
                     IsoRecorder.PushFrame(isoAudBytes, isoUyvy);
+                }
+            }
+
+            if (yt2IsoActive)
+            {
+                bool yt2IsCleanFeed = string.Equals(yt2VidKey, OutputManager.CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase);
+                byte[] yt2AudBytes = new byte[totalSamples * 2];
+                if (string.Equals(yt2AudPref, "PGM Audio", StringComparison.OrdinalIgnoreCase)
+                    || (yt2IsCleanFeed && string.Equals(yt2AudPref, "Follow Video Source", StringComparison.OrdinalIgnoreCase)))
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(outBuffer, yt2AudBytes, 0, yt2AudBytes.Length);
+                }
+                else if (!string.IsNullOrEmpty(yt2AudioChannelKey) && returnAudioBuffers != null && returnAudioBuffers.TryGetValue(yt2AudioChannelKey, out var yt2Buf))
+                {
+                    short[] yt2Pcm = new short[totalSamples];
+                    for (int i = 0; i < totalSamples; i++)
+                    {
+                        int s = yt2Buf[i];
+                        if (s > 32767) s = 32767;
+                        else if (s < -32768) s = -32768;
+                        yt2Pcm[i] = (short)s;
+                    }
+                    Buffer.BlockCopy(yt2Pcm, 0, yt2AudBytes, 0, yt2AudBytes.Length);
+                }
+
+                byte[]? yt2Uyvy = yt2IsCleanFeed
+                    ? OutputManager.LatestCleanFeedUyvy
+                    : CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(yt2VidKey);
+                if (yt2Uyvy != null)
+                {
+                    YtStreamer2.PushFrame(yt2AudBytes, yt2Uyvy);
                 }
             }
 

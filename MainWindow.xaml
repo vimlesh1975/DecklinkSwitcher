@@ -1698,6 +1698,24 @@
                                 <TextBlock Grid.Column="0" Text="Stream Key:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
                                 <TextBox Name="TxtStreamKey2" Grid.Column="2" Height="28" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center"/>
                             </Grid>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Source:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbYt2Source" Grid.Column="2" Height="26" FontSize="11" DropDownOpened="CmbYt2Source_DropDownOpened" SelectionChanged="CmbYt2Source_SelectionChanged" ToolTip="Choose PGM or any ISO source to stream independently on YouTube 2"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Audio:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
+                                <ComboBox Name="CmbYt2Audio" Grid.Column="2" Height="26" FontSize="11" DropDownOpened="CmbYt2Audio_DropDownOpened" SelectionChanged="CmbYt2Audio_SelectionChanged" ToolTip="Choose audio source for YouTube 2 ISO stream"/>
+                            </Grid>
                             <Button Name="BtnStream2" Content="START STREAM 2" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnStream2_Click" FontWeight="Black" Cursor="Hand"/>
                             <TextBlock Name="TxtStream2Telemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>

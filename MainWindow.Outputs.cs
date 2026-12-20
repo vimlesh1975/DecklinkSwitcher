@@ -582,6 +582,59 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void CmbYt2Source_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbYt2Source == null) return;
+            string current = CmbYt2Source.SelectedItem?.ToString() ?? Yt2SourceKey;
+            CmbYt2Source.Items.Clear();
+            CmbYt2Source.Items.Add("PGM");
+            CmbYt2Source.Items.Add(OutputManager.CleanFeedSourceKey);
+            foreach (var s in BuildCompositeSourceList())
+            {
+                if (!CmbYt2Source.Items.Contains(s))
+                    CmbYt2Source.Items.Add(s);
+            }
+            CmbYt2Source.SelectedItem = current;
+            if (CmbYt2Source.SelectedIndex < 0 && CmbYt2Source.Items.Count > 0)
+                CmbYt2Source.SelectedIndex = 0;
+        }
+
+        private void CmbYt2Source_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CmbYt2Source?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s))
+                Yt2SourceKey = s;
+            if (!IsLoaded || _isLoadingSettings) return;
+            SaveCurrentSettings();
+        }
+
+        private void CmbYt2Audio_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbYt2Audio == null) return;
+            string current = CmbYt2Audio.SelectedItem?.ToString() ?? Yt2AudioKey;
+            CmbYt2Audio.Items.Clear();
+            CmbYt2Audio.Items.Add("Follow Video Source");
+            CmbYt2Audio.Items.Add("PGM Audio");
+            CmbYt2Audio.Items.Add("Microphone");
+            CmbYt2Audio.Items.Add("System Audio");
+            CmbYt2Audio.Items.Add("None");
+            foreach (var s in BuildCompositeSourceList())
+            {
+                if (!CmbYt2Audio.Items.Contains(s))
+                    CmbYt2Audio.Items.Add(s);
+            }
+            CmbYt2Audio.SelectedItem = current;
+            if (CmbYt2Audio.SelectedIndex < 0)
+                CmbYt2Audio.SelectedIndex = 0;
+        }
+
+        private void CmbYt2Audio_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (CmbYt2Audio?.SelectedItem is string s && !string.IsNullOrWhiteSpace(s))
+                Yt2AudioKey = s;
+            if (!IsLoaded || _isLoadingSettings) return;
+            SaveCurrentSettings();
+        }
+
         private void BtnStream2_Click(object sender, RoutedEventArgs e)
         {
             if (YtStreamer2.IsStreaming)
@@ -605,9 +658,14 @@ namespace DecklinkSwitcher
                     : TxtStreamServerUrl2.Text.Trim();
                 if (!ytServer2.EndsWith("/")) ytServer2 += "/";
 
+                Yt2SourceKey = CmbYt2Source?.SelectedItem?.ToString() ?? "PGM";
+                Yt2AudioKey = CmbYt2Audio?.SelectedItem?.ToString() ?? "Follow Video Source";
+
                 var settings = AppSettings.Load();
                 settings.YouTubeServerUrl2 = ytServer2;
                 settings.YouTubeStreamKey2 = TxtStreamKey2.Text.Trim();
+                settings.YouTube2Source = Yt2SourceKey;
+                settings.YouTube2Audio = Yt2AudioKey;
                 settings.Save();
 
                 _stream2StartUtc = DateTime.UtcNow;
