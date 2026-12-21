@@ -297,7 +297,7 @@
                 <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- LEFT: TABBED OVERLAYS (NDI CG / HTML CG / LOGO) -->
-                    <TabControl Width="264" Margin="0,0,10,0" SelectedIndex="2" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
+                    <TabControl Width="264" Margin="0,0,10,0" SelectedIndex="3" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
                         <TabControl.Template>
                             <ControlTemplate TargetType="TabControl">
                                 <StackPanel>
@@ -478,7 +478,7 @@
                         </Border>
                         </TabItem>
 
-                        <TabItem Header="LOGO" FontSize="11" FontWeight="Bold">
+                        <TabItem Header="LOGO" IsSelected="True" FontSize="11" FontWeight="Bold">
                         <Border Background="{DynamicResource OverlayCardLogoBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False"><StackPanel Margin="0,0,6,0">
                     <TextBlock Text="LOGO OVERLAY" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12" FontWeight="Black"/>
