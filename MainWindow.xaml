@@ -1817,6 +1817,7 @@
                             <CheckBox Name="ChkRecCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkRecCleanFeed_Changed" Unchecked="ChkRecCleanFeed_Changed" ToolTip="Record switched PGM video without DSK overlays (Logo, Lower Third, Ticker, Clock, LIVE, Location, etc.)."/>
                             <Button Name="BtnRecord" Content="START RECORDING" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnRecord_Click" FontWeight="Black" Cursor="Hand"/>
                             <TextBlock Name="TxtRecordTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+                            <Button Name="BtnOpenRecordingsBrowser" Content="📁 Browse Recordings (Web :25200)" Height="28" Margin="0,7,0,0" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnOpenRecordingsBrowser_Click" Cursor="Hand" ToolTip="Open LAN Recorded Files Browser (Thumbnails, Player, MediaInfo &amp; Downloads) on port 25200"/>
                         </StackPanel>
                     </Border>
 
@@ -1853,13 +1854,31 @@
                                 <TextBlock Grid.Column="0" Text="Profile:" Foreground="{DynamicResource TextDim}" FontSize="11" VerticalAlignment="Center"/>
                                 <ComboBox Name="CmbIsoProfile" Grid.Column="2" Height="26" FontSize="11" DisplayMemberPath="DisplayName"/>
                             </Grid>
-                            <Grid Margin="0,0,0,8">
+                            <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox Name="TxtIsoDirectory" Height="26" FontSize="11" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" ToolTip="ISO Recording Folder (defaults to main Recording Directory if blank)"/>
                                 <Button Name="BtnBrowseIsoDir" Grid.Column="1" Content="..." Width="30" Height="26" Margin="5,0,0,0" Background="#333333" Foreground="{DynamicResource TextPrimary}" Click="BtnBrowseIsoDir_Click" Cursor="Hand"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="62"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Mode:" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,2"/>
+                                    <ComboBox Name="CmbIsoRecordingMode" Height="26" FontSize="11" SelectionChanged="CmbIsoRecordingMode_SelectionChanged">
+                                        <ComboBoxItem Content="Infinite Record" IsSelected="True"/>
+                                        <ComboBoxItem Content="Interval Record"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Name="PnlIsoRecordingInterval" Grid.Column="2" Visibility="Collapsed">
+                                    <TextBlock Text="Sec:" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,2"/>
+                                    <TextBox Name="TxtIsoRecordingIntervalSec" Text="60" Height="26" FontSize="11" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="4,2" VerticalContentAlignment="Center" TextChanged="TxtIsoRecordingIntervalSec_TextChanged"/>
+                                </StackPanel>
                             </Grid>
                             <Button Name="BtnIsoRecord" Content="START ISO REC" Height="32" FontSize="11.5" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnIsoRecord_Click" FontWeight="Black" Cursor="Hand"/>
                             <TextBlock Name="TxtIsoRecordTelemetry" Text="-- fps  •  -- kbps" FontSize="10.5" Foreground="{DynamicResource TextDim}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>

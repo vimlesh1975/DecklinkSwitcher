@@ -292,6 +292,8 @@ namespace DecklinkSwitcher
         public string IsoRecordingAudio { get; set; } = "Follow Video Source";
         public string IsoRecordingProfile { get; set; } = "MP4 High Quality";
         public string IsoRecordingDirectory { get; set; } = "";
+        public string IsoRecordingMode { get; set; } = "Infinite Record";
+        public int IsoRecordingIntervalSeconds { get; set; } = 60;
 
         public bool PipOverlayEnabled { get; set; } = false;
         public string PipSource { get; set; } = "";

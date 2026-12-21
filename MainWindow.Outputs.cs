@@ -213,14 +213,38 @@ namespace DecklinkSwitcher
                 TxtIsoRecordStatus, TxtIsoRecordTelemetry);
         }
 
+        private bool IsIsoIntervalRecordingModeSelected()
+        {
+            string mode = (CmbIsoRecordingMode?.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Infinite Record";
+            return string.Equals(mode, "Interval Record", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void CmbIsoRecordingMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateIsoUiLockedState();
+            if (!_isLoadingSettings) SaveCurrentSettings();
+        }
+
+        private void TxtIsoRecordingIntervalSec_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsLoaded || _isLoadingSettings) return;
+            SaveCurrentSettings();
+        }
+
         private void UpdateIsoUiLockedState()
         {
             bool rec = IsoRecorder.IsRecording;
+            bool isInterval = IsIsoIntervalRecordingModeSelected();
             if (CmbIsoSource != null) CmbIsoSource.IsEnabled = !rec;
             if (CmbIsoAudio != null) CmbIsoAudio.IsEnabled = !rec;
             if (CmbIsoProfile != null) CmbIsoProfile.IsEnabled = !rec;
             if (TxtIsoDirectory != null) TxtIsoDirectory.IsEnabled = !rec;
             if (BtnBrowseIsoDir != null) BtnBrowseIsoDir.IsEnabled = !rec;
+            if (PnlIsoRecordingInterval != null)
+                PnlIsoRecordingInterval.Visibility = isInterval ? Visibility.Visible : Visibility.Collapsed;
+            if (CmbIsoRecordingMode != null) CmbIsoRecordingMode.IsEnabled = !rec;
+            if (TxtIsoRecordingIntervalSec != null) TxtIsoRecordingIntervalSec.IsEnabled = !rec && isInterval;
         }
 
         private void CmbIsoSource_DropDownOpened(object? sender, EventArgs e)
@@ -293,6 +317,17 @@ namespace DecklinkSwitcher
                     catch { System.Windows.MessageBox.Show("Invalid ISO recording directory."); return; }
                 }
 
+                bool intervalMode = IsIsoIntervalRecordingModeSelected();
+                int intervalSec = 60;
+                if (intervalMode)
+                {
+                    if (!int.TryParse(TxtIsoRecordingIntervalSec?.Text.Trim(), out intervalSec) || intervalSec < 1)
+                    {
+                        System.Windows.MessageBox.Show("Please enter a valid ISO recording interval in seconds (1 or more).");
+                        return;
+                    }
+                }
+
                 string src = CmbIsoSource?.SelectedItem?.ToString() ?? "Input 1";
                 string aud = CmbIsoAudio?.SelectedItem?.ToString() ?? "Follow Video Source";
                 IsoRecordingSourceKey = src;
@@ -303,12 +338,14 @@ namespace DecklinkSwitcher
                 if (string.IsNullOrEmpty(safeName)) safeName = "Source";
                 SaveCurrentSettings();
                 UpdatePgmPreviewSynthetic();
-                IsoRecorder.Start(profile, dir, 1920, 1080, 25, intervalMode: false, intervalSeconds: 60, filePrefixOverride: $"ISO_{safeName}");
+                IsoRecorder.Start(profile, dir, 1920, 1080, 25, intervalMode: intervalMode, intervalSeconds: intervalSec, filePrefixOverride: $"ISO_{safeName}");
                 _isoRecordStartUtc = DateTime.UtcNow;
                 EnsureTelemetryTimer();
                 ApplyOutputButtonStyle(BtnIsoRecord, true, "■ STOP ISO  00:00:00", "START ISO REC");
                 UpdateIsoUiLockedState();
-                TxtStatus.Text = $"ISO recording started ({src})...";
+                TxtStatus.Text = intervalMode
+                    ? $"ISO interval recording started ({src}, {intervalSec}s clips)..."
+                    : $"ISO infinite recording started ({src})...";
             }
         }
 
@@ -1411,6 +1448,60 @@ namespace DecklinkSwitcher
         private TeleprompterEditorWindow? _teleprompterWindow;
         private DataSourceWindow? _dataSourceWindow;
         private ColorGradeWindow? _colorGradeWindow;
+        private RecordingsBrowserServer? _recordingsBrowserServer;
+
+        internal void EnsureRecordingsBrowserStarted()
+        {
+            if (_recordingsBrowserServer != null && _recordingsBrowserServer.IsRunning) return;
+            _recordingsBrowserServer?.Dispose();
+            _recordingsBrowserServer = new RecordingsBrowserServer(
+                getDirectories: () =>
+                {
+                    var dirs = new System.Collections.Generic.List<(string Dir, string DefaultKind)>();
+                    string mainDir = "";
+                    string isoDir = "";
+                    try
+                    {
+                        Dispatcher.Invoke(() =>
+                        {
+                            mainDir = TxtRecordingDirectory?.Text?.Trim() ?? "";
+                            isoDir = TxtIsoDirectory?.Text?.Trim() ?? "";
+                        });
+                    }
+                    catch { }
+                    if (string.IsNullOrWhiteSpace(mainDir))
+                        mainDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "DecklinkSwitcher");
+                    dirs.Add((mainDir, "PGM"));
+                    if (!string.IsNullOrWhiteSpace(isoDir) && !string.Equals(isoDir, mainDir, StringComparison.OrdinalIgnoreCase))
+                        dirs.Add((isoDir, "ISO"));
+                    return dirs;
+                },
+                getLiveStatus: () => new
+                {
+                    pgmRec = LclRecorder.IsRecording,
+                    pgmSize = LclRecorder.CurrentSizeText,
+                    isoRec = IsoRecorder.IsRecording,
+                    isoSource = IsoRecordingSourceKey
+                },
+                port: 25200)
+            {
+                OnLog = Log
+            };
+            _recordingsBrowserServer.Start();
+        }
+
+        private void BtnOpenRecordingsBrowser_Click(object sender, RoutedEventArgs e)
+        {
+            EnsureRecordingsBrowserStarted();
+            string url = _recordingsBrowserServer?.LocalUrl ?? "http://localhost:25200/";
+            string lanUrl = _recordingsBrowserServer?.GetLanUrl() ?? url;
+            TxtStatus.Text = $"Recordings Browser: {lanUrl}";
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch { }
+        }
 
         private void BtnDataSource_Click(object sender, RoutedEventArgs e)
         {

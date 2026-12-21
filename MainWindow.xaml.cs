@@ -763,6 +763,10 @@ namespace DecklinkSwitcher
                     if (CmbIsoAudio?.SelectedItem != null) settings.IsoRecordingAudio = CmbIsoAudio.SelectedItem.ToString() ?? "Follow Video Source";
                     if (CmbIsoProfile?.SelectedItem is RecordingProfileDefinition isoProf) settings.IsoRecordingProfile = isoProf.DisplayName;
                     if (TxtIsoDirectory != null) settings.IsoRecordingDirectory = TxtIsoDirectory.Text.Trim();
+                    if (CmbIsoRecordingMode != null)
+                        settings.IsoRecordingMode = (CmbIsoRecordingMode.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Infinite Record";
+                    if (TxtIsoRecordingIntervalSec != null && int.TryParse(TxtIsoRecordingIntervalSec.Text.Trim(), out int isoRecInt) && isoRecInt > 0)
+                        settings.IsoRecordingIntervalSeconds = isoRecInt;
                     if (CmbRecordingMode != null)
                         settings.RecordingMode = (CmbRecordingMode.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Infinite Record";
                     if (TxtRecordingIntervalSec != null && int.TryParse(TxtRecordingIntervalSec.Text.Trim(), out int recInt) && recInt > 0)
@@ -1187,6 +1191,7 @@ namespace DecklinkSwitcher
                 try { _webRemoteServer?.Dispose(); } catch { }
                 try { _voiceController?.Dispose(); } catch { }
             try { CaptionsEngine.Dispose(); } catch { }
+            try { _recordingsBrowserServer?.Dispose(); } catch { }
                 try { _mainMicInput?.Dispose(); } catch { }
                 foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
                 SystemAudioPlayer.Shutdown();
@@ -1583,6 +1588,7 @@ namespace DecklinkSwitcher
                 if (!string.IsNullOrWhiteSpace(settings.CaptionsBgColorHex)) CaptionsBgColorHex = settings.CaptionsBgColorHex;
                 InitializeCaptionsEngine();
                 EnsureTeleprompterPreviewHook();
+                EnsureRecordingsBrowserStarted();
                 ReplayEngine.MotionFlowInterpolation = settings.ReplayMotionFlow;
                 if (ChkReplayMotionFlow != null) ChkReplayMotionFlow.IsChecked = settings.ReplayMotionFlow;
                 ColorGradeEngine.LoadAll(settings.SourceColorGrades);
@@ -1979,6 +1985,24 @@ namespace DecklinkSwitcher
                     CmbReplaySource.SelectedItem = ReplaySourceKey;
                     if (CmbReplaySource.SelectedIndex < 0 && CmbReplaySource.Items.Count > 0) CmbReplaySource.SelectedIndex = 0;
                 }
+
+                if (TxtIsoRecordingIntervalSec != null)
+                {
+                    TxtIsoRecordingIntervalSec.Text = Math.Max(1, settings.IsoRecordingIntervalSeconds > 0 ? settings.IsoRecordingIntervalSeconds : 60).ToString();
+                }
+                if (CmbIsoRecordingMode != null)
+                {
+                    string isoModeText = string.IsNullOrWhiteSpace(settings.IsoRecordingMode) ? "Infinite Record" : settings.IsoRecordingMode;
+                    foreach (ComboBoxItem item in CmbIsoRecordingMode.Items)
+                    {
+                        if (string.Equals(item.Content?.ToString(), isoModeText, StringComparison.OrdinalIgnoreCase))
+                        {
+                            CmbIsoRecordingMode.SelectedItem = item;
+                            break;
+                        }
+                    }
+                }
+                UpdateIsoUiLockedState();
 
                 if (TxtRecordingIntervalSec != null)
                 {

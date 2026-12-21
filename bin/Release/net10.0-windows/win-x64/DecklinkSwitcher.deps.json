@@ -12,6 +12,7 @@
           "CefSharp.OffScreen.NETCore": "156.0.150",
           "FlashCap": "1.12.0",
           "LibVLCSharp": "3.10.1",
+          "MediaInfo.Wrapper.Core": "26.1.0",
           "NAudio": "3.1.0",
           "System.Speech": "11.0.1",
           "Vortice.Direct3D11": "3.6.2",
@@ -44,34 +45,42 @@
         "runtime": {
           "runtimes/win-x64/lib/net6.0/CefSharp.Core.Runtime.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.Core.Runtime.dll"
           },
           "runtimes/win-x64/lib/net6.0/CefSharp.Core.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.Core.dll"
           },
           "runtimes/win-x64/lib/net6.0/CefSharp.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.dll"
           },
           "runtimes/win-x64/lib/net6.0/Ijwhost.dll": {
-            "fileVersion": "6.0.3324.36610"
+            "fileVersion": "6.0.3324.36610",
+            "localPath": "Ijwhost.dll"
           }
         },
         "native": {
           "runtimes/win-x64/native/CefSharp.BrowserSubprocess.Core.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.BrowserSubprocess.Core.dll"
           },
           "runtimes/win-x64/native/CefSharp.BrowserSubprocess.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.BrowserSubprocess.dll"
           },
           "runtimes/win-x64/native/CefSharp.BrowserSubprocess.exe": {
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.BrowserSubprocess.exe"
           },
           "runtimes/win-x64/native/CefSharp.BrowserSubprocess.runtimeconfig.json": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "CefSharp.BrowserSubprocess.runtimeconfig.json"
           }
         }
       },
@@ -82,7 +91,8 @@
         "runtime": {
           "lib/net6.0-windows7.0/CefSharp.OffScreen.dll": {
             "assemblyVersion": "156.0.150.0",
-            "fileVersion": "156.0.150.0"
+            "fileVersion": "156.0.150.0",
+            "localPath": "CefSharp.OffScreen.dll"
           }
         }
       },
@@ -94,40 +104,52 @@
       "chromiumembeddedframework.runtime.win-x64/156.0.15": {
         "native": {
           "runtimes/win-x64/native/chrome_100_percent.pak": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "chrome_100_percent.pak"
           },
           "runtimes/win-x64/native/chrome_200_percent.pak": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "chrome_200_percent.pak"
           },
           "runtimes/win-x64/native/chrome_elf.dll": {
-            "fileVersion": "156.0.8078.80"
+            "fileVersion": "156.0.8078.80",
+            "localPath": "chrome_elf.dll"
           },
           "runtimes/win-x64/native/d3dcompiler_47.dll": {
-            "fileVersion": "10.0.28000.2270"
+            "fileVersion": "10.0.28000.2270",
+            "localPath": "d3dcompiler_47.dll"
           },
           "runtimes/win-x64/native/dxcompiler.dll": {
-            "fileVersion": "1.9.2609.0"
+            "fileVersion": "1.9.2609.0",
+            "localPath": "dxcompiler.dll"
           },
           "runtimes/win-x64/native/icudtl.dat": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "icudtl.dat"
           },
           "runtimes/win-x64/native/libcef.dll": {
-            "fileVersion": "156.0.15.0"
+            "fileVersion": "156.0.15.0",
+            "localPath": "libcef.dll"
           },
           "runtimes/win-x64/native/resources.pak": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "resources.pak"
           },
           "runtimes/win-x64/native/v8_context_snapshot.bin": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "v8_context_snapshot.bin"
           },
           "runtimes/win-x64/native/vk_swiftshader.dll": {
-            "fileVersion": "5.0.0.1"
+            "fileVersion": "5.0.0.1",
+            "localPath": "vk_swiftshader.dll"
           },
           "runtimes/win-x64/native/vk_swiftshader_icd.json": {
-            "fileVersion": "0.0.0.0"
+            "fileVersion": "0.0.0.0",
+            "localPath": "vk_swiftshader_icd.json"
           },
           "runtimes/win-x64/native/vulkan-1.dll": {
-            "fileVersion": "1.4.364.0"
+            "fileVersion": "1.4.364.0",
+            "localPath": "vulkan-1.dll"
           }
         }
       },
@@ -138,7 +160,8 @@
         "runtime": {
           "lib/net10.0/FlashCap.dll": {
             "assemblyVersion": "1.12.0.0",
-            "fileVersion": "2026.8.24.34791"
+            "fileVersion": "2026.8.24.34791",
+            "localPath": "FlashCap.dll"
           }
         }
       },
@@ -146,7 +169,8 @@
         "runtime": {
           "lib/net10.0/FlashCap.Core.dll": {
             "assemblyVersion": "1.12.0.0",
-            "fileVersion": "2026.8.24.34791"
+            "fileVersion": "2026.8.24.34791",
+            "localPath": "FlashCap.Core.dll"
           }
         }
       },
@@ -154,7 +178,57 @@
         "runtime": {
           "lib/net10.0/LibVLCSharp.dll": {
             "assemblyVersion": "3.10.1.0",
-            "fileVersion": "3.10.1.0"
+            "fileVersion": "3.10.1.0",
+            "localPath": "LibVLCSharp.dll"
+          }
+        }
+      },
+      "MediaInfo.Core.Native/26.1.0": {
+        "native": {
+          "runtimes/win-x64/native/brotlicommon.dll": {
+            "fileVersion": "0.0.0.0",
+            "localPath": "brotlicommon.dll"
+          },
+          "runtimes/win-x64/native/brotlidec.dll": {
+            "fileVersion": "0.0.0.0",
+            "localPath": "brotlidec.dll"
+          },
+          "runtimes/win-x64/native/brotlienc.dll": {
+            "fileVersion": "0.0.0.0",
+            "localPath": "brotlienc.dll"
+          },
+          "runtimes/win-x64/native/libcrypto-3-x64.dll": {
+            "fileVersion": "3.6.1.0",
+            "localPath": "libcrypto-3-x64.dll"
+          },
+          "runtimes/win-x64/native/libcurl.dll": {
+            "fileVersion": "8.19.1.0",
+            "localPath": "libcurl.dll"
+          },
+          "runtimes/win-x64/native/libmediainfo.dll": {
+            "fileVersion": "26.1.0.0",
+            "localPath": "libmediainfo.dll"
+          },
+          "runtimes/win-x64/native/libssh2.dll": {
+            "fileVersion": "1.11.1.0",
+            "localPath": "libssh2.dll"
+          },
+          "runtimes/win-x64/native/libssl-3-x64.dll": {
+            "fileVersion": "3.6.1.0",
+            "localPath": "libssl-3-x64.dll"
+          }
+        }
+      },
+      "MediaInfo.Wrapper.Core/26.1.0": {
+        "dependencies": {
+          "MediaInfo.Core.Native": "26.1.0",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.5"
+        },
+        "runtime": {
+          "lib/net10.0/MediaInfo.Wrapper.Core.dll": {
+            "assemblyVersion": "26.1.0.0",
+            "fileVersion": "26.1.0.0",
+            "localPath": "MediaInfo.Wrapper.Core.dll"
           }
         }
       },
@@ -162,7 +236,29 @@
         "runtime": {
           "lib/net10.0/Microsoft.Extensions.AI.Abstractions.dll": {
             "assemblyVersion": "10.2.0.0",
-            "fileVersion": "10.200.26.6302"
+            "fileVersion": "10.200.26.6302",
+            "localPath": "Microsoft.Extensions.AI.Abstractions.dll"
+          }
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions/10.0.5": {
+        "runtime": {
+          "lib/net10.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll": {
+            "assemblyVersion": "10.0.0.0",
+            "fileVersion": "10.0.526.15411",
+            "localPath": "Microsoft.Extensions.DependencyInjection.Abstractions.dll"
+          }
+        }
+      },
+      "Microsoft.Extensions.Logging.Abstractions/10.0.5": {
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.5"
+        },
+        "runtime": {
+          "lib/net10.0/Microsoft.Extensions.Logging.Abstractions.dll": {
+            "assemblyVersion": "10.0.0.0",
+            "fileVersion": "10.0.526.15411",
+            "localPath": "Microsoft.Extensions.Logging.Abstractions.dll"
           }
         }
       },
@@ -179,7 +275,8 @@
         "runtime": {
           "lib/net9.0-windows10.0.19041/NAudio.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.dll"
           }
         }
       },
@@ -190,7 +287,8 @@
         "runtime": {
           "lib/net9.0-windows7.0/NAudio.Asio.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.Asio.dll"
           }
         }
       },
@@ -201,7 +299,8 @@
         "runtime": {
           "lib/net9.0/NAudio.Core.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.Core.dll"
           }
         }
       },
@@ -212,7 +311,8 @@
         "runtime": {
           "lib/net9.0-windows7.0/NAudio.Dmo.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.Dmo.dll"
           }
         }
       },
@@ -223,7 +323,8 @@
         "runtime": {
           "lib/net9.0-windows10.0.19041/NAudio.Midi.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.Midi.dll"
           }
         }
       },
@@ -234,7 +335,8 @@
         "runtime": {
           "lib/net9.0/NAudio.Wasapi.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.Wasapi.dll"
           }
         }
       },
@@ -245,7 +347,8 @@
         "runtime": {
           "lib/net9.0-windows7.0/NAudio.WinForms.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.WinForms.dll"
           }
         }
       },
@@ -257,7 +360,8 @@
         "runtime": {
           "lib/net9.0-windows7.0/NAudio.WinMM.dll": {
             "assemblyVersion": "3.1.0.0",
-            "fileVersion": "3.1.0.0"
+            "fileVersion": "3.1.0.0",
+            "localPath": "NAudio.WinMM.dll"
           }
         }
       },
@@ -265,7 +369,8 @@
         "runtime": {
           "lib/net8.0/SharpGen.Runtime.dll": {
             "assemblyVersion": "2.2.0.0",
-            "fileVersion": "2.2.0.0"
+            "fileVersion": "2.2.0.0",
+            "localPath": "SharpGen.Runtime.dll"
           }
         }
       },
@@ -276,7 +381,8 @@
         "runtime": {
           "lib/net8.0/SharpGen.Runtime.COM.dll": {
             "assemblyVersion": "2.2.0.0",
-            "fileVersion": "2.2.0.0"
+            "fileVersion": "2.2.0.0",
+            "localPath": "SharpGen.Runtime.COM.dll"
           }
         }
       },
@@ -284,7 +390,8 @@
         "runtime": {
           "lib/net9.0/System.Numerics.Tensors.dll": {
             "assemblyVersion": "9.0.0.0",
-            "fileVersion": "9.0.24.52809"
+            "fileVersion": "9.0.24.52809",
+            "localPath": "System.Numerics.Tensors.dll"
           }
         }
       },
@@ -292,7 +399,8 @@
         "runtime": {
           "runtimes/win/lib/net10.0/System.Speech.dll": {
             "assemblyVersion": "11.0.0.1",
-            "fileVersion": "11.0.126.57004"
+            "fileVersion": "11.0.126.57004",
+            "localPath": "System.Speech.dll"
           }
         }
       },
@@ -304,7 +412,8 @@
         "runtime": {
           "lib/net8.0/Vortice.Direct3D11.dll": {
             "assemblyVersion": "3.6.2.0",
-            "fileVersion": "3.6.2.0"
+            "fileVersion": "3.6.2.0",
+            "localPath": "Vortice.Direct3D11.dll"
           }
         }
       },
@@ -317,7 +426,8 @@
         "runtime": {
           "lib/net8.0-windows10.0.19041/Vortice.DirectX.dll": {
             "assemblyVersion": "3.6.2.0",
-            "fileVersion": "3.6.2.0"
+            "fileVersion": "3.6.2.0",
+            "localPath": "Vortice.DirectX.dll"
           }
         }
       },
@@ -329,7 +439,8 @@
         "runtime": {
           "lib/net8.0-windows10.0.19041/Vortice.DXGI.dll": {
             "assemblyVersion": "3.6.2.0",
-            "fileVersion": "3.6.2.0"
+            "fileVersion": "3.6.2.0",
+            "localPath": "Vortice.DXGI.dll"
           }
         }
       },
@@ -337,7 +448,8 @@
         "runtime": {
           "lib/net9.0-windows10.0.19041/Vortice.Mathematics.dll": {
             "assemblyVersion": "1.9.2.0",
-            "fileVersion": "1.9.2.0"
+            "fileVersion": "1.9.2.0",
+            "localPath": "Vortice.Mathematics.dll"
           }
         }
       },
@@ -348,7 +460,8 @@
         "runtime": {
           "lib/net10.0/Whisper.net.dll": {
             "assemblyVersion": "1.9.1.0",
-            "fileVersion": "1.9.1.0"
+            "fileVersion": "1.9.1.0",
+            "localPath": "Whisper.net.dll"
           }
         }
       },
@@ -356,7 +469,8 @@
         "runtime": {
           "lib/net10.0/YoutubeExplode.dll": {
             "assemblyVersion": "6.6.3.0",
-            "fileVersion": "6.6.3.0"
+            "fileVersion": "6.6.3.0",
+            "localPath": "YoutubeExplode.dll"
           }
         }
       },
@@ -438,12 +552,40 @@
       "path": "libvlcsharp/3.10.1",
       "hashPath": "libvlcsharp.3.10.1.nupkg.sha512"
     },
+    "MediaInfo.Core.Native/26.1.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-5Hr//VaBCsmDqjcj9uVEsHL2Y516HhG4uygeQUAFTltT1xAynsRr5fI7iSK6yWmgka2MsYi1GJ8wKPw03VhUQQ==",
+      "path": "mediainfo.core.native/26.1.0",
+      "hashPath": "mediainfo.core.native.26.1.0.nupkg.sha512"
+    },
+    "MediaInfo.Wrapper.Core/26.1.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-Q9l7s48pNqJURMZaVUi4d58z2gIQjtq+JL08sYJDa575EKz4+Um1neGiaBfqa/9KY1fFWLXTl9JY/JbCOU8D5A==",
+      "path": "mediainfo.wrapper.core/26.1.0",
+      "hashPath": "mediainfo.wrapper.core.26.1.0.nupkg.sha512"
+    },
     "Microsoft.Extensions.AI.Abstractions/10.2.0": {
       "type": "package",
       "serviceable": true,
       "sha512": "sha512-ONGlIBht0ygEdKc0bCt9XWUiq19/460dAu7fCKzPM34OFJSMQIohEDTJwjCJ8vVp8znNakloc9xFF9+R/eDCYQ==",
       "path": "microsoft.extensions.ai.abstractions/10.2.0",
       "hashPath": "microsoft.extensions.ai.abstractions.10.2.0.nupkg.sha512"
+    },
+    "Microsoft.Extensions.DependencyInjection.Abstractions/10.0.5": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-iVMtq9eRvzyhx8949EGT0OCYJfXi737SbRVzWXE5GrOgGj5AaZ9eUuxA/BSUfmOMALKn/g8KfFaNQw0eiB3lyA==",
+      "path": "microsoft.extensions.dependencyinjection.abstractions/10.0.5",
+      "hashPath": "microsoft.extensions.dependencyinjection.abstractions.10.0.5.nupkg.sha512"
+    },
+    "Microsoft.Extensions.Logging.Abstractions/10.0.5": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-9HOdqlDtPptVcmKAjsQ/Nr5Rxfq6FMYLdhvZh1lVmeKR738qeYecQD7+ldooXf+u2KzzR1kafSphWngIM3C6ug==",
+      "path": "microsoft.extensions.logging.abstractions/10.0.5",
+      "hashPath": "microsoft.extensions.logging.abstractions.10.0.5.nupkg.sha512"
     },
     "NAudio/3.1.0": {
       "type": "package",
