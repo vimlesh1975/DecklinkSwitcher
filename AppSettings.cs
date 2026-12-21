@@ -395,6 +395,22 @@ namespace DecklinkSwitcher
         public double ChromaCropRight { get; set; } = 0.0;
         public double ChromaCropTop { get; set; } = 0.0;
         public double ChromaCropBottom { get; set; } = 0.0;
+
+        // Screen Region (Desktop ROI) settings (when Kind == "ScreenRegion")
+        public int RoiScreenX { get; set; } = 100;
+        public int RoiScreenY { get; set; } = 100;
+        public int RoiScreenW { get; set; } = 960;
+        public int RoiScreenH { get; set; } = 540;
+        public bool RoiCaptureCursor { get; set; } = false;
+        public bool RoiKeepAspect { get; set; } = true;
+
+        // Input / Camera ROI (Digital Zoom) settings (when Kind == "InputRoi")
+        public string RoiSource { get; set; } = "Input 1";
+        public double RoiXPercent { get; set; } = 25.0;
+        public double RoiYPercent { get; set; } = 25.0;
+        public double RoiWPercent { get; set; } = 50.0;
+        public double RoiHPercent { get; set; } = 50.0;
+        public bool RoiLockAspect { get; set; } = true;
     }
 
     public class TickerItemConfig

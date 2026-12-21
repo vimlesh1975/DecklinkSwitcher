@@ -54,6 +54,7 @@ namespace DecklinkSwitcher
             public OmtSource? OmtSrc { get; set; }
             public DirectShowCameraSource? VirtualCamSrc { get; set; }
             public WindowCaptureSource? WindowCaptureSrc { get; set; }
+            public ScreenRegionSource? ScreenRegionSrc { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
             public System.Windows.Threading.DispatcherTimer? MediaSeekTimer { get; set; }
             public System.Windows.Controls.TextBlock? StatusText { get; set; }
@@ -62,6 +63,7 @@ namespace DecklinkSwitcher
             public System.Windows.Controls.Button? StartStopButton { get; set; }
             public bool IsRunning { get; set; }
             public volatile bool IsChromaEditorOpen;
+            public volatile bool IsRoiEditorOpen;
 
             public DynamicExtraSource(ExtraSourceConfig config)
             {
@@ -126,6 +128,12 @@ namespace DecklinkSwitcher
             {
                 if (extra.Config.Kind == "ChromaKey" &&
                     (match(extra.Config.ChromaFgSource) || match(extra.Config.ChromaBgSource)))
+                {
+                    return true;
+                }
+                if (extra.Config.Kind == "InputRoi" &&
+                    !string.IsNullOrWhiteSpace(extra.Config.RoiSource) &&
+                    match(extra.Config.RoiSource))
                 {
                     return true;
                 }
@@ -1085,6 +1093,47 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddScreenRegion_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_sroi_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "ScreenRegion",
+                Name = NextExtraSourceName("Screen ROI"),
+                RoiScreenX = 100,
+                RoiScreenY = 100,
+                RoiScreenW = 960,
+                RoiScreenH = 540,
+                RoiCaptureCursor = false,
+                RoiKeepAspect = true,
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
+        private void MenuAddInputRoi_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_iroi_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "InputRoi",
+                Name = NextExtraSourceName("Input ROI"),
+                RoiSource = "Input 1",
+                RoiXPercent = 25.0,
+                RoiYPercent = 25.0,
+                RoiWPercent = 50.0,
+                RoiHPercent = 50.0,
+                RoiLockAspect = true,
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SyncCompositeSourceFlags();
+            SaveCurrentSettings();
+        }
+
         internal void WarnSourceUnavailable(string sourceName, string reason = "Source is not available")
         {
             string msg = $"{sourceName}: {reason} — stayed on current PGM";
@@ -1103,9 +1152,10 @@ namespace DecklinkSwitcher
                 "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
+                "ScreenRegion" => extra.ScreenRegionSrc != null && extra.ScreenRegionSrc.IsStreaming,
                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
-                _ => true // Matte, ChromaKey
+                _ => true // Matte, ChromaKey, InputRoi
             };
             if (!isAvailable)
             {
@@ -1168,6 +1218,33 @@ namespace DecklinkSwitcher
                 if (extra.Config.Kind == "ChromaKey" && extra.IsChromaEditorOpen)
                 {
                     RefreshChromaKeySingle(extra, false);
+                }
+            }
+        }
+
+        private void RefreshInputRoiSingle(DynamicExtraSource extra, bool isPgm)
+            => SourceManager.RefreshInputRoiSingle(this, extra, isPgm);
+
+        private void RefreshAllInputRoiThumbnails(bool force = false)
+        {
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind != "InputRoi") continue;
+                if (_activeSourceType == 10 && _activeExtraSource == extra) continue;
+                if (extra.IsRoiEditorOpen || force)
+                {
+                    RefreshInputRoiSingle(extra, false);
+                }
+            }
+        }
+
+        private void RefreshAllInputRoiEditorsOnly()
+        {
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind == "InputRoi" && extra.IsRoiEditorOpen)
+                {
+                    RefreshInputRoiSingle(extra, false);
                 }
             }
         }
@@ -1331,7 +1408,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -3973,6 +4050,211 @@ namespace DecklinkSwitcher
                 stack.Children.Add(btnKeySettings);
                 RefreshChromaKeySingle(extra, false);
             }
+            else if (cfg.Kind == "ScreenRegion")
+            {
+                var roiSrc = new ScreenRegionSource();
+                extra.ScreenRegionSrc = roiSrc;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = $"Region: {cfg.RoiScreenW}×{cfg.RoiScreenH} @ ({cfg.RoiScreenX},{cfg.RoiScreenY})",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                var optRow = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+                var chkCursor = new System.Windows.Controls.CheckBox
+                {
+                    Content = "Cursor",
+                    IsChecked = cfg.RoiCaptureCursor,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 205, 230)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 10, 0),
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                chkCursor.Checked += (_, __) => { cfg.RoiCaptureCursor = true; roiSrc.SetCursorVisible(true); SaveCurrentSettings(); };
+                chkCursor.Unchecked += (_, __) => { cfg.RoiCaptureCursor = false; roiSrc.SetCursorVisible(false); SaveCurrentSettings(); };
+                var chkAspect = new System.Windows.Controls.CheckBox
+                {
+                    Content = "Keep Aspect",
+                    IsChecked = cfg.RoiKeepAspect,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 205, 230)),
+                    FontSize = 10,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                chkAspect.Checked += (_, __) => { cfg.RoiKeepAspect = true; roiSrc.SetKeepAspect(true); SaveCurrentSettings(); };
+                chkAspect.Unchecked += (_, __) => { cfg.RoiKeepAspect = false; roiSrc.SetKeepAspect(false); SaveCurrentSettings(); };
+                optRow.Children.Add(chkCursor);
+                optRow.Children.Add(chkAspect);
+                stack.Children.Add(optRow);
+
+                var btnRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 6) };
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var btnSelectRegion = new System.Windows.Controls.Button
+                {
+                    Content = "✂ Select Area",
+                    Height = 26,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                var btnCapture = new System.Windows.Controls.Button
+                {
+                    Content = "Capture",
+                    Height = 26,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                extra.StartStopButton = btnCapture;
+                System.Windows.Controls.Grid.SetColumn(btnSelectRegion, 0);
+                System.Windows.Controls.Grid.SetColumn(btnCapture, 2);
+                btnRow.Children.Add(btnSelectRegion);
+                btnRow.Children.Add(btnCapture);
+                stack.Children.Add(btnRow);
+
+                roiSrc.OnUyvy1080Frame += (uyvy) =>
+                {
+                    lock (extra.Uyvy1080)
+                    {
+                        Buffer.BlockCopy(uyvy, 0, extra.Uyvy1080, 0, Math.Min(uyvy.Length, extra.Uyvy1080.Length));
+                    }
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            LatestExtraSourceUyvy ??= new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+                roiSrc.OnPreviewBufferUpdated += (prev) =>
+                {
+                    Buffer.BlockCopy(prev, 0, extra.Preview480, 0, Math.Min(prev.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prev, 480 * 4, 0);
+                            if (_activeSourceType == 10 && _activeExtraSource == extra)
+                                WritePgmPreviewFrame(prev);
+                        }
+                        catch { }
+                    });
+                };
+                roiSrc.OnStatusChanged += (st, running) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.IsRunning = running;
+                        statusTxt.Text = st;
+                        btnCapture.Content = running ? "Stop" : "Capture";
+                        btnCapture.Background = running
+                            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28))
+                            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216));
+                    });
+                };
+
+                btnSelectRegion.Click += (_, __) =>
+                {
+                    var picker = new ScreenRegionPickerWindow();
+                    if (picker.ShowDialog() == true && picker.SelectedRegion is System.Drawing.Rectangle r)
+                    {
+                        cfg.RoiScreenX = r.X;
+                        cfg.RoiScreenY = r.Y;
+                        cfg.RoiScreenW = r.Width;
+                        cfg.RoiScreenH = r.Height;
+                        SaveCurrentSettings();
+                        if (roiSrc.IsStreaming)
+                            roiSrc.SetRegion(r.X, r.Y, r.Width, r.Height);
+                        else
+                            roiSrc.Start(r.X, r.Y, r.Width, r.Height, cfg.RoiCaptureCursor, cfg.RoiKeepAspect);
+                    }
+                };
+
+                btnCapture.Click += (_, __) =>
+                {
+                    if (roiSrc.IsStreaming)
+                        roiSrc.Stop();
+                    else
+                        roiSrc.Start(cfg.RoiScreenX, cfg.RoiScreenY, cfg.RoiScreenW, cfg.RoiScreenH, cfg.RoiCaptureCursor, cfg.RoiKeepAspect);
+                };
+
+                // Auto-start capture with saved region
+                roiSrc.Start(cfg.RoiScreenX, cfg.RoiScreenY, cfg.RoiScreenW, cfg.RoiScreenH, cfg.RoiCaptureCursor, cfg.RoiKeepAspect);
+            }
+            else if (cfg.Kind == "InputRoi")
+            {
+                string fmtInfo()
+                {
+                    double zoom = 100.0 / Math.Max(1.0, cfg.RoiWPercent);
+                    return $"{(string.IsNullOrWhiteSpace(cfg.RoiSource) ? "(None)" : cfg.RoiSource)}  •  {zoom:0.0}×";
+                }
+                var infoTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = fmtInfo(),
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = infoTxt;
+                stack.Children.Add(infoTxt);
+
+                var btnRoiEdit = new System.Windows.Controls.Button
+                {
+                    Content = "🔍 Edit ROI / Zoom",
+                    Height = 26,
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Focusable = false
+                };
+                btnRoiEdit.Click += (_, __) =>
+                {
+                    extra.IsRoiEditorOpen = true;
+                    try
+                    {
+                        var dlg = new InputRoiEditorWindow(
+                            cfg,
+                            BuildCompositeSourceList(),
+                            ResolveCompositeSourceUyvy1080,
+                            () =>
+                            {
+                                infoTxt.Text = fmtInfo();
+                                SyncCompositeSourceFlags();
+                                RefreshInputRoiSingle(extra, _activeSourceType == 10 && _activeExtraSource == extra);
+                                SaveCurrentSettings();
+                            })
+                        {
+                            Owner = this
+                        };
+                        dlg.ShowDialog();
+                    }
+                    finally
+                    {
+                        extra.IsRoiEditorOpen = false;
+                    }
+                };
+                stack.Children.Add(btnRoiEdit);
+                RefreshInputRoiSingle(extra, false);
+            }
 
             // Cut / Switch button
             var btnCut = new System.Windows.Controls.Button
@@ -4053,6 +4335,7 @@ namespace DecklinkSwitcher
             try { extra.OmtSrc?.Dispose(); } catch { }
             try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
+            try { extra.ScreenRegionSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
             SyncCompositeSourceFlags();
 
@@ -4074,6 +4357,7 @@ namespace DecklinkSwitcher
             try { extra.OmtSrc?.Dispose(); } catch { }
                 try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
+            try { extra.ScreenRegionSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
             CallReturnBridge.Shutdown();
@@ -5647,6 +5931,7 @@ namespace DecklinkSwitcher
                 "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
                                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
+                "ScreenRegion" => extra.ScreenRegionSrc != null && extra.ScreenRegionSrc.IsStreaming,
                                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                                 _ => true
@@ -6818,6 +7103,13 @@ namespace DecklinkSwitcher
                             {
                                 RefreshChromaKeySingle(_activeExtraSource, true);
                                 RefreshAllChromaKeyThumbnails(ref compositeThumbTick);
+                                RefreshAllInputRoiThumbnails();
+                            }
+                            else if (_activeSourceType == 10 && _activeExtraSource?.Config.Kind == "InputRoi")
+                            {
+                                RefreshInputRoiSingle(_activeExtraSource, true);
+                                RefreshAllInputRoiThumbnails();
+                                RefreshAllChromaKeyThumbnails(ref compositeThumbTick);
                             }
                             else
                             {
@@ -6827,6 +7119,7 @@ namespace DecklinkSwitcher
                                 {
                                     compositeThumbTick = 0;
                                     RefreshAllChromaKeyThumbnails(ref compositeThumbTick, force: true);
+                                    RefreshAllInputRoiThumbnails(force: true);
                                 }
                             }
 
@@ -6934,10 +7227,12 @@ namespace DecklinkSwitcher
                             compositeThumbTick = 0;
                             RefreshCompositeFrame(false);
                             RefreshAllChromaKeyThumbnails(ref compositeThumbTick, force: true);
+                            RefreshAllInputRoiThumbnails(force: true);
                         }
                         else
                         {
                             RefreshAllChromaKeyEditorsOnly();
+                            RefreshAllInputRoiEditorsOnly();
                         }
                         nextFrameTick += frameIntervalTicks;
                         if (Stopwatch.GetTimestamp() - nextFrameTick > Stopwatch.Frequency * 0.5)

@@ -359,6 +359,37 @@ namespace DecklinkSwitcher
             });
         }
 
+        public static void RefreshInputRoiSingle(MainWindow main, MainWindow.DynamicExtraSource extra, bool isPgm)
+        {
+            byte[]? src = string.IsNullOrWhiteSpace(extra.Config.RoiSource)
+                ? null
+                : main.ResolveCompositeSourceUyvy1080(extra.Config.RoiSource);
+
+            InputRoiProcessor.Render(src, extra.Uyvy1080, extra.Preview480, extra.Config);
+            extra.HasFrame = true;
+
+            if (isPgm)
+            {
+                lock (MainWindow._pgmLock)
+                {
+                    if (MainWindow.LatestExtraSourceUyvy == null || MainWindow.LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                        MainWindow.LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                    Buffer.BlockCopy(extra.Uyvy1080, 0, MainWindow.LatestExtraSourceUyvy, 0, extra.Uyvy1080.Length);
+                }
+            }
+
+            byte[] prevCopy = new byte[extra.Preview480.Length];
+            Buffer.BlockCopy(extra.Preview480, 0, prevCopy, 0, prevCopy.Length);
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), prevCopy, 480 * 4, 0);
+                if (isPgm && main._activeSourceType == 10 && MainWindow._activeExtraSource == extra)
+                {
+                    main.WritePgmPreviewFrame(prevCopy);
+                }
+            });
+        }
+
         public static void UpdatePgmPreviewSynthetic(MainWindow main)
         {
             if (main._activeSourceType == 0 || main._bmpOutput == null) return;

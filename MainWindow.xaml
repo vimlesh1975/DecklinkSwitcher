@@ -978,6 +978,8 @@
                                     <MenuItem Header="🌐  OMT Source" Click="MenuAddOmt_Click"/>
                                     <MenuItem Header="📷  Virtual Camera (DirectShow)" Click="MenuAddVirtualCam_Click"/>
                                     <MenuItem Header="🪟  Window Capture (WGC)" Click="MenuAddWindow_Click"/>
+                                    <MenuItem Header="✂  Screen Region (Desktop ROI)" Click="MenuAddScreenRegion_Click"/>
+                                    <MenuItem Header="🔍  Input / Camera ROI (Digital Zoom)" Click="MenuAddInputRoi_Click"/>
                                     <MenuItem Header="📶  SRT Stream" Click="MenuAddSrt_Click"/>
                                     <MenuItem Header="📞  Remote Call (WebRTC)" Click="MenuAddCall_Click"/>
                                     <MenuItem Header="🎬  Media / Video File" Click="MenuAddMedia_Click"/>
