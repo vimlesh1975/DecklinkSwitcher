@@ -16,6 +16,11 @@ namespace DecklinkSwitcher
     {
         private LibVLC _libVlc;
         private MediaPlayer _mediaPlayer;
+        private Media? _currentMedia;
+        private readonly object _playerLock = new();
+        private long _sessionId = 0;
+        private volatile bool _receivedFirstFrame = false;
+        private volatile bool _playbackFailed = false;
         private IntPtr _videoBuffer;
         private IntPtr _previewBuffer;
         private IntPtr _pgm1080Buffer;
@@ -83,27 +88,31 @@ namespace DecklinkSwitcher
                 "--adaptive-maxwidth=1920",
                 "--adaptive-maxheight=1080"
             );
-            _mediaPlayer = new MediaPlayer(_libVlc);
-
-            _mediaPlayer.SetVideoFormat("UYVY", (uint)_width, (uint)_height, (uint)(_width * 2));
 
             _lockVideoCb = new MediaPlayer.LibVLCVideoLockCb(LockVideo);
             _unlockVideoCb = new MediaPlayer.LibVLCVideoUnlockCb(UnlockVideo);
             _displayVideoCb = new MediaPlayer.LibVLCVideoDisplayCb(DisplayVideo);
-            _mediaPlayer.SetVideoCallbacks(_lockVideoCb, _unlockVideoCb, _displayVideoCb);
-
-            // S16N (Signed 16-bit PCM), 48000 Hz, 2 Channels
-            _mediaPlayer.SetAudioFormat("S16N", 48000, 2);
 
             _playAudioCb = new MediaPlayer.LibVLCAudioPlayCb(PlayAudio);
             _pauseAudioCb = new MediaPlayer.LibVLCAudioPauseCb(PauseAudio);
             _resumeAudioCb = new MediaPlayer.LibVLCAudioResumeCb(ResumeAudio);
             _flushAudioCb = new MediaPlayer.LibVLCAudioFlushCb(FlushAudio);
             _drainAudioCb = new MediaPlayer.LibVLCAudioDrainCb(DrainAudio);
-            _mediaPlayer.SetAudioCallbacks(_playAudioCb, _pauseAudioCb, _resumeAudioCb, _flushAudioCb, _drainAudioCb);
 
-            _mediaPlayer.Buffering += (s, e) =>
+            _mediaPlayer = CreateConfiguredMediaPlayer(0);
+        }
+
+        private MediaPlayer CreateConfiguredMediaPlayer(long sessionId)
+        {
+            var mp = new MediaPlayer(_libVlc);
+            mp.SetVideoFormat("UYVY", (uint)_width, (uint)_height, (uint)(_width * 2));
+            mp.SetVideoCallbacks(_lockVideoCb, _unlockVideoCb, _displayVideoCb);
+            mp.SetAudioFormat("S16N", 48000, 2);
+            mp.SetAudioCallbacks(_playAudioCb, _pauseAudioCb, _resumeAudioCb, _flushAudioCb, _drainAudioCb);
+
+            mp.Buffering += (s, e) =>
             {
+                if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
                 if (e.Cache < 100)
                 {
                     OnStatusChanged?.Invoke($"Buffering {e.Cache:F0}%", true, false);
@@ -114,19 +123,104 @@ namespace DecklinkSwitcher
                 }
             };
 
-            _mediaPlayer.EncounteredError += (s, e) =>
+            mp.EncounteredError += (s, e) =>
             {
+                if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
+                _playbackFailed = true;
+                if (!_receivedFirstFrame && IsConnecting) return; // Let StartAsync fallback handle it
                 IsStreaming = false;
                 IsConnecting = false;
                 OnStatusChanged?.Invoke("Stream Error", false, true);
             };
 
-            _mediaPlayer.EndReached += (s, e) =>
+            mp.EndReached += (s, e) =>
             {
+                if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
+                _playbackFailed = true;
+                if (!_receivedFirstFrame && IsConnecting) return; // Let StartAsync fallback handle it
                 IsStreaming = false;
                 IsConnecting = false;
                 OnStatusChanged?.Invoke("Stream Ended", false, false);
             };
+
+            return mp;
+        }
+
+        private void ResetMediaPlayerAsync(long newSessionId)
+        {
+            MediaPlayer? oldPlayer;
+            Media? oldMedia;
+            lock (_playerLock)
+            {
+                oldPlayer = _mediaPlayer;
+                oldMedia = _currentMedia;
+                _currentMedia = null;
+                _mediaPlayer = CreateConfiguredMediaPlayer(newSessionId);
+            }
+
+            if (oldPlayer != null || oldMedia != null)
+            {
+                _ = Task.Run(() =>
+                {
+                    try { oldPlayer?.Stop(); } catch { }
+                    try { oldPlayer?.Dispose(); } catch { }
+                    try { oldMedia?.Dispose(); } catch { }
+                });
+            }
+        }
+
+        private async Task<bool> TryPlayResolvedUrlAsync(string streamUrl, long sessionId, int verifyMs = 7000)
+        {
+            if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return false;
+
+            _receivedFirstFrame = false;
+            _playbackFailed = false;
+            ResetMediaPlayerAsync(sessionId);
+
+            lock (_delayLock) { _ptsQueue.Clear(); }
+
+            try
+            {
+                var media = new Media(_libVlc, streamUrl, FromType.FromLocation);
+                media.AddOption(":preferred-resolution=1080");
+                media.AddOption(":adaptive-logic=highest");
+                media.AddOption(":adaptive-maxwidth=1920");
+                media.AddOption(":adaptive-maxheight=1080");
+                media.AddOption(":network-caching=1500");
+                media.AddOption(":live-caching=1500");
+
+                lock (_playerLock)
+                {
+                    _currentMedia = media;
+                    _mediaPlayer.Play(media);
+                }
+
+                _isAudioPaused = false;
+                StartAudioPacer();
+
+                // Verify that frames actually arrive (catches HTTP 403 / dead URLs before declaring success)
+                int waited = 0;
+                while (waited < verifyMs)
+                {
+                    if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return false;
+                    if (_receivedFirstFrame)
+                    {
+                        IsStreaming = true;
+                        IsConnecting = false;
+                        OnStatusChanged?.Invoke("LIVE", true, false);
+                        return true;
+                    }
+                    if (_playbackFailed) return false;
+                    await Task.Delay(150);
+                    waited += 150;
+                }
+
+                return _receivedFirstFrame;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public async Task StartAsync(string inputUrl)
@@ -139,113 +233,109 @@ namespace DecklinkSwitcher
                 return;
             }
 
+            long sessionId = System.Threading.Interlocked.Increment(ref _sessionId);
             CurrentUrl = inputUrl;
             IsConnecting = true;
+            IsStreaming = false;
             OnStatusChanged?.Invoke("Resolving stream...", false, false);
 
-            string streamUrl = inputUrl;
-            try
-            {
-                bool isDirectHls = inputUrl.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-                                  inputUrl.Contains(".m3u8?", StringComparison.OrdinalIgnoreCase);
+            bool isDirectHls = inputUrl.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
+                              inputUrl.Contains(".m3u8?", StringComparison.OrdinalIgnoreCase);
+            bool isYouTube = !isDirectHls && (inputUrl.Contains("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+                                              inputUrl.Contains("youtu.be", StringComparison.OrdinalIgnoreCase));
 
-                if (!isDirectHls && (inputUrl.Contains("youtube.com", StringComparison.OrdinalIgnoreCase) ||
-                                     inputUrl.Contains("youtu.be", StringComparison.OrdinalIgnoreCase)))
+            if (!isYouTube)
+            {
+                OnStatusChanged?.Invoke("Connecting...", false, false);
+                bool ok = await TryPlayResolvedUrlAsync(inputUrl, sessionId, verifyMs: 8000);
+                if (!ok && System.Threading.Interlocked.Read(ref _sessionId) == sessionId)
                 {
-                    var videoId = VideoId.TryParse(inputUrl);
-                    if (videoId == null)
-                    {
-                        OnStatusChanged?.Invoke("Invalid YouTube URL", false, true);
-                        IsConnecting = false;
-                        return;
-                    }
-
-                    var ytClient = new YoutubeClient();
-                    string? resolved = null;
-                    string? lastErr = null;
-
-                    // 1) Try YoutubeExplode HLS live manifest
-                    try
-                    {
-                        resolved = await ytClient.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId.Value);
-                    }
-                    catch (Exception exLive)
-                    {
-                        lastErr = exLive.Message;
-                    }
-
-                    // 2) Fallback to YoutubeExplode muxed VOD stream (for regular / ended videos)
-                    if (string.IsNullOrWhiteSpace(resolved))
-                    {
-                        try
-                        {
-                            var manifest = await ytClient.Videos.Streams.GetManifestAsync(videoId.Value);
-                            var bestMuxed = manifest.GetMuxedStreams()
-                                .OrderByDescending(s => s.VideoQuality.MaxHeight)
-                                .FirstOrDefault();
-                            if (bestMuxed != null)
-                                resolved = bestMuxed.Url;
-                        }
-                        catch (Exception exVod)
-                        {
-                            lastErr = exVod.Message;
-                        }
-                    }
-
-                    // 3) Fallback to bundled yt-dlp.exe (handles live/VOD changes & restrictions)
-                    if (string.IsNullOrWhiteSpace(resolved))
-                    {
-                        OnStatusChanged?.Invoke("Resolving via yt-dlp...", false, false);
-                        var (ytDlpUrl, ytDlpErr) = await TryResolveWithYtDlpAsync(inputUrl);
-                        if (!string.IsNullOrWhiteSpace(ytDlpUrl))
-                            resolved = ytDlpUrl;
-                        else if (!string.IsNullOrWhiteSpace(ytDlpErr))
-                            lastErr = ytDlpErr;
-                    }
-
-                    if (string.IsNullOrWhiteSpace(resolved))
-                    {
-                        OnStatusChanged?.Invoke(string.IsNullOrWhiteSpace(lastErr) ? "Not a live stream or offline" : "Resolve error: " + lastErr, false, true);
-                        IsConnecting = false;
-                        return;
-                    }
-
-                    streamUrl = resolved;
+                    IsStreaming = false;
+                    IsConnecting = false;
+                    OnStatusChanged?.Invoke("Stream Error", false, true);
                 }
-
+                return;
             }
-            catch (Exception ex)
+
+            var videoId = VideoId.TryParse(inputUrl);
+            if (videoId == null)
             {
-                OnStatusChanged?.Invoke("Resolve error: " + ex.Message, false, true);
+                OnStatusChanged?.Invoke("Invalid YouTube URL", false, true);
                 IsConnecting = false;
                 return;
             }
 
-            OnStatusChanged?.Invoke("Connecting...", false, false);
+            string? lastErr = null;
+            string? ytExplodeUrl = null;
 
+            // Stage 1 & 2: Try YoutubeExplode (fast path when YouTube doesn't throttle/403 it)
             try
             {
-                var media = new Media(_libVlc, streamUrl, FromType.FromLocation);
-                // Request highest resolution (1080p) while preserving demuxed audio tracks
-                media.AddOption(":preferred-resolution=1080");
-                media.AddOption(":adaptive-logic=highest");
-                media.AddOption(":adaptive-maxwidth=1920");
-                media.AddOption(":adaptive-maxheight=1080");
-                media.AddOption(":network-caching=1500");
-                media.AddOption(":live-caching=1500");
+                var ytClient = new YoutubeClient();
+                try
+                {
+                    ytExplodeUrl = await ytClient.Videos.Streams.GetHttpLiveStreamUrlAsync(videoId.Value);
+                }
+                catch (Exception exLive)
+                {
+                    lastErr = exLive.Message;
+                }
 
-                _mediaPlayer.Play(media);
-                IsStreaming = true;
-                IsConnecting = false;
-                _isAudioPaused = false;
-                StartAudioPacer();
-                OnStatusChanged?.Invoke("LIVE", true, false);
+                if (string.IsNullOrWhiteSpace(ytExplodeUrl))
+                {
+                    try
+                    {
+                        var manifest = await ytClient.Videos.Streams.GetManifestAsync(videoId.Value);
+                        var bestMuxed = manifest.GetMuxedStreams()
+                            .OrderByDescending(s => s.VideoQuality.MaxHeight)
+                            .FirstOrDefault();
+                        if (bestMuxed != null)
+                            ytExplodeUrl = bestMuxed.Url;
+                    }
+                    catch (Exception exVod)
+                    {
+                        lastErr = exVod.Message;
+                    }
+                }
             }
             catch (Exception ex)
             {
-                OnStatusChanged?.Invoke("Play error: " + ex.Message, false, true);
-                IsConnecting = false;
+                lastErr = ex.Message;
+            }
+
+            if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
+
+            if (!string.IsNullOrWhiteSpace(ytExplodeUrl))
+            {
+                OnStatusChanged?.Invoke("Connecting...", false, false);
+                if (await TryPlayResolvedUrlAsync(ytExplodeUrl, sessionId, verifyMs: 7000))
+                    return;
+                if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
+            }
+
+            // Stage 3: Automatic fallback to bundled yt-dlp.exe (handles 403/cipher/live changes)
+            OnStatusChanged?.Invoke("Resolving via yt-dlp...", false, false);
+            var (ytDlpUrl, ytDlpErr) = await TryResolveWithYtDlpAsync(inputUrl);
+            if (System.Threading.Interlocked.Read(ref _sessionId) != sessionId) return;
+
+            if (!string.IsNullOrWhiteSpace(ytDlpUrl))
+            {
+                OnStatusChanged?.Invoke("Connecting (yt-dlp)...", false, false);
+                if (await TryPlayResolvedUrlAsync(ytDlpUrl, sessionId, verifyMs: 10000))
+                    return;
+                lastErr = "Playback failed after yt-dlp resolve";
+            }
+            else if (!string.IsNullOrWhiteSpace(ytDlpErr))
+            {
+                lastErr = ytDlpErr;
+            }
+
+            if (System.Threading.Interlocked.Read(ref _sessionId) == sessionId)
+            {
                 IsStreaming = false;
+                IsConnecting = false;
+                StopAudioPacer();
+                OnStatusChanged?.Invoke(string.IsNullOrWhiteSpace(lastErr) ? "Stream failed to load" : "Error: " + lastErr, false, true);
             }
         }
 
@@ -259,7 +349,7 @@ namespace DecklinkSwitcher
                 var psi = new ProcessStartInfo
                 {
                     FileName = ytDlpPath,
-                    Arguments = $"--js-runtimes node,deno -g --no-playlist --no-warnings -f \"96/95/b[height<=1080]/b\" \"{inputUrl}\"",
+                    Arguments = $"--js-runtimes node,deno --no-check-certificates -g --no-playlist --no-warnings -f \"96/95/94/93/b[height<=1080]/best\" \"{inputUrl}\"",
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,
@@ -272,7 +362,7 @@ namespace DecklinkSwitcher
                 var stdOutTask = proc.StandardOutput.ReadToEndAsync();
                 var stdErrTask = proc.StandardError.ReadToEndAsync();
 
-                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(25));
                 try { await proc.WaitForExitAsync(cts.Token); }
                 catch (OperationCanceledException)
                 {
@@ -303,15 +393,11 @@ namespace DecklinkSwitcher
 
         public void Stop()
         {
+            long nextSession = System.Threading.Interlocked.Increment(ref _sessionId);
             StopAudioPacer();
-            try
-            {
-                if (_mediaPlayer.IsPlaying)
-                {
-                    _mediaPlayer.Stop();
-                }
-            }
-            catch { }
+            _receivedFirstFrame = false;
+            _playbackFailed = false;
+            ResetMediaPlayerAsync(nextSession);
 
             lock (_delayLock)
             {
@@ -335,6 +421,7 @@ namespace DecklinkSwitcher
 
         private void DisplayVideo(IntPtr opaque, IntPtr picture)
         {
+            _receivedFirstFrame = true;
             // 1. Maintain full-resolution 1080p UYVY broadcast buffer directly from decoder
             if (OnUyvy1080Frame != null)
             {
@@ -501,9 +588,16 @@ namespace DecklinkSwitcher
 
         public void Dispose()
         {
-            Stop();
-            _mediaPlayer.Dispose();
-            _libVlc.Dispose();
+            System.Threading.Interlocked.Increment(ref _sessionId);
+            StopAudioPacer();
+            lock (_playerLock)
+            {
+                try { _mediaPlayer?.Stop(); } catch { }
+                try { _mediaPlayer?.Dispose(); } catch { }
+                try { _currentMedia?.Dispose(); } catch { }
+                _currentMedia = null;
+            }
+            try { _libVlc.Dispose(); } catch { }
             Marshal.FreeCoTaskMem(_videoBuffer);
             Marshal.FreeCoTaskMem(_previewBuffer);
             Marshal.FreeCoTaskMem(_pgm1080Buffer);

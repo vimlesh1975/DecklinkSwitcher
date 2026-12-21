@@ -4928,6 +4928,11 @@ namespace DecklinkSwitcher
             BtnConnectYouTube.IsEnabled = false;
             BtnDisconnectYouTube.IsEnabled = true;
             await _youtubeSource.StartAsync(url);
+            if (!_youtubeSource.IsStreaming)
+            {
+                BtnConnectYouTube.IsEnabled = true;
+                BtnDisconnectYouTube.IsEnabled = false;
+            }
         }
 
         private void BtnDisconnectYouTube_Click(object sender, RoutedEventArgs e)
