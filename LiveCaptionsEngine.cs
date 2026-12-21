@@ -562,32 +562,93 @@ namespace DecklinkSwitcher
         {
             if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(targetLang) || targetLang == "off")
                 return null;
+
+            string sl = string.IsNullOrWhiteSpace(sourceLang) || sourceLang == "auto" ? "auto" : sourceLang.Split('-')[0].ToLowerInvariant();
+            string tl = targetLang.Split('-')[0].ToLowerInvariant();
+            if (string.Equals(sl, tl, StringComparison.OrdinalIgnoreCase)) return text;
+
+            // 1) Google clients5 endpoint (reliable, rarely rate-limited)
             try
             {
-                string sl = string.IsNullOrWhiteSpace(sourceLang) || sourceLang == "auto" ? "auto" : sourceLang.Split('-')[0];
-                string tl = targetLang.Split('-')[0];
-                if (string.Equals(sl, tl, StringComparison.OrdinalIgnoreCase)) return text;
-
-                string url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&q={Uri.EscapeDataString(text)}";
-                string json = await _translateHttp.GetStringAsync(url);
-                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                if (root.ValueKind == System.Text.Json.JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == System.Text.Json.JsonValueKind.Array)
+                string url = $"https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&q={Uri.EscapeDataString(text)}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+                using var resp = await _translateHttp.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
                 {
-                    var sb = new StringBuilder();
-                    foreach (var part in root[0].EnumerateArray())
+                    string json = await resp.Content.ReadAsStringAsync();
+                    using var doc = System.Text.Json.JsonDocument.Parse(json);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == System.Text.Json.JsonValueKind.Array && root.GetArrayLength() > 0)
                     {
-                        if (part.ValueKind == System.Text.Json.JsonValueKind.Array && part.GetArrayLength() > 0)
-                        {
-                            string? seg = part[0].GetString();
-                            if (!string.IsNullOrEmpty(seg)) sb.Append(seg);
-                        }
+                        var first = root[0];
+                        string? res = first.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? first.GetString()
+                            : (first.ValueKind == System.Text.Json.JsonValueKind.Array && first.GetArrayLength() > 0 && first[0].ValueKind == System.Text.Json.JsonValueKind.String
+                                ? first[0].GetString()
+                                : null);
+                        if (!string.IsNullOrWhiteSpace(res)) return res.Trim();
                     }
-                    string res = sb.ToString().Trim();
-                    return string.IsNullOrWhiteSpace(res) ? null : res;
                 }
             }
             catch { }
+
+            // 2) MyMemory Translation API fallback (free, no key needed)
+            try
+            {
+                string mmSl = sl == "auto" ? "en" : sl;
+                if (!string.Equals(mmSl, tl, StringComparison.OrdinalIgnoreCase))
+                {
+                    string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(text)}&langpair={Uri.EscapeDataString(mmSl)}|{Uri.EscapeDataString(tl)}";
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0");
+                    using var resp = await _translateHttp.SendAsync(req);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        string json = await resp.Content.ReadAsStringAsync();
+                        using var doc = System.Text.Json.JsonDocument.Parse(json);
+                        if (doc.RootElement.TryGetProperty("responseData", out var rd)
+                            && rd.TryGetProperty("translatedText", out var tt))
+                        {
+                            string? res = tt.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(res) && !res.StartsWith("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase))
+                                return res;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // 3) Google gtx endpoint fallback
+            try
+            {
+                string url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&q={Uri.EscapeDataString(text)}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+                using var resp = await _translateHttp.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string json = await resp.Content.ReadAsStringAsync();
+                    using var doc = System.Text.Json.JsonDocument.Parse(json);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == System.Text.Json.JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        var sb = new StringBuilder();
+                        foreach (var part in root[0].EnumerateArray())
+                        {
+                            if (part.ValueKind == System.Text.Json.JsonValueKind.Array && part.GetArrayLength() > 0)
+                            {
+                                string? seg = part[0].GetString();
+                                if (!string.IsNullOrEmpty(seg)) sb.Append(seg);
+                            }
+                        }
+                        string res = sb.ToString().Trim();
+                        if (!string.IsNullOrWhiteSpace(res)) return res;
+                    }
+                }
+            }
+            catch { }
+
             return null;
         }
 
