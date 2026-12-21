@@ -297,6 +297,27 @@ namespace DecklinkSwitcher
             }
         }
 
+        private RecordingProfileDefinition ApplyMp4LowBitrateOverride(RecordingProfileDefinition profile)
+        {
+            if (profile.DisplayName == "MP4 Low Bitrate" &&
+                CmbMp4LowBitrate?.SelectedItem is ComboBoxItem brItem &&
+                brItem.Tag is string brTag &&
+                !string.IsNullOrWhiteSpace(brTag))
+            {
+                int kbps = int.TryParse(brTag.TrimEnd('k', 'K'), out int parsedK) ? parsedK : 2000;
+                string rateArgs = $"-b:v {kbps}k -maxrate {kbps}k -bufsize {kbps * 2}k";
+                string customOpts = profile.OutputOptions.Replace("-crf 24", rateArgs, StringComparison.OrdinalIgnoreCase);
+                return new RecordingProfileDefinition(
+                    profile.DisplayName,
+                    profile.ContainerExtension,
+                    customOpts,
+                    profile.VideoFilter,
+                    $"{profile.FileNameSuffix}_{kbps}k",
+                    profile.UseDualMonoAudio);
+            }
+            return profile;
+        }
+
         private void BtnIsoRecord_Click(object sender, RoutedEventArgs e)
         {
             if (IsoRecorder.IsRecording)
@@ -338,7 +359,8 @@ namespace DecklinkSwitcher
                 if (string.IsNullOrEmpty(safeName)) safeName = "Source";
                 SaveCurrentSettings();
                 UpdatePgmPreviewSynthetic();
-                IsoRecorder.Start(profile, dir, 1920, 1080, 25, intervalMode: intervalMode, intervalSeconds: intervalSec, filePrefixOverride: $"ISO_{safeName}");
+                RecordingProfileDefinition effectiveIsoProfile = ApplyMp4LowBitrateOverride(profile);
+                IsoRecorder.Start(effectiveIsoProfile, dir, 1920, 1080, 25, intervalMode: intervalMode, intervalSeconds: intervalSec, filePrefixOverride: $"ISO_{safeName}");
                 _isoRecordStartUtc = DateTime.UtcNow;
                 EnsureTelemetryTimer();
                 ApplyOutputButtonStyle(BtnIsoRecord, true, "■ STOP ISO  00:00:00", "START ISO REC");
@@ -551,23 +573,7 @@ namespace DecklinkSwitcher
 
                     SaveCurrentSettings();
                     UpdatePgmPreviewSynthetic();
-                    RecordingProfileDefinition effectiveProfile = profile;
-                    if (profile.DisplayName == "MP4 Low Bitrate" &&
-                        CmbMp4LowBitrate?.SelectedItem is ComboBoxItem brItem &&
-                        brItem.Tag is string brTag &&
-                        !string.IsNullOrWhiteSpace(brTag))
-                    {
-                        int kbps = int.TryParse(brTag.TrimEnd('k', 'K'), out int parsedK) ? parsedK : 2000;
-                        string rateArgs = $"-b:v {kbps}k -maxrate {kbps}k -bufsize {kbps * 2}k";
-                        string customOpts = profile.OutputOptions.Replace("-crf 24", rateArgs, StringComparison.OrdinalIgnoreCase);
-                        effectiveProfile = new RecordingProfileDefinition(
-                            profile.DisplayName,
-                            profile.ContainerExtension,
-                            customOpts,
-                            profile.VideoFilter,
-                            profile.FileNameSuffix,
-                            profile.UseDualMonoAudio);
-                    }
+                    RecordingProfileDefinition effectiveProfile = ApplyMp4LowBitrateOverride(profile);
                     LclRecorder.Start(effectiveProfile, dir, 1920, 1080, 25, intervalMode, intervalSec);
                     _recordStartUtc = DateTime.UtcNow;
                     EnsureTelemetryTimer();
