@@ -133,28 +133,49 @@ namespace DecklinkSwitcher
             public ColorGradeConfig Config = new();
             // 32x32x32 YUV->YUV packed as (Y | U<<8 | V<<16)
             public uint[]? Table3D;
+            // 32x32x32 RGB->RGB packed as (B | G<<8 | R<<16) for fast BGRA preview
+            public uint[]? TableRgb3D;
         }
 
         private static readonly ConcurrentDictionary<string, CompiledGrade> _grades = new(StringComparer.OrdinalIgnoreCase);
 
+        private static string NormalizeKey(string? sourceKey)
+        {
+            if (string.IsNullOrWhiteSpace(sourceKey)) return "";
+            string k = sourceKey.Trim();
+            if (string.Equals(k, "Local Media", StringComparison.OrdinalIgnoreCase) || string.Equals(k, "Local Video", StringComparison.OrdinalIgnoreCase)) return "Media";
+            if (string.Equals(k, "YouTube Live", StringComparison.OrdinalIgnoreCase)) return "YouTube";
+            if (string.Equals(k, "NDI Source", StringComparison.OrdinalIgnoreCase)) return "NDI";
+            if (string.Equals(k, "SRT Input", StringComparison.OrdinalIgnoreCase)) return "SRT";
+            if (string.Equals(k, "HTML / Web", StringComparison.OrdinalIgnoreCase)) return "HTML";
+            if (string.Equals(k, "Spout2 Input", StringComparison.OrdinalIgnoreCase)) return "Spout2";
+            if (string.Equals(k, "OMT Input", StringComparison.OrdinalIgnoreCase)) return "OMT";
+            if (string.Equals(k, "Matte Color", StringComparison.OrdinalIgnoreCase)) return "Matte";
+            return k;
+        }
+
         public static ColorGradeConfig GetConfig(string sourceKey)
         {
-            if (string.IsNullOrWhiteSpace(sourceKey)) return new ColorGradeConfig();
-            return _grades.TryGetValue(sourceKey, out var g) ? g.Config.Clone() : new ColorGradeConfig();
+            string key = NormalizeKey(sourceKey);
+            if (string.IsNullOrEmpty(key)) return new ColorGradeConfig();
+            return _grades.TryGetValue(key, out var g) ? g.Config.Clone() : new ColorGradeConfig();
         }
 
         public static bool IsAnyActiveFor(string? sourceKey)
         {
-            if (string.IsNullOrWhiteSpace(sourceKey)) return false;
-            return _grades.TryGetValue(sourceKey, out var g) && g.Config.Enabled && g.Table3D != null;
+            string key = NormalizeKey(sourceKey);
+            if (string.IsNullOrEmpty(key)) return false;
+            return _grades.TryGetValue(key, out var g) && g.Config.Enabled && g.Table3D != null;
         }
 
         public static void SetConfig(string sourceKey, ColorGradeConfig cfg)
         {
-            if (string.IsNullOrWhiteSpace(sourceKey) || cfg == null) return;
+            string key = NormalizeKey(sourceKey);
+            if (string.IsNullOrEmpty(key) || cfg == null) return;
             var clone = cfg.Clone();
-            uint[]? table = clone.Enabled ? BakeYuvTable32(clone) : null;
-            _grades[sourceKey] = new CompiledGrade { Config = clone, Table3D = table };
+            uint[]? yuvTable = clone.Enabled ? BakeYuvTable32(clone) : null;
+            uint[]? rgbTable = clone.Enabled ? BakeRgbTable32(clone) : null;
+            _grades[key] = new CompiledGrade { Config = clone, Table3D = yuvTable, TableRgb3D = rgbTable };
         }
 
         public static Dictionary<string, ColorGradeConfig> ExportAll()
@@ -252,10 +273,104 @@ namespace DecklinkSwitcher
             return table;
         }
 
+        private static uint[] BakeRgbTable32(ColorGradeConfig cfg)
+        {
+            CubeLut3D? lut = CubeLut3D.TryLoad(cfg.CubeLutPath);
+            float lutMix = (float)Math.Clamp(cfg.CubeLutIntensity, 0.0, 1.0);
+            float lift = (float)Math.Clamp(cfg.Lift, -0.5, 0.5);
+            float gammaInv = (float)(1.0 / Math.Clamp(cfg.Gamma, 0.4, 2.2));
+            float gain = (float)Math.Clamp(cfg.Gain, 0.4, 2.0);
+            float sat = (float)Math.Clamp(cfg.Saturation, 0.0, 2.0);
+            float temp = (float)Math.Clamp(cfg.Temperature, -1.0, 1.0);
+
+            uint[] table = new uint[32 * 32 * 32];
+            for (int ri = 0; ri < 32; ri++)
+            {
+                float rIn = (ri * 8 + 4) / 255f;
+                for (int gi = 0; gi < 32; gi++)
+                {
+                    float gIn = (gi * 8 + 4) / 255f;
+                    for (int bi = 0; bi < 32; bi++)
+                    {
+                        float bIn = (bi * 8 + 4) / 255f;
+                        float r = rIn, g = gIn, b = bIn;
+
+                        if (lut != null && lutMix > 0.001f)
+                        {
+                            lut.SampleTrilinear(r, g, b, out float lr, out float lg, out float lb);
+                            r = r + (lr - r) * lutMix;
+                            g = g + (lg - g) * lutMix;
+                            b = b + (lb - b) * lutMix;
+                        }
+
+                        if (Math.Abs(temp) > 0.001f)
+                        {
+                            r *= (1.0f + temp * 0.18f);
+                            b *= (1.0f - temp * 0.18f);
+                        }
+
+                        r = Math.Clamp(r * gain + lift, 0f, 1f);
+                        g = Math.Clamp(g * gain + lift, 0f, 1f);
+                        b = Math.Clamp(b * gain + lift, 0f, 1f);
+
+                        if (Math.Abs(gammaInv - 1.0f) > 0.002f)
+                        {
+                            r = MathF.Pow(r, gammaInv);
+                            g = MathF.Pow(g, gammaInv);
+                            b = MathF.Pow(b, gammaInv);
+                        }
+
+                        if (Math.Abs(sat - 1.0f) > 0.002f)
+                        {
+                            float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+                            r = Math.Clamp(luma + (r - luma) * sat, 0f, 1f);
+                            g = Math.Clamp(luma + (g - luma) * sat, 0f, 1f);
+                            b = Math.Clamp(luma + (b - luma) * sat, 0f, 1f);
+                        }
+
+                        int rOut = Math.Clamp((int)Math.Round(r * 255f), 0, 255);
+                        int gOut = Math.Clamp((int)Math.Round(g * 255f), 0, 255);
+                        int bOut = Math.Clamp((int)Math.Round(b * 255f), 0, 255);
+                        table[(ri << 10) | (gi << 5) | bi] = (uint)(bOut | (gOut << 8) | (rOut << 16));
+                    }
+                }
+            }
+            return table;
+        }
+
+        public static unsafe void ApplyToBgra480(string? sourceKey, byte[] srcBgra480, byte[] dstBgra480)
+        {
+            string key = NormalizeKey(sourceKey);
+            if (string.IsNullOrEmpty(key) || srcBgra480 == null || dstBgra480 == null || srcBgra480.Length < 480 * 270 * 4 || dstBgra480.Length < 480 * 270 * 4)
+                return;
+            if (!_grades.TryGetValue(key, out var grade) || !grade.Config.Enabled || grade.TableRgb3D == null)
+                return;
+
+            uint[] table = grade.TableRgb3D;
+            const int pixelCount = 480 * 270;
+            fixed (byte* pSrc = srcBgra480)
+            fixed (byte* pDst = dstBgra480)
+            {
+                for (int i = 0; i < pixelCount; i++)
+                {
+                    int off = i * 4;
+                    int bi = pSrc[off] >> 3;
+                    int gi = (pSrc[off + 1] >> 3) << 5;
+                    int ri = (pSrc[off + 2] >> 3) << 10;
+                    uint packed = table[ri | gi | bi];
+                    pDst[off] = (byte)(packed & 0xFF);
+                    pDst[off + 1] = (byte)((packed >> 8) & 0xFF);
+                    pDst[off + 2] = (byte)((packed >> 16) & 0xFF);
+                    pDst[off + 3] = pSrc[off + 3];
+                }
+            }
+        }
+
         public static unsafe void ApplyToUyvy1080(string? sourceKey, byte* uyvyBuffer)
         {
-            if (uyvyBuffer == null || string.IsNullOrWhiteSpace(sourceKey)) return;
-            if (!_grades.TryGetValue(sourceKey, out var grade) || !grade.Config.Enabled || grade.Table3D == null)
+            string key = NormalizeKey(sourceKey);
+            if (uyvyBuffer == null || string.IsNullOrEmpty(key)) return;
+            if (!_grades.TryGetValue(key, out var grade) || !grade.Config.Enabled || grade.Table3D == null)
                 return;
 
             uint[] table = grade.Table3D;
@@ -278,8 +393,8 @@ namespace DecklinkSwitcher
 
                     row[x + 1] = (byte)(p0 & 0xFF);
                     row[x + 3] = (byte)(p1 & 0xFF);
-                    row[x + 0] = (byte)(((p0 >> 8) + (p1 >> 8)) >> 1);
-                    row[x + 2] = (byte)(((p0 >> 16) + (p1 >> 16)) >> 1);
+                    row[x + 0] = (byte)((((p0 >> 8) & 0xFF) + ((p1 >> 8) & 0xFF)) >> 1);
+                    row[x + 2] = (byte)((((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF)) >> 1);
                 }
             });
         }

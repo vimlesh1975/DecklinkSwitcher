@@ -1290,8 +1290,23 @@ namespace DecklinkSwitcher
                 toDraw = ProgramCompositor.ApplySpotlightZoomBgra480(toDraw);
             }
 
+            if (ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey))
+            {
+                _colorGradePreview480 ??= new byte[len];
+                ColorGradeEngine.ApplyToBgra480(ActiveColorGradeSourceKey, toDraw, _colorGradePreview480);
+                toDraw = _colorGradePreview480;
+            }
+            if (ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey))
+            {
+                _colorGradePreview480 ??= new byte[len];
+                ColorGradeEngine.ApplyToBgra480(ColorGradeEngine.PgmMasterKey, toDraw, _colorGradePreview480);
+                toDraw = _colorGradePreview480;
+            }
+
             bmp.WritePixels(new Int32Rect(0, 0, 480, 270), toDraw, 480 * 4, 0);
         }
+
+        private byte[]? _colorGradePreview480;
 
         private System.Windows.Media.Imaging.RenderTargetBitmap? _webRemoteRenderBmp;
         private byte[]? _webRemoteCompositeBuffer;
