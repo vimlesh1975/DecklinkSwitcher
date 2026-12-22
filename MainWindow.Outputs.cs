@@ -23,6 +23,7 @@ namespace DecklinkSwitcher
         private System.Windows.Threading.DispatcherTimer? _telemetryTimer;
         private bool _ftbBlinkPhase = false;
         private bool _deckLinkSettingsExpanded = true;
+        private bool _dskOverlaysBarExpanded = true;
         private readonly System.Collections.Generic.HashSet<string> _hiddenOutputKeys = new(StringComparer.OrdinalIgnoreCase);
 
         internal void SetDeckLinkSettingsExpanded(bool expanded, bool save = true)
@@ -39,6 +40,26 @@ namespace DecklinkSwitcher
         {
             e.Handled = true;
             SetDeckLinkSettingsExpanded(!_deckLinkSettingsExpanded, save: true);
+        }
+
+        internal void SetDskOverlaysBarExpanded(bool expanded, bool save = true)
+        {
+            _dskOverlaysBarExpanded = expanded;
+            if (PnlDskOverlaysBarBody != null)
+                PnlDskOverlaysBarBody.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnToggleDskOverlaysBar != null)
+                BtnToggleDskOverlaysBar.Content = expanded ? "▾" : "▸";
+            if (TxtDskOverlaysBarHeader != null)
+                TxtDskOverlaysBarHeader.Text = expanded
+                    ? "✦ DSK OVERLAYS"
+                    : "✦ DSK OVERLAYS  (Ticker · Breaking · Clock · L3RD · Scoreboard · PiP · EQ · Draw · QR · Credits · LIVE · Location)";
+            if (save) SaveCurrentSettings();
+        }
+
+        private void BtnToggleDskOverlaysBar_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            SetDskOverlaysBarExpanded(!_dskOverlaysBarExpanded, save: true);
         }
 
         private System.Collections.Generic.List<(Border Card, string Key, string Title)> GetAllRemovableOutputCards()
