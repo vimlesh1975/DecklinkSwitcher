@@ -28,6 +28,7 @@ namespace DecklinkSwitcher
         public const string CleanFeedSourceKey = "Clean Feed (PGM No DSK)";
         public static volatile bool RecordCleanFeed = false;
         public static volatile bool NdiCleanFeed = false;
+        public static volatile bool OmtCleanFeed = false;
         private static byte[]? _cleanFeedUyvy;
         public static volatile byte[]? LatestCleanFeedUyvy;
 
@@ -41,6 +42,7 @@ namespace DecklinkSwitcher
         {
             return (MainWindow.LclRecorder.IsRecording && RecordCleanFeed)
                 || (MainWindow.NdiOut.IsRunning && !MainWindow.NdiOut.FillKeyAlphaMode && NdiCleanFeed)
+                || (MainWindow.OmtOut.IsRunning && !MainWindow.OmtOut.FillKeyAlphaMode && OmtCleanFeed)
                 || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
                 || (MainWindow.YtStreamer2.IsStreaming && string.Equals(MainWindow.Yt2SourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase));
         }
@@ -155,7 +157,8 @@ namespace DecklinkSwitcher
                         }
                         else
                         {
-                            MainWindow.OmtOut.PushFrame(audBytes, uyvyBytes);
+                            byte[] omtFrame = (OmtCleanFeed && LatestCleanFeedUyvy != null) ? LatestCleanFeedUyvy : uyvyBytes;
+                            MainWindow.OmtOut.PushFrame(audBytes, omtFrame);
                         }
                     }
                     if (MainWindow.SrtOut.IsStreaming) MainWindow.SrtOut.PushFrame(audBytes, uyvyBytes);

@@ -1258,7 +1258,33 @@ namespace DecklinkSwitcher
 
         private void ChkOmtFillKeyAlpha_Changed(object sender, RoutedEventArgs e)
         {
-            OmtOut.FillKeyAlphaMode = ChkOmtFillKeyAlpha?.IsChecked == true;
+            bool enabled = ChkOmtFillKeyAlpha?.IsChecked == true;
+            OmtOut.FillKeyAlphaMode = enabled;
+            if (enabled && ChkOmtCleanFeed?.IsChecked == true)
+            {
+                ChkOmtCleanFeed.IsChecked = false;
+                OutputManager.OmtCleanFeed = false;
+            }
+        }
+
+        private void ChkOmtCleanFeed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkOmtCleanFeed?.IsChecked == true;
+            OutputManager.OmtCleanFeed = enabled;
+            if (enabled && ChkOmtFillKeyAlpha?.IsChecked == true)
+            {
+                ChkOmtFillKeyAlpha.IsChecked = false;
+                OmtOut.FillKeyAlphaMode = false;
+            }
+
+            var settings = AppSettings.Load();
+            settings.OmtCleanFeed = enabled;
+            settings.Save();
+
+            TxtStatus.Text = enabled
+                ? "OMT Output: Clean Feed (PGM without DSK overlays)"
+                : "OMT Output: Program (with DSK overlays)";
         }
 
         private void BtnOmtOut_Click(object sender, RoutedEventArgs e)

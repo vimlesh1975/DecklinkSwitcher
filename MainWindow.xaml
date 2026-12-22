@@ -2039,7 +2039,8 @@
                                     <ComboBoxItem Content="High"/>
                                 </ComboBox>
                             </Grid>
-                            <CheckBox Name="ChkOmtFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkOmtFillKeyAlpha_Changed" Unchecked="ChkOmtFillKeyAlpha_Changed" ToolTip="Send transparent BGRA DSK overlays with Alpha channel over OMT."/>
+                            <CheckBox Name="ChkOmtFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,4" Checked="ChkOmtFillKeyAlpha_Changed" Unchecked="ChkOmtFillKeyAlpha_Changed" ToolTip="Send transparent BGRA DSK overlays with Alpha channel over OMT."/>
+                            <CheckBox Name="ChkOmtCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkOmtCleanFeed_Changed" Unchecked="ChkOmtCleanFeed_Changed" ToolTip="Send switched PGM video over OMT without DSK overlays."/>
                             <Button Name="BtnOmtOut" Content="START OMT" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnOmtOut_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>

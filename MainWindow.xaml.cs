@@ -1850,10 +1850,12 @@ namespace DecklinkSwitcher
                 NdiOut.FillKeyAlphaMode = settings.NdiFillKeyMode;
                 OutputManager.RecordCleanFeed = settings.RecordCleanFeed;
                 OutputManager.NdiCleanFeed = settings.NdiCleanFeed && !settings.NdiFillKeyMode;
+                OutputManager.OmtCleanFeed = settings.OmtCleanFeed;
                 if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
                 if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;
                 if (ChkNdiCleanFeed != null) ChkNdiCleanFeed.IsChecked = OutputManager.NdiCleanFeed;
+                if (ChkOmtCleanFeed != null) ChkOmtCleanFeed.IsChecked = OutputManager.OmtCleanFeed;
                 YtStreamer.AutoReconnectEnabled = settings.StreamAutoReconnect;
                 YtStreamer2.AutoReconnectEnabled = settings.StreamAutoReconnect;
                 FbStreamer.AutoReconnectEnabled = settings.StreamAutoReconnect;

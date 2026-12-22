@@ -67,6 +67,7 @@ namespace DecklinkSwitcher
         public bool NdiFillKeyMode { get; set; } = false;
         public bool RecordCleanFeed { get; set; } = false;
         public bool NdiCleanFeed { get; set; } = false;
+        public bool OmtCleanFeed { get; set; } = false;
         public bool StreamAutoReconnect { get; set; } = true;
         public bool StreamAdaptiveBitrate { get; set; } = true;
         public string DataSourcePathOrUrl { get; set; } = "";
