@@ -154,6 +154,7 @@ namespace DecklinkSwitcher
         public bool DeckLinkSettingsExpanded { get; set; } = true;
         public bool DskOverlaysBarExpanded { get; set; } = true;
         public bool CgLogoTabsExpanded { get; set; } = true;
+        public bool ToolsToolbarExpanded { get; set; } = true;
 
         public string LogoFilePath { get; set; } = "";
         public string LastMediaFile { get; set; } = "";

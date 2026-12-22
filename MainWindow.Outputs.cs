@@ -25,6 +25,7 @@ namespace DecklinkSwitcher
         private bool _deckLinkSettingsExpanded = true;
         private bool _dskOverlaysBarExpanded = true;
         private bool _cgLogoTabsExpanded = true;
+        private bool _toolsToolbarExpanded = true;
         private readonly System.Collections.Generic.HashSet<string> _hiddenOutputKeys = new(StringComparer.OrdinalIgnoreCase);
 
         internal void SetDeckLinkSettingsExpanded(bool expanded, bool save = true)
@@ -77,6 +78,22 @@ namespace DecklinkSwitcher
         {
             e.Handled = true;
             SetCgLogoTabsExpanded(!_cgLogoTabsExpanded, save: true);
+        }
+
+        internal void SetToolsToolbarExpanded(bool expanded, bool save = true)
+        {
+            _toolsToolbarExpanded = expanded;
+            if (PnlToolsToolbar != null)
+                PnlToolsToolbar.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnToggleToolsToolbar != null)
+                BtnToggleToolsToolbar.Content = expanded ? "◂" : "Tools ▸";
+            if (save) SaveCurrentSettings();
+        }
+
+        private void BtnToggleToolsToolbar_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            SetToolsToolbarExpanded(!_toolsToolbarExpanded, save: true);
         }
 
         private System.Collections.Generic.List<(Border Card, string Key, string Title)> GetAllRemovableOutputCards()
