@@ -280,6 +280,7 @@ namespace DecklinkSwitcher
         {
             if (!_isPlaying) return;
             _isPlaying = false;
+            StopDisplayWorker();
             int waitMs = 0;
             while (Volatile.Read(ref _isDisplaying) != 0 && waitMs < 250)
             {
@@ -449,38 +450,193 @@ namespace DecklinkSwitcher
         public static extern IntPtr memcpy(IntPtr dest, IntPtr src, UIntPtr count);
 
         private int _isDisplaying = 0;
+        private long _droppedOutputFrames = 0;
+        public long DroppedOutputFrames => Interlocked.Read(ref _droppedOutputFrames);
+
+        private readonly AutoResetEvent _displaySignal = new(false);
+        private CancellationTokenSource? _displayWorkerCts;
+        private Task? _displayWorkerTask;
+        private IntPtr _pendingDisplayAudioPtr;
+        private uint _pendingDisplayAudioSamples;
+
+        private void EnsureDisplayWorker()
+        {
+            if (_displayWorkerTask != null && !_displayWorkerTask.IsCompleted) return;
+            _displayWorkerCts = new CancellationTokenSource();
+            var ct = _displayWorkerCts.Token;
+            _displaySignal.Reset();
+            _displayWorkerTask = Task.Run(() => DisplayWorkerLoop(ct), ct);
+        }
+
+        private void StopDisplayWorker()
+        {
+            try { _displayWorkerCts?.Cancel(); } catch { }
+            try { _displaySignal.Set(); } catch { }
+            try { _displayWorkerTask?.Wait(300); } catch { }
+            try { _displayWorkerCts?.Dispose(); } catch { }
+            _displayWorkerCts = null;
+            _displayWorkerTask = null;
+        }
+
+        private void DispatchDisplayAndOutputs(IntPtr modifiedAudioBuffer, uint audioSampleCount)
+        {
+            EnsureDisplayWorker();
+            _pendingDisplayAudioPtr = modifiedAudioBuffer;
+            _pendingDisplayAudioSamples = audioSampleCount;
+            _displaySignal.Set();
+        }
+
+        private void DisplayWorkerLoop(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (!_displaySignal.WaitOne(100)) continue;
+                if (ct.IsCancellationRequested) break;
+
+                IntPtr audioPtr = _pendingDisplayAudioPtr;
+                uint sampleCount = _pendingDisplayAudioSamples;
+                _pendingDisplayAudioPtr = IntPtr.Zero;
+                _pendingDisplayAudioSamples = 0;
+
+                try
+                {
+                    byte[]? uyvyBytes = null;
+                    if (_reusableOutputFrame != null && OutputManager.HasAnyActiveVideoOutput())
+                    {
+                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame);
+                        int outRowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame);
+                        int outLen = outRowBytes * h;
+                        if (_scheduleUyvyBuf == null || _scheduleUyvyBuf.Length != outLen)
+                            _scheduleUyvyBuf = new byte[outLen];
+                        uyvyBytes = _scheduleUyvyBuf;
+                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                        try
+                        {
+                            DeckLinkFrameCompat.GetBytes(_reusableOutputFrame, out IntPtr uyvyPtr);
+                            System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
+                        }
+                        finally
+                        {
+                            DeckLinkFrameCompat.EndAccess(_reusableOutputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                        }
+                    }
+
+                    DisplayActiveDeckLinkFrame();
+                    if (audioPtr != IntPtr.Zero && sampleCount > 0)
+                    {
+                        MainWindow.OutputProgramAudioAndVideo(audioPtr, sampleCount, uyvyBytes, false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MainWindow.Log($"[{_roleName}] DisplayWorker error: {ex.Message}");
+                }
+                finally
+                {
+                    if (audioPtr != IntPtr.Zero)
+                    {
+                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(audioPtr);
+                    }
+                    Interlocked.Exchange(ref _isDisplaying, 0);
+                }
+            }
+        }
 
         public void ScheduleFrame(object inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume = 1.0f)
         {
-            int width = DeckLinkFrameCompat.GetWidth(inputFrame);
-            int height = DeckLinkFrameCompat.GetHeight(inputFrame);
-            int rowBytes = DeckLinkFrameCompat.GetRowBytes(inputFrame);
-            _BMDPixelFormat pixelFormat = DeckLinkFrameCompat.GetPixelFormat(inputFrame);
-
-            if (_reusableOutputFrame == null)
-            {
-                _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
-            }
-
-            uint audioSampleCount = audioPacket != null ? (uint)audioPacket.GetSampleFrameCount() : 1920;
-            IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "decklink-input-output");
-            QueueAudioOutput(modifiedAudioBuffer, audioSampleCount);
-
+            // Acquire processing slot BEFORE mixing or queuing audio so video + audio stay 1:1 atomic
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
             {
-                if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                Interlocked.Increment(ref _droppedOutputFrames);
                 return;
             }
 
-            DeckLinkFrameCompat.StartAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+            IntPtr modifiedAudioBuffer = IntPtr.Zero;
             try
             {
+                int width = DeckLinkFrameCompat.GetWidth(inputFrame);
+                int height = DeckLinkFrameCompat.GetHeight(inputFrame);
+                int rowBytes = DeckLinkFrameCompat.GetRowBytes(inputFrame);
+
+                if (_reusableOutputFrame == null)
+                {
+                    _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
+                }
+
+                uint audioSampleCount = audioPacket != null ? (uint)audioPacket.GetSampleFrameCount() : OutputVideoTiming.Current.GetAudioSamplesForFrame(_syntheticAudioFrameIdx++);
+                modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "decklink-input-output");
+                QueueAudioOutput(modifiedAudioBuffer, audioSampleCount);
+
+                DeckLinkFrameCompat.StartAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                try
+                {
+                    DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                    try
+                    {
+                        DeckLinkFrameCompat.GetBytes(inputFrame, out IntPtr inputBuffer);
+                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
+
+                        if (width == 1920 && height == 1080)
+                        {
+                            UIntPtr size = new UIntPtr(1920 * 1080 * 2);
+                            memcpy(outputBuffer, inputBuffer, size);
+                        }
+                        else
+                        {
+                            unsafe
+                            {
+                                ScaleUyvyTo1080Uyvy((byte*)inputBuffer, width, height, rowBytes, (byte*)outputBuffer, 1920 * 2);
+                            }
+                        }
+                        unsafe
+                        {
+                            MainWindow.ApplyLogoOverlayUyvy((byte*)outputBuffer);
+                        }
+                    }
+                    finally
+                    {
+                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                    }
+                }
+                finally
+                {
+                    DeckLinkFrameCompat.EndAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
+                }
+
+                DispatchDisplayAndOutputs(modifiedAudioBuffer, audioSampleCount);
+            }
+            catch (Exception ex)
+            {
+                if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                Interlocked.Exchange(ref _isDisplaying, 0);
+                MainWindow.Log($"[{_roleName}] ScheduleFrame error: {ex.Message}");
+            }
+        }
+        
+        public void ScheduleCustomFrame(IntPtr inputBuffer, int width, int height, int rowBytes, IntPtr audioBuffer, uint audioSampleCount, float inputVolume = 1.0f)
+        {
+            if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
+            {
+                Interlocked.Increment(ref _droppedOutputFrames);
+                return;
+            }
+
+            IntPtr modifiedAudioBuffer = IntPtr.Zero;
+            try
+            {
+                if (_reusableOutputFrame == null)
+                {
+                    _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
+                }
+
+                uint mixedSampleCount = audioSampleCount > 0 ? audioSampleCount : OutputVideoTiming.Current.GetAudioSamplesForFrame(_syntheticAudioFrameIdx++);
+                modifiedAudioBuffer = MainWindow.MixAudio(mixedSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "media-frame-output");
+                QueueAudioOutput(modifiedAudioBuffer, mixedSampleCount);
+
                 DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
                 try
                 {
-                    DeckLinkFrameCompat.GetBytes(inputFrame, out IntPtr inputBuffer);
                     DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
-
                     if (width == 1920 && height == 1080)
                     {
                         UIntPtr size = new UIntPtr(1920 * 1080 * 2);
@@ -502,142 +658,15 @@ namespace DecklinkSwitcher
                 {
                     DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
                 }
+
+                DispatchDisplayAndOutputs(modifiedAudioBuffer, mixedSampleCount);
             }
-            finally
-            {
-                DeckLinkFrameCompat.EndAccess(inputFrame, _BMDBufferAccessFlags.bmdBufferAccessRead);
-            }
-
-            System.Threading.Tasks.Task.Run(() => 
-            {
-                try 
-                {
-                    byte[] uyvyBytes = null;
-                    if (OutputManager.HasAnyActiveVideoOutput())
-                    {
-                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
-                        int outRowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
-                        int outLen = outRowBytes * h;
-                        if (_scheduleUyvyBuf == null || _scheduleUyvyBuf.Length != outLen)
-                            _scheduleUyvyBuf = new byte[outLen];
-                        uyvyBytes = _scheduleUyvyBuf;
-                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
-                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                        
-                        // Check if it's completely black!
-                        bool isBlack = true;
-                        for(int i = 0; i < 1000 && i < uyvyBytes.Length; i++) { if (uyvyBytes[i] != 0) isBlack = false; }
-                        if (isBlack) MainWindow.Log("WARNING: uyvyBytes is BLANK in Task.Run!");
-                    }
-
-                    DisplayActiveDeckLinkFrame();
-                    if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
-                    {
-                        MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);
-                    }
-                } 
-                catch (Exception ex) 
-                {
-                    MainWindow.Log($"[{_roleName}] Task.Run DisplayVideo/Audio error: {ex.Message}");
-                }
-                finally
-                {
-                    if (modifiedAudioBuffer != IntPtr.Zero)
-                    {
-                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
-                    }
-                    Interlocked.Exchange(ref _isDisplaying, 0);
-                }
-            });
-        }
-        
-        public void ScheduleCustomFrame(IntPtr inputBuffer, int width, int height, int rowBytes, IntPtr audioBuffer, uint audioSampleCount, float inputVolume = 1.0f)
-        {
-            if (_reusableOutputFrame == null)
-            {
-                _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
-            }
-
-            uint mixedSampleCount = audioSampleCount > 0 ? audioSampleCount : 1920;
-            IntPtr modifiedAudioBuffer = MainWindow.MixAudio(mixedSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "media-frame-output");
-            QueueAudioOutput(modifiedAudioBuffer, mixedSampleCount);
-
-            if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
+            catch (Exception ex)
             {
                 if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
-                return;
+                Interlocked.Exchange(ref _isDisplaying, 0);
+                MainWindow.Log($"[{_roleName}] ScheduleCustomFrame error: {ex.Message}");
             }
-
-            DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
-            try
-            {
-                DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
-                if (width == 1920 && height == 1080)
-                {
-                    UIntPtr size = new UIntPtr(1920 * 1080 * 2);
-                    memcpy(outputBuffer, inputBuffer, size);
-                }
-                else
-                {
-                    unsafe
-                    {
-                        ScaleUyvyTo1080Uyvy((byte*)inputBuffer, width, height, rowBytes, (byte*)outputBuffer, 1920 * 2);
-                    }
-                }
-                unsafe
-                {
-                    MainWindow.ApplyLogoOverlayUyvy((byte*)outputBuffer);
-                }
-            }
-            finally
-            {
-                DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
-            }
-
-            System.Threading.Tasks.Task.Run(() => 
-            {
-                try 
-                {
-                    byte[] uyvyBytes = null;
-                    if (OutputManager.HasAnyActiveVideoOutput())
-                    {
-                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
-                        int rowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
-                        uyvyBytes = new byte[rowBytes * h];
-                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
-                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                        
-                        // Check if it's completely black!
-                        bool isBlack = true;
-                        for(int i = 0; i < 1000 && i < uyvyBytes.Length; i++) { if (uyvyBytes[i] != 0) isBlack = false; }
-                        if (isBlack) MainWindow.Log("WARNING: uyvyBytes is BLANK in Task.Run!");
-                    }
-
-                    DisplayActiveDeckLinkFrame();
-
-
-                    if (modifiedAudioBuffer != IntPtr.Zero && mixedSampleCount > 0)
-                    {
-                        MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, mixedSampleCount, uyvyBytes, false);
-                    }
-                } 
-                catch (Exception ex) 
-                {
-                    MainWindow.Log($"[{_roleName}] Task.Run DisplayCustomVideo/Audio error: {ex.Message}");
-                }
-                finally
-                {
-                    if (modifiedAudioBuffer != IntPtr.Zero)
-                    {
-                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
-                    }
-                    Interlocked.Exchange(ref _isDisplaying, 0);
-                }
-            });
         }
 
         private double _audioPhase = 0;
@@ -650,22 +679,25 @@ namespace DecklinkSwitcher
 
         public void ScheduleSyntheticFrame(int sourceType)
         {
-            if (_reusableOutputFrame == null)
-            {
-                _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
-            }
-
-            uint audioSampleCount = OutputVideoTiming.Current.GetAudioSamplesForFrame(_syntheticAudioFrameIdx++);
-            IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "synthetic-frame-output");
-            QueueAudioOutput(modifiedAudioBuffer, audioSampleCount);
-
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
             {
-                if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                Interlocked.Increment(ref _droppedOutputFrames);
                 return;
             }
 
-            DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+            IntPtr modifiedAudioBuffer = IntPtr.Zero;
+            try
+            {
+                if (_reusableOutputFrame == null)
+                {
+                    _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
+                }
+
+                uint audioSampleCount = OutputVideoTiming.Current.GetAudioSamplesForFrame(_syntheticAudioFrameIdx++);
+                modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "synthetic-frame-output");
+                QueueAudioOutput(modifiedAudioBuffer, audioSampleCount);
+
+                DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             try
             {
                 DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr outputBuffer);
@@ -842,42 +874,14 @@ namespace DecklinkSwitcher
                 DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessWrite);
             }
 
-            // Audio is now generated in the background loop!
-            System.Threading.Tasks.Task.Run(() =>
+                DispatchDisplayAndOutputs(modifiedAudioBuffer, audioSampleCount);
+            }
+            catch (Exception ex)
             {
-                try 
-                {
-                    byte[] uyvyBytes = null;
-                    if (OutputManager.HasAnyActiveVideoOutput())
-                    {
-                        int h = DeckLinkFrameCompat.GetHeight(_reusableOutputFrame!);
-                        int rowBytes = DeckLinkFrameCompat.GetRowBytes(_reusableOutputFrame!);
-                        uyvyBytes = new byte[rowBytes * h];
-                        DeckLinkFrameCompat.StartAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                        DeckLinkFrameCompat.GetBytes(_reusableOutputFrame!, out IntPtr uyvyPtr);
-                        System.Runtime.InteropServices.Marshal.Copy(uyvyPtr, uyvyBytes, 0, uyvyBytes.Length);
-                        DeckLinkFrameCompat.EndAccess(_reusableOutputFrame!, _BMDBufferAccessFlags.bmdBufferAccessRead);
-                    }
-
-                    DisplayActiveDeckLinkFrame();
-                    if (modifiedAudioBuffer != IntPtr.Zero && audioSampleCount > 0)
-                    {
-                        MainWindow.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, false);
-                    }
-                } 
-                catch (Exception ex) 
-                {
-                    MainWindow.Log($"[{_roleName}] DisplaySyntheticVideo/Audio error: {ex.Message}");
-                }
-                finally
-                {
-                    if (modifiedAudioBuffer != IntPtr.Zero)
-                    {
-                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
-                    }
-                    Interlocked.Exchange(ref _isDisplaying, 0);
-                }
-            });
+                if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
+                Interlocked.Exchange(ref _isDisplaying, 0);
+                MainWindow.Log($"[{_roleName}] ScheduleSyntheticFrame error: {ex.Message}");
+            }
         }
 
         void IDeckLinkInputCallback.VideoInputFormatChanged(_BMDVideoInputFormatChangedEvents notificationEvents, IDeckLinkDisplayMode newDisplayMode, _BMDDetectedVideoInputFormatFlags detectedSignalFlags) =>
