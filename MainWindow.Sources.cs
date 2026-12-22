@@ -849,12 +849,128 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private readonly System.Collections.Generic.HashSet<string> _hiddenSourceKeys = new(StringComparer.OrdinalIgnoreCase);
+
+        private bool IsDynamicRemovableTile(FrameworkElement fe)
+        {
+            if (fe.Tag is string tag &&
+                (tag.StartsWith("extra_", StringComparison.OrdinalIgnoreCase) ||
+                 tag.StartsWith("comp_", StringComparison.OrdinalIgnoreCase)))
+                return true;
+            return false;
+        }
+
+        private string GetTileFriendlyName(FrameworkElement fe)
+        {
+            if (fe == TileMedia) return "Local Video";
+            if (fe == TileYouTube) return "YouTube Live";
+            if (fe == TileSrt) return "SRT Input";
+            if (fe == TileNdi) return "NDI Source";
+            if (fe == TileSpout2) return "Spout2 Input";
+            if (fe == TileOmt) return "OMT Input";
+            if (fe == TileHtmlSource) return "HTML / Web";
+            if (fe == TileColorBars) return "Color Bars";
+            if (fe == TileMatte) return "Matte";
+            if (fe == TileComposite) return "Multi-Box Scene";
+            if (fe == TileSystemAudio) return "System Audio";
+            if (fe == TileMicrophone) return "Microphone";
+            if (fe.DataContext is DeckLinkInputViewModel dl) return dl.DisplayName;
+            if (fe.DataContext is ScreenInputViewModel scr) return scr.DisplayName;
+            if (fe.DataContext is WebcamInputViewModel cam) return cam.DisplayName;
+            return !string.IsNullOrEmpty(fe.Name) ? fe.Name : "Source";
+        }
+
+        private void HideBuiltInSourceTile(FrameworkElement fe)
+        {
+            string key = GetTileIdentifier(fe);
+            if (!string.IsNullOrWhiteSpace(key))
+                _hiddenSourceKeys.Add(key);
+            fe.Visibility = Visibility.Collapsed;
+            UpdateSourceNumbers();
+            SaveCurrentSettings();
+            if (TxtStatus != null)
+                TxtStatus.Text = $"Removed '{GetTileFriendlyName(fe)}' (re-add anytime from + Add Source)";
+        }
+
+        private void RestoreBuiltInSourceTile(FrameworkElement fe)
+        {
+            string key = GetTileIdentifier(fe);
+            if (!string.IsNullOrWhiteSpace(key))
+                _hiddenSourceKeys.Remove(key);
+            fe.Visibility = Visibility.Visible;
+            UpdateSourceNumbers();
+            SaveCurrentSettings();
+            if (TxtStatus != null)
+                TxtStatus.Text = $"Restored '{GetTileFriendlyName(fe)}'";
+        }
+
+        internal void ApplySavedHiddenSources()
+        {
+            if (SwitcherPanel == null) return;
+            foreach (var fe in SwitcherPanel.Children.OfType<FrameworkElement>())
+            {
+                if (IsDynamicRemovableTile(fe)) continue;
+                string key = GetTileIdentifier(fe);
+                if (!string.IsNullOrWhiteSpace(key) && _hiddenSourceKeys.Contains(key))
+                    fe.Visibility = Visibility.Collapsed;
+            }
+            UpdateSourceNumbers();
+        }
+
         private void BtnAddSourceMenu_Click(object sender, RoutedEventArgs e)
         {
             if (BtnAddSourceMenu?.ContextMenu != null)
             {
-                BtnAddSourceMenu.ContextMenu.PlacementTarget = BtnAddSourceMenu;
-                BtnAddSourceMenu.ContextMenu.IsOpen = true;
+                var menu = BtnAddSourceMenu.ContextMenu;
+                for (int i = menu.Items.Count - 1; i >= 0; i--)
+                {
+                    if (menu.Items[i] is FrameworkElement mi && Equals(mi.Tag, "RestoreHiddenItem"))
+                        menu.Items.RemoveAt(i);
+                }
+
+                var hiddenTiles = SwitcherPanel?.Children
+                    .OfType<FrameworkElement>()
+                    .Where(fe => !IsDynamicRemovableTile(fe) && fe.Visibility != Visibility.Visible)
+                    .ToList();
+
+                if (hiddenTiles != null && hiddenTiles.Count > 0)
+                {
+                    menu.Items.Add(new System.Windows.Controls.Separator { Tag = "RestoreHiddenItem" });
+                    var restoreSub = new System.Windows.Controls.MenuItem
+                    {
+                        Header = $"↩  Restore Removed Sources ({hiddenTiles.Count})",
+                        Tag = "RestoreHiddenItem"
+                    };
+                    foreach (var tile in hiddenTiles)
+                    {
+                        var capturedTile = tile;
+                        var item = new System.Windows.Controls.MenuItem
+                        {
+                            Header = "↩  " + GetTileFriendlyName(capturedTile)
+                        };
+                        item.Click += (_, __) => RestoreBuiltInSourceTile(capturedTile);
+                        restoreSub.Items.Add(item);
+                    }
+                    restoreSub.Items.Add(new System.Windows.Controls.Separator());
+                    var restoreAll = new System.Windows.Controls.MenuItem { Header = "↩  Restore All Removed Sources" };
+                    restoreAll.Click += (_, __) =>
+                    {
+                        foreach (var t in hiddenTiles)
+                        {
+                            string k = GetTileIdentifier(t);
+                            if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Remove(k);
+                            t.Visibility = Visibility.Visible;
+                        }
+                        UpdateSourceNumbers();
+                        SaveCurrentSettings();
+                        if (TxtStatus != null) TxtStatus.Text = "Restored all removed sources.";
+                    };
+                    restoreSub.Items.Add(restoreAll);
+                    menu.Items.Add(restoreSub);
+                }
+
+                menu.PlacementTarget = BtnAddSourceMenu;
+                menu.IsOpen = true;
             }
         }
 
@@ -5785,9 +5901,13 @@ namespace DecklinkSwitcher
         private void UpdateSourceNumbers()
         {
             if (SwitcherPanel == null) return;
+            int visibleNum = 0;
             for (int i = 0; i < SwitcherPanel.Children.Count; i++)
             {
                 var child = SwitcherPanel.Children[i];
+                if (child.Visibility != Visibility.Visible) continue;
+                visibleNum++;
+
                 var border = child as System.Windows.Controls.Border;
                 if (border == null && child is DependencyObject dobj && System.Windows.Media.VisualTreeHelper.GetChildrenCount(dobj) > 0)
                 {
@@ -5795,7 +5915,7 @@ namespace DecklinkSwitcher
                 }
                 if (border == null) continue;
 
-                string numText = (i + 1).ToString();
+                string numText = visibleNum.ToString();
                 if (border.Child is System.Windows.Controls.Grid existingHost && Equals(existingHost.Tag, "SourceNumHost"))
                 {
                     foreach (var c in existingHost.Children)
@@ -5838,6 +5958,38 @@ namespace DecklinkSwitcher
                     IsHitTestVisible = false
                 };
                 host.Children.Add(badge);
+
+                if (child is FrameworkElement feChild && !IsDynamicRemovableTile(feChild))
+                {
+                    var capturedFe = feChild;
+                    var btnRemove = new System.Windows.Controls.Button
+                    {
+                        Tag = "SourceRemoveBtn",
+                        Content = "✕",
+                        Width = 20,
+                        Height = 20,
+                        Padding = new Thickness(0),
+                        FontSize = 10,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225)),
+                        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 30, 41, 59)),
+                        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(0, -2, -2, 0),
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        Focusable = false,
+                        ToolTip = "Remove source (re-add anytime from + Add Source)"
+                    };
+                    btnRemove.Click += (_, ev) =>
+                    {
+                        ev.Handled = true;
+                        HideBuiltInSourceTile(capturedFe);
+                    };
+                    host.Children.Add(btnRemove);
+                }
+
                 border.Child = host;
             }
             UpdatePgmActiveSourceLabel();
@@ -5846,9 +5998,11 @@ namespace DecklinkSwitcher
         private int? GetActiveSourceNumber()
         {
             if (SwitcherPanel == null) return null;
+            int visibleNum = 0;
             for (int i = 0; i < SwitcherPanel.Children.Count; i++)
             {
-                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe || fe.Visibility != Visibility.Visible) continue;
+                visibleNum++;
                 bool match = _activeSourceType switch
                 {
                     0 => fe.DataContext is DeckLinkInputViewModel dl && dl.Device == _activeInput,
@@ -5869,7 +6023,7 @@ namespace DecklinkSwitcher
                     14 => fe == TileOmt,
                     _ => false
                 };
-                if (match) return i + 1;
+                if (match) return visibleNum;
             }
             return null;
         }
@@ -6236,11 +6390,15 @@ namespace DecklinkSwitcher
 
         internal bool SwitchToSourceByNumber(int oneBasedNumber)
         {
-            if (SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
+            if (SwitcherPanel == null || !SwitcherPanel.IsEnabled || oneBasedNumber < 1) return false;
+            var visibleTiles = SwitcherPanel.Children
+                .OfType<FrameworkElement>()
+                .Where(c => c.Visibility == Visibility.Visible)
+                .ToList();
             int idx = oneBasedNumber - 1;
-            if (idx < 0 || idx >= SwitcherPanel.Children.Count) return false;
+            if (idx < 0 || idx >= visibleTiles.Count) return false;
 
-            if (SwitcherPanel.Children[idx] is not FrameworkElement fe) return false;
+            FrameworkElement fe = visibleTiles[idx];
 
             if (fe.DataContext is DeckLinkInputViewModel dl)
             {
@@ -7254,6 +7412,7 @@ namespace DecklinkSwitcher
             Application.Current.Dispatcher.BeginInvoke(new Action(() =>
             {
                 ApplySavedSourceOrder();
+                ApplySavedHiddenSources();
                 SwitcherPanel.IsEnabled = true;
                 CmbOutput.IsEnabled = true;
                 if (CmbOutputFormat != null) CmbOutputFormat.IsEnabled = true;

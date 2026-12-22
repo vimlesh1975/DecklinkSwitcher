@@ -149,6 +149,7 @@ namespace DecklinkSwitcher
         public bool PvwBusModeEnabled { get; set; } = true;
         public bool LoopMediaEnabled { get; set; } = false;
         public System.Collections.Generic.List<string> SourceOrder { get; set; } = new();
+        public System.Collections.Generic.List<string> HiddenSourceKeys { get; set; } = new();
 
         public string LogoFilePath { get; set; } = "";
         public string LastMediaFile { get; set; } = "";

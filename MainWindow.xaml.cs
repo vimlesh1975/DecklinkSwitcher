@@ -922,6 +922,7 @@ namespace DecklinkSwitcher
                         .Select(GetTileIdentifier)
                         .Where(id => !string.IsNullOrEmpty(id))
                         .ToList();
+                    settings.HiddenSourceKeys = _hiddenSourceKeys.ToList();
                 });
                 
                 settings.Save();
@@ -2256,7 +2257,16 @@ namespace DecklinkSwitcher
                     _isUpdatingLogoUi = false;
                 }
                 
+                _hiddenSourceKeys.Clear();
+                if (settings.HiddenSourceKeys != null)
+                {
+                    foreach (var k in settings.HiddenSourceKeys)
+                    {
+                        if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Add(k);
+                    }
+                }
                 ApplySavedSourceOrder();
+                ApplySavedHiddenSources();
                 _pendingRestoreSourceId = settings.LastActiveSourceId ?? "";
 
                 TxtStatus.Text = "Ready to assign.";
