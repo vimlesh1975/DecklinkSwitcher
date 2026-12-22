@@ -7,10 +7,15 @@
 
 ## 2. Quick Start
 1. **Launch** the latest `DecklinkSwitcher_*.exe` from `bin\Release\net10.0-windows\win-x64\`. A **`● LIVE PRODUCTION`** startup splash screen appears while hardware and sources initialize (and a **`● SHUTTING DOWN`** splash screen appears when closing).
-2. **Configure Output & Input Devices** (SETTINGS panel):
-   - Under **OUT**, choose your **DeckLink Output** device (or run in **Software Mode** if no hardware output is selected or if a DeckLink driver version mismatches) and select the **Output Video Format** (`1080i 50`, `1080i 59.94`, `1080p 25/29.97/30/50/59.94/60`, `720p 50/59.94`, `PAL`, or `NTSC`). Check **`SDI Fill + Key (CG Alpha)`** to output active DSK/CG overlays as synchronized External Keyer Fill + Key SDI signals (`bmdFormat8BitBGRA`) on supported DeckLink cards.
-   - Under **IN1 / IN2 / IN3**, map your physical DeckLink input devices and select each input's **Video Format** (e.g., `Auto (Detect)`, `1080i50`, `1080p25`, `720p50`, `PAL`).
-3. Click **Apply Settings & Start** (if auto-start is not enabled) to activate the inputs and source panel. Your previously active PGM source, tile order, and local media state/position are restored automatically.
+2. **Automatic Startup & Collapsible `⚙ DECKLINK I/O` Panel**:
+   - DecklinkSwitcher **auto-starts on launch** with your saved DeckLink I/O (or software-only `None`) so the switcher panel is live immediately without clicking a start button.
+   - Click the **`⚙ DECKLINK I/O`** header (or `▾`/`▸`) to expand or collapse hardware port selectors:
+     - Under **OUT**, choose your **DeckLink Output** device (or `None` for Software Mode), select **Output Video Format** (`1080i 50/59.94`, `1080p 25/29.97/30/50/59.94/60`, `720p 50/59.94`, `PAL`, `NTSC`), and optionally check **`SDI Fill + Key (CG Alpha)`**.
+     - Under **IN1 / IN2 / IN3**, map physical DeckLink inputs and formats (`Auto (Detect)`, `1080i50`, `1080p25`, etc.).
+     - Click **Apply DeckLink Settings** only when you change SDI ports or formats.
+3. **Customizable Collapsible Workspace**:
+   - Collapse or expand **⚙ DECKLINK I/O**, the left **CG / LOGO OVERLAYS** tab group (`◂` / `▸ CG / LOGO`), the **Tools** strip (`◂` / `Tools ▸`), and the **✦ DSK OVERLAYS** 2-row bar (`▾` / `▸`).
+   - Click **`✕`** on any input source tile or output card to hide unused items, and restore them individually or all at once from **`+ Add Source ▾`** or **`+ Add Output ▾`**. All panel states and hidden items persist across restarts.
 4. Click any **Source Tile** (or use number keys **`1–0`** when **`1–0 Number Key Source Shortcuts`** is checked):
    - When **`Preview (PVW) Bus Mode`** is checked (default), clicking a source cues it to the green **PREVIEW (PVW)** monitor; press **`TAKE`**, **`AUTO`**, **`Spacebar`**, or double-click PVW to transition **PVW → PGM**.
    - Uncheck **`Preview (PVW) Bus Mode`** to switch sources directly to **Program (PGM)** on click. Offline or no-signal sources are protected and cannot be cut to PGM.
@@ -59,6 +64,10 @@ Click **`+ Add Source ▾`** at the top-right of the Source Panel to add extra i
 - **`🌐 HTML / Web Page`**: Independent offscreen browser source (60 fps) with URL bar, `Load / Stop`, and `AFV / ON / OFF` audio control.
 - **`▶ YouTube Live / Video`**: Independent YouTube player with L/R meters, gain slider, `Connect / Stop`, automatic PTS-based A/V sync, `AFV / ON / OFF`, and automatic startup reconnect when a URL is saved.
 - **`📡 NDI Source`**: Independent NDI receiver with `🔍` network scan, `Connect / Stop`, gain slider + `%` label, and `AFV / ON / OFF`.
+- **`🪟 Window Capture (WGC)`**: Captures a single application window (PowerPoint, browser, etc.) via Windows Graphics Capture — continues capturing cleanly even when other windows cover it, with an optional **Capture Mouse Cursor** toggle.
+- **`✂ Screen Region (Desktop ROI)`**: Click **✂ Select Area** to drag a rubber-band rectangle across any monitor (`ESC` to cancel) and capture just that region at 1080p25, with **Cursor** and **Keep Aspect** toggles.
+- **`🔍 Input / Camera ROI (Digital Zoom)`**: Click **🔍 Edit ROI / Zoom** to pick any existing source (wide camera, NDI, Screen, Window Capture, etc.) and drag/resize a live crop box with **Lock 16:9 Aspect Ratio**, sliders, and quick presets (`Full 1×`, `Center 2×`, `Center 3×`, `Left/Right Half`, quadrants). Add multiple ROI tiles from the same wide camera for independent tight shots.
+- **`⚡ Spout2 Source` / `🌐 OMT Source`**: Receive local GPU Spout2 textures or LAN Open Media Transport (OMT) streams with audio.
 - **`📷 Virtual Camera (DirectShow)`**: Captures any installed DirectShow virtual camera (such as `OBS Virtual Camera` or `DeckLink Switcher Virtual Camera`) via FFmpeg `dshow`, with device dropdown, refresh (`↻`), and `Connect / Disconnect`.
 - **`📶 SRT Stream`**: Independent SRT receiver with full **SRT Settings** (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase, auto-built URL), `Connect / Stop`, L/R meters, gain slider + `%` label, `AFV / ON / OFF`, and auto-connect on startup.
 - **`🎬 Media / Video File`**: Independent VLC media player with `Select File`, **`Playlist (N)`** multi-clip queue (`Auto-Advance`, `⏮`/`⏭`, `1/N` badge, `-mm:ss` countdown, 5s image playback), `Cue`, unified `Pause / Resume` toggle, `Stop`, `Loop`, seek slider, persistent play state/position, L/R meters, gain slider + `%` label, and `AFV / ON / OFF`.
@@ -66,10 +75,10 @@ Click **`+ Add Source ▾`** at the top-right of the Source Panel to add extra i
 - **`🟩 Chroma Key (Green Screen)`**: Live green-screen keyer. Click **Edit Key...** to choose Foreground/Background sources on a live preview, pick the key color (or **Pick Color from FG**), tune **Similarity**, **Smoothness**, **Spill**, and **L/R/T/B Crop** sliders, and choose **Audio Follow (AFV)** (`Foreground` [default], `Background`, `Both`, `None`).
 - **`▦ Multi-Box Scene`**: Creates an additional Multi-Box scene tile with its own independent layout and **Edit Layout...** window.
 
-### Managing Dynamic Tiles
+### Managing Tiles (Dynamic & Built-In)
 - **Rename**: Click **`✎`** (or double-click the title on extra source tiles). Renaming a source automatically updates any Multi-Box layer referencing it.
-- **Remove**: Click **`✕`** on the tile header (or bottom bar for Multi-Box scenes).
-- **Persistence**: All dynamic sources, URLs, colors, audio states, and Multi-Box layouts are saved automatically to `%AppData%\DecklinkSwitcher\decklink_switcher_settings.json`.
+- **Remove & Restore**: Click **`✕`** on any tile to remove it. Built-in/hardware sources removed with `✕` can be restored individually or all at once under **`— RESTORE REMOVED —`** inside **`+ Add Source ▾`**.
+- **Persistence**: All dynamic sources, hidden/restored items, URLs, colors, audio states, and Multi-Box layouts are saved automatically to `%AppData%\DecklinkSwitcher\decklink_switcher_settings.json`.
 
 ---
 
@@ -133,7 +142,9 @@ Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM**
 - **`PFL` (Pre-Fader Listen)**: Toggle the amber **`PFL`** button next to any channel's `AFV/ON/OFF` selector to solo that channel's pre-fader unity audio to your PC speakers/headphones without affecting PGM output (even if the PGM Speaker Monitor checkbox is off). Turn off all `PFL` buttons to return to normal monitoring.
 - **Soundboard & Auto-Ducking**: Open the **Soundboard** to trigger 12 built-in synth/SFX pads or custom `.wav`/`.mp3` clips with 20 ms de-click fade-out. Enable **Auto-Ducking** to automatically lower music/system audio whenever a microphone exceeds `-40 dB` (releasing below `-48 dB` after a `400 ms` hold with smooth per-sample ramping) or when a soundboard pad plays.
 - **Color Correction & `.cube` 3D LUTs**: Click **Color Grade** to adjust Lift, Gamma, Gain, Saturation, Temperature, and load `.cube` 3D LUTs per input source or on the **`PGM (Master)`** stage (with a toggle to apply **After DSK Overlays** or **Before DSK Overlays**).
-- **Operator Teleprompter & As-Run Log**: Use the **Teleprompter** window (or the Web Remote's Teleprompter page with mirror mode, speed/font/alignment controls, and optional **Show on PGM** overlay) for live scripts, and inspect or export the automatic **As-Run Log** of every take, transition, and DSK event.
+- **Live Captions (`💬 CC`) & Real-Time Translation**: Real-time Speech-to-Text from **Microphone** or **PGM Audio** using bundled **Offline Whisper** (`whisper/ggml-base.bin` for Marathi, Hindi, English & 90+ languages), **Browser Web Speech API** (`/captions` via Web Remote), or **Windows Speech**. Supports **Translate To** (with 3-tier automatic online failover + offline Whisper translate-to-English) and **Bilingual Mode**.
+- **Spreadsheet-Driven Graphics (`📊 Data`)**: Load a local CSV file (bundled `sample_graphics.csv`) or Google Sheets URL to drive **Lower Thirds**, **Tickers**, **Breaking News**, and **Full-Screen Lists** with **Next / Previous** stepping, auto-refresh, and **■ Hide L3RD / ■ Stop All** controls.
+- **Operator Teleprompter (`📜 Prompter`), Voice Commands (`🎤 Voice`) & As-Run Log**: Use the **Teleprompter** window (mirror mode, speed/font/width/colors/alignment, optional **Show on PGM**, Web Remote sync), toggle **Voice Commands** (`take`, `cut`, `mix`, `dissolve`, `fade`, `wipe`, `stinger`, `auto`, `take preview`, `fade to black`, `start/stop recording`), and inspect/export the automatic **As-Run Log** (CSV).
 
 ---
 
@@ -154,22 +165,22 @@ Located directly below **WEB REMOTE & TALLY**:
   - Video-only DirectShow device; pair with a virtual audio cable (e.g. **VB-CABLE**) if you also want PGM audio in Zoom/Teams/Meet.
 - **INSTANT REPLAY (`ARM BUFFER`)**:
   - Select a persistent **Source** (e.g., `Input 1`) and click **ARM BUFFER** to continuously record a 35-second rolling buffer (`● REC Xs`).
-  - Click **`▶ -10s`**, **`▶ -20s`**, or **`▶ -30s`** to immediately cue and take the replay onto PGM.
-  - Switch speeds live (**`1.0×`**, **`0.5×`**, **`0.25×`** smooth motion-compensated interpolated slow-motion), pause/resume (**`⏯`**), or return immediately (**`■ LIVE`**).
+  - Click **`▶ -2s`**, **`▶ -5s`**, **`▶ -10s`**, **`▶ -20s`**, or **`▶ -30s`** to immediately cue and take the replay onto PGM.
+  - Switch speeds live (**`1.0×`**, **`0.75×`**, **`0.5×`**, **`0.25×`** smooth motion-compensated interpolated slow-motion), pause/resume (**`⏯`**), or return immediately (**`■ LIVE`**).
   - Toggle **`Auto-Return to Live`** (automatically switches back to your previous live source when the clip ends) and **`Loop`**.
 
 ---
 
-## 11. Outputs (Stream, Record, NDI, SRT, Spout2, UDP, HLS)
-- **Local Recording (`START RECORDING`)**: Records the 1080p composited PGM video + mixed audio to disk (supports MP4, TS, ProRes, XDCAM HD422, and **XDCAM Sony Compatible** `.mxf` with 2 discrete 24-bit 48 kHz mono `pcm_s24le` audio tracks, in Infinite or Interval mode). Uses `Stopwatch`-paced CFR delivery and shows a live status badge (`● OFFLINE` / `● STARTING` / `● REC` / `● ERROR`) and `fps • kbps • speed • file size` readout.
-- **ISO Recording (`START ISO REC`)**: Located right below **RECORDING PROFILES**. Select any individual **Source**, **Audio** (`Follow Video Source`, `PGM Audio`, `Microphone`, `System Audio`, `None`, or any source), **Profile**, and **Directory** to record a clean, un-switched `ISO_<SourceName>_...` file simultaneously alongside PGM recording.
-- **YouTube Streaming 1 & 2 (`START STREAM` / `START STREAM 2`)**: Two independent RTMP stream outputs, each with its own **Server URL** (default `rtmp://a.rtmp.youtube.com/live2/`), **Stream Key**, elapsed timer, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live FFmpeg telemetry (`fps • kbps • speed`). Uses `Stopwatch`-paced CFR delivery (`4500k` / `9000k` VBV) for smooth, buffer-free YouTube ingest.
-- **Facebook Streaming (`START FB STREAM`)**: Dedicated Facebook Live RTMPS output (**Server URL** default `rtmps://live-api-s.facebook.com:443/rtmp/`, **Stream Key**), with the same live status badge, elapsed timer, and FFmpeg `fps • kbps • speed` telemetry.
-- **NDI Output (`START NDI`)**: Publishes the composited PGM feed as an NDI source on your local network. Toggle **`Fill + Key (BGRA Alpha CG)`** to send only active DSK/CG overlays with a transparent Alpha channel (`FourCC_BGRA`) instead of full PGM video.
-- **SRT Output (`START SRT`)**: Streams PGM over SRT (Caller/Listener, Port, Host/IP, Latency, Stream ID, Passphrase) with `Stopwatch`-paced CFR delivery, status badge (`● OFFLINE` / `● CONNECTING` / `● LIVE` / `● ERROR`), and live `fps • kbps • speed` telemetry.
+## 11. Outputs (Stream, Record, Media Browser, NDI, OMT, SRT, Spout2, UDP, HLS)
+Click **`✕`** on any output card to hide unused outputs, and restore them anytime from **`+ Add Output ▾`** in the **OUTPUTS** header.
+- **Local Recording (`START RECORDING`)**: Records 1080p PGM video (or **Clean Feed (No DSK Overlays)**) + mixed audio in **Infinite Record** or **Interval Record** mode (MP4, **MP4 Low Bitrate** with `_{kbps}k` filename suffix, TS, ProRes, XDCAM HD422, and **XDCAM Sony Compatible** `.mxf`).
+- **ISO Recording (`START ISO REC`)**: Select any individual **Source** (including `Clean Feed (PGM No DSK)`), **Audio**, **Profile**, **Directory**, and **Mode** (**Infinite Record** or **Interval Record** with configurable seconds) to record a clean `ISO_<SourceName>_...` file simultaneously alongside PGM recording.
+- **LAN Recorded Files Browser (`📁 Browse Recordings (Web :25200)`)**: Built-in **Media Catalog** web server on port `25200` showing live PGM/ISO recording pills, a 10-column table (`Thumb`, `File`, `Source`, `Profile`, `Recorded`, `Duration`, `Video`, `Audio`, `Size`, `Actions`) with cached thumbnails & `MediaInfo` metadata, search/source/profile/date/sort filters, pagination, **MediaInfo** modal (`Sheet` & `Text` views + Copy), direct downloads, and browser playback with a **Live transcode jump-to-time seek bar** for `.mxf`/`.ts`/`.mkv`.
+- **YouTube Streaming 1 & 2, Facebook & SRT Output (with ABR & Auto-Reconnect)**: Independent RTMP/RTMPS/SRT outputs with live `fps • kbps • speed` telemetry, **Auto-Reconnect** (`1/2/5/10s` backoff), and **Adaptive Bitrate (ABR)** (rapid step-down on drops, 25s-hysteresis step-up recovery, logged to As-Run without interrupting local recording). The `Auto-Reconnect` / `Adaptive Bitrate (ABR)` checkboxes automatically hide when no RTMP/SRT cards are visible.
+- **NDI & OMT Output (`START NDI` / `START OMT`)**: Publish PGM (or **Clean Feed**) over LAN via NDI or Open Media Transport (OMT), each with a **`Fill + Key (BGRA Alpha)`** toggle for transparent CG/DSK alpha output.
 - **Spout2 Output (`START SPOUT2`)**: Shares PGM as a zero-copy GPU texture (`DeckLink Switcher PGM`) via Direct3D11 for OBS (`obs-spout2-plugin`), Resolume, or TouchDesigner on the same PC.
 - **UDP / Multicast (`START UDP`)**: Streams H.264 + AAC MPEG-TS to any `udp://` address (default `udp://239.255.0.1:5000?pkt_size=1316`) for IPTV, VLC, or hardware modulators.
-- **HLS / Browser Stream (`START HLS STREAM`)**: Built-in HTTP + HLS server (default port `25100`) serving a browser player at `http://<LAN-IP>:25100/` and `/stream.m3u8` for VLC, Smart TVs, and mobile devices.
+- **HLS / Browser Stream (`START HLS STREAM`)**: Built-in HTTP + HLS server (default port `25100`, audio-locked lip-sync, Android/LAN compatible) displaying the full LAN URL (`http://<LAN-IP>:25100/stream.m3u8`) for browsers, VLC, Smart TVs, and mobile devices.
 
 ---
 
