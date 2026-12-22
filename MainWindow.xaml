@@ -1589,7 +1589,7 @@
                                         <ColumnDefinition Width="8"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <Button Name="BtnApplySettings" Grid.Column="0" Content="Apply Settings &amp; Start" Height="34" Background="#0066cc" Foreground="{DynamicResource TextPrimary}" FontWeight="Bold" Click="BtnApplySettings_Click" Cursor="Hand"/>
+                                    <Button Name="BtnApplySettings" Grid.Column="0" Content="Apply DeckLink Settings" Height="34" Background="#0066cc" Foreground="{DynamicResource TextPrimary}" FontWeight="Bold" Click="BtnApplySettings_Click" Cursor="Hand"/>
                                     <TextBlock Name="TxtStatus" Grid.Column="2" Foreground="#00e676" TextWrapping="Wrap" MaxWidth="110" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                                 </Grid>
                             </StackPanel>

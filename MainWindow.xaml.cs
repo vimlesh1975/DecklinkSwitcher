@@ -2301,6 +2301,15 @@ namespace DecklinkSwitcher
                 App.CloseStartupSplash();
             }
 
+            // Auto-start switcher with saved DeckLink I/O (or software-only None) without requiring a manual click
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (CmbOutput?.SelectedItem is DeckLinkDeviceInfo)
+                {
+                    BtnApplySettings_Click(this, new RoutedEventArgs());
+                }
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+
             _ = AutoStartSavedSourcesAsync();
         }
 
