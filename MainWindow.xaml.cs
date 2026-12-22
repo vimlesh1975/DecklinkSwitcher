@@ -1664,6 +1664,7 @@ namespace DecklinkSwitcher
 
                     var src = new WebcamSource();
                     vm.Source = src;
+                    vm.Descriptor = devInfo.Descriptor;
 
                     src.OnPreviewBufferUpdated = (buf) =>
                     {
@@ -1699,9 +1700,13 @@ namespace DecklinkSwitcher
                         });
                     };
 
-                    if (devInfo.Descriptor != null)
+                    if (devInfo.Descriptor != null && !_hiddenSourceKeys.Contains("Webcam:" + displayName))
                     {
                         _ = src.StartAsync(devInfo.Descriptor);
+                    }
+                    else if (_hiddenSourceKeys.Contains("Webcam:" + displayName))
+                    {
+                        vm.IsHidden = true;
                     }
 
                     string? linkedMic = FindWebcamAudioDevice(devInfo.Name, micDevices);
@@ -2318,7 +2323,7 @@ namespace DecklinkSwitcher
             var tasks = new List<Task>();
 
             string htmlUrl = TxtHtmlSourceUrl?.Text?.Trim() ?? string.Empty;
-            if (_htmlSource != null && !string.IsNullOrEmpty(htmlUrl))
+            if (_htmlSource != null && !string.IsNullOrEmpty(htmlUrl) && !_hiddenSourceKeys.Contains("TileHtmlSource"))
             {
                 tasks.Add(StartHtmlSourceAtStartupAsync(htmlUrl));
             }
@@ -2331,7 +2336,7 @@ namespace DecklinkSwitcher
             }
 
             string youtubeUrl = TxtYouTubeUrl?.Text?.Trim() ?? string.Empty;
-            if (_youtubeSource != null && !string.IsNullOrEmpty(youtubeUrl))
+            if (_youtubeSource != null && !string.IsNullOrEmpty(youtubeUrl) && !_hiddenSourceKeys.Contains("TileYouTube"))
             {
                 tasks.Add(StartYouTubeAtStartupAsync(youtubeUrl));
             }

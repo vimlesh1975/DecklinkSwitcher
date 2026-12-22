@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -134,6 +134,7 @@ namespace DecklinkSwitcher
         public string DisplayName { get; set; }
         public System.Windows.Forms.Screen Screen { get; set; }
         public ScreenCaptureContext Context { get; } = new ScreenCaptureContext();
+        public volatile bool IsHidden;
 
         private System.Windows.Media.Imaging.WriteableBitmap _previewBitmap;
         public System.Windows.Media.Imaging.WriteableBitmap PreviewBitmap 
@@ -175,6 +176,8 @@ namespace DecklinkSwitcher
     public class WebcamInputViewModel : System.ComponentModel.INotifyPropertyChanged
     {
         public WebcamSource Source { get; set; }
+        public FlashCap.CaptureDeviceDescriptor? Descriptor { get; set; }
+        public volatile bool IsHidden;
         public string DisplayName { get; set; }
         public string DeviceName { get; set; }
         public int WebcamIndex { get; set; }

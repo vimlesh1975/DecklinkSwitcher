@@ -880,16 +880,88 @@ namespace DecklinkSwitcher
             return !string.IsNullOrEmpty(fe.Name) ? fe.Name : "Source";
         }
 
+        private void PauseBuiltInSourceIfUnused(FrameworkElement fe)
+        {
+            try
+            {
+                if (fe.DataContext is ScreenInputViewModel scr)
+                {
+                    scr.IsHidden = true;
+                    return;
+                }
+                if (fe.DataContext is WebcamInputViewModel cam)
+                {
+                    cam.IsHidden = true;
+                    bool inUse = (_activeSourceType == 5 && _activeWebcam == cam) || IsSourceUsedInComposite(cam.DisplayName);
+                    if (!inUse && cam.Source != null) _ = cam.Source.StopAsync();
+                    return;
+                }
+                if (fe == TileYouTube && _activeSourceType != 6 && !IsSourceUsedInComposite("YouTube"))
+                {
+                    _youtubeSource?.Stop();
+                    if (BtnConnectYouTube != null) BtnConnectYouTube.IsEnabled = true;
+                    if (BtnDisconnectYouTube != null) BtnDisconnectYouTube.IsEnabled = false;
+                }
+                else if (fe == TileHtmlSource && _activeSourceType != 7 && !IsSourceUsedInComposite("HTML"))
+                {
+                    _htmlSource?.Stop();
+                    if (BtnDisconnectHtmlSource != null) BtnDisconnectHtmlSource.IsEnabled = false;
+                }
+                else if (fe == TileNdi && _activeSourceType != 8 && !IsSourceUsedInComposite("NDI"))
+                {
+                    _ndiSource?.Stop();
+                }
+                else if (fe == TileSrt && _activeSourceType != 11 && !IsSourceUsedInComposite("SRT"))
+                {
+                    _srtSource?.Stop();
+                }
+                else if (fe == TileSpout2 && _activeSourceType != 13 && !IsSourceUsedInComposite("Spout2"))
+                {
+                    _spout2Source?.Stop();
+                }
+                else if (fe == TileOmt && _activeSourceType != 14 && !IsSourceUsedInComposite("OMT"))
+                {
+                    _omtSource?.Stop();
+                }
+                else if (fe == TileMedia && _activeSourceType != 3 && !IsSourceUsedInComposite("Local Media"))
+                {
+                    if (_mediaSource != null && _mediaSource.HasActiveMedia) _mediaSource.Pause();
+                }
+            }
+            catch { }
+        }
+
+        private void ResumeBuiltInSource(FrameworkElement fe)
+        {
+            try
+            {
+                if (fe.DataContext is ScreenInputViewModel scr)
+                {
+                    scr.IsHidden = false;
+                    return;
+                }
+                if (fe.DataContext is WebcamInputViewModel cam)
+                {
+                    cam.IsHidden = false;
+                    if (cam.Descriptor != null && cam.Source != null && !cam.Source.IsRunning)
+                        _ = cam.Source.StartAsync(cam.Descriptor);
+                    return;
+                }
+            }
+            catch { }
+        }
+
         private void HideBuiltInSourceTile(FrameworkElement fe)
         {
             string key = GetTileIdentifier(fe);
             if (!string.IsNullOrWhiteSpace(key))
                 _hiddenSourceKeys.Add(key);
             fe.Visibility = Visibility.Collapsed;
+            PauseBuiltInSourceIfUnused(fe);
             UpdateSourceNumbers();
             SaveCurrentSettings();
             if (TxtStatus != null)
-                TxtStatus.Text = $"Removed '{GetTileFriendlyName(fe)}' (re-add anytime from + Add Source)";
+                TxtStatus.Text = $"Removed & paused '{GetTileFriendlyName(fe)}' (re-add anytime from + Add Source)";
         }
 
         private void RestoreBuiltInSourceTile(FrameworkElement fe)
@@ -898,6 +970,7 @@ namespace DecklinkSwitcher
             if (!string.IsNullOrWhiteSpace(key))
                 _hiddenSourceKeys.Remove(key);
             fe.Visibility = Visibility.Visible;
+            ResumeBuiltInSource(fe);
             UpdateSourceNumbers();
             SaveCurrentSettings();
             if (TxtStatus != null)
@@ -912,7 +985,10 @@ namespace DecklinkSwitcher
                 if (IsDynamicRemovableTile(fe)) continue;
                 string key = GetTileIdentifier(fe);
                 if (!string.IsNullOrWhiteSpace(key) && _hiddenSourceKeys.Contains(key))
+                {
                     fe.Visibility = Visibility.Collapsed;
+                    PauseBuiltInSourceIfUnused(fe);
+                }
             }
             UpdateSourceNumbers();
         }
@@ -981,6 +1057,7 @@ namespace DecklinkSwitcher
                                 string k = GetTileIdentifier(t);
                                 if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Remove(k);
                                 t.Visibility = Visibility.Visible;
+                                ResumeBuiltInSource(t);
                             }
                             UpdateSourceNumbers();
                             SaveCurrentSettings();
@@ -7021,7 +7098,7 @@ namespace DecklinkSwitcher
                             var vm = DynamicScreens[i];
                             bool isPgmScreen = _activeSourceType == 4 && _activeScreen == vm;
                             bool isCompositeScreen = IsSourceUsedInComposite(vm.DisplayName);
-                            if (!isPgmScreen && !isCompositeScreen && !updateIdleThumbs)
+                            if (!isPgmScreen && !isCompositeScreen && (vm.IsHidden || !updateIdleThumbs))
                                 continue;
 
                             var screen = vm.Screen;
