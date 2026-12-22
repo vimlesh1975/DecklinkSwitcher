@@ -24,6 +24,7 @@ namespace DecklinkSwitcher
         private bool _ftbBlinkPhase = false;
         private bool _deckLinkSettingsExpanded = true;
         private bool _dskOverlaysBarExpanded = true;
+        private bool _cgLogoTabsExpanded = true;
         private readonly System.Collections.Generic.HashSet<string> _hiddenOutputKeys = new(StringComparer.OrdinalIgnoreCase);
 
         internal void SetDeckLinkSettingsExpanded(bool expanded, bool save = true)
@@ -60,6 +61,22 @@ namespace DecklinkSwitcher
         {
             e.Handled = true;
             SetDskOverlaysBarExpanded(!_dskOverlaysBarExpanded, save: true);
+        }
+
+        internal void SetCgLogoTabsExpanded(bool expanded, bool save = true)
+        {
+            _cgLogoTabsExpanded = expanded;
+            if (PnlCgLogoTabsBody != null)
+                PnlCgLogoTabsBody.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnExpandCgLogoTabs != null)
+                BtnExpandCgLogoTabs.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            if (save) SaveCurrentSettings();
+        }
+
+        private void BtnToggleCgLogoTabs_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            SetCgLogoTabsExpanded(!_cgLogoTabsExpanded, save: true);
         }
 
         private System.Collections.Generic.List<(Border Card, string Key, string Title)> GetAllRemovableOutputCards()

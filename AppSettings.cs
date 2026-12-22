@@ -153,6 +153,7 @@ namespace DecklinkSwitcher
         public System.Collections.Generic.List<string> HiddenOutputKeys { get; set; } = new();
         public bool DeckLinkSettingsExpanded { get; set; } = true;
         public bool DskOverlaysBarExpanded { get; set; } = true;
+        public bool CgLogoTabsExpanded { get; set; } = true;
 
         public string LogoFilePath { get; set; } = "";
         public string LastMediaFile { get; set; } = "";
