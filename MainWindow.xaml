@@ -1553,7 +1553,7 @@
                     </Border>
 
                     <!-- WEB REMOTE & TALLY -->
-                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <Border Name="CardWebRemote" Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,8">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <TextBlock Text="WEB REMOTE &amp; TALLY" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Bold"/>
@@ -1578,7 +1578,7 @@
                     </Border>
 
                     <!-- VIRTUAL CAMERA -->
-                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <Border Name="CardVirtualCam" Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
                         <StackPanel>
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
@@ -1595,7 +1595,7 @@
                     </Border>
 
                     <!-- INSTANT REPLAY -->
-                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <Border Name="CardInstantReplay" Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
                         <StackPanel>
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
@@ -1642,8 +1642,15 @@
 
                     <!-- OUTPUT SECTION -->
                     <Border Background="{DynamicResource OutputSectionBg}" BorderBrush="{DynamicResource OutputSectionBorder}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,0,0,6">
-                        <StackPanel>
-                            <TextBlock Text="OUTPUTS" FontSize="15" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6" FontWeight="Black"/>
+                        <StackPanel Name="OutputsCardsPanel">
+                            <Grid Margin="0,0,0,6">
+                                <TextBlock Text="OUTPUTS" FontSize="15" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" VerticalAlignment="Center"/>
+                                <Button Name="BtnAddOutputMenu" Content="+ Add Output ▾" Click="BtnAddOutputMenu_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#252E42" Foreground="#DCE8FF" BorderBrush="#3B4D70" BorderThickness="1" Padding="8,3" FontSize="10.5" FontWeight="SemiBold" Cursor="Hand" Focusable="False">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Name="AddOutputContextMenu" Background="#1D2230" Foreground="White" BorderBrush="#3B4D70"/>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </Grid>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <CheckBox Name="ChkStreamAutoReconnect" Content="Auto-Reconnect" IsChecked="True" Foreground="#4ade80" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,10,0" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically reconnect RTMP (YouTube/Facebook) &amp; SRT streams after a network drop."/>
                                 <CheckBox Name="ChkStreamAdaptiveBitrate" Content="Adaptive Bitrate (ABR)" IsChecked="True" Foreground="#38bdf8" FontSize="10.5" FontWeight="SemiBold" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically lowers RTMP/SRT bitrate on congestion/drops and raises it back when the link recovers."/>

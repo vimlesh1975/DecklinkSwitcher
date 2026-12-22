@@ -923,6 +923,7 @@ namespace DecklinkSwitcher
                         .Where(id => !string.IsNullOrEmpty(id))
                         .ToList();
                     settings.HiddenSourceKeys = _hiddenSourceKeys.ToList();
+                    settings.HiddenOutputKeys = _hiddenOutputKeys.ToList();
                 });
                 
                 settings.Save();
@@ -2265,6 +2266,16 @@ namespace DecklinkSwitcher
                         if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Add(k);
                     }
                 }
+                _hiddenOutputKeys.Clear();
+                if (settings.HiddenOutputKeys != null)
+                {
+                    foreach (var k in settings.HiddenOutputKeys)
+                    {
+                        if (!string.IsNullOrWhiteSpace(k)) _hiddenOutputKeys.Add(k);
+                    }
+                }
+                InitializeOutputCardRemoveButtons();
+
                 ApplySavedSourceOrder();
                 ApplySavedHiddenSources();
                 _pendingRestoreSourceId = settings.LastActiveSourceId ?? "";

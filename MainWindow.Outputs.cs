@@ -22,6 +22,212 @@ namespace DecklinkSwitcher
         private DateTime? _vcamStartUtc;
         private System.Windows.Threading.DispatcherTimer? _telemetryTimer;
         private bool _ftbBlinkPhase = false;
+        private readonly System.Collections.Generic.HashSet<string> _hiddenOutputKeys = new(StringComparer.OrdinalIgnoreCase);
+
+        private System.Collections.Generic.List<(Border Card, string Key, string Title)> GetAllRemovableOutputCards()
+        {
+            var list = new System.Collections.Generic.List<(Border, string, string)>();
+            void addCard(Border? b, string? explicitKey = null)
+            {
+                if (b == null) return;
+                string title = FindFirstTextBlockText(b) ?? explicitKey ?? "Output";
+                string key = !string.IsNullOrWhiteSpace(explicitKey) ? explicitKey : title;
+                list.Add((b, key, title));
+            }
+
+            addCard(CardWebRemote, "WEB REMOTE & TALLY");
+            addCard(CardVirtualCam, "VIRTUAL CAMERA");
+            addCard(CardInstantReplay, "INSTANT REPLAY");
+
+            if (OutputsCardsPanel != null)
+            {
+                foreach (var child in OutputsCardsPanel.Children)
+                {
+                    if (child is Border card)
+                    {
+                        addCard(card);
+                    }
+                }
+            }
+            return list;
+        }
+
+        private static string? FindFirstTextBlockText(DependencyObject root)
+        {
+            int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+            if (count == 0 && root is Border b && b.Child != null)
+                return FindFirstTextBlockText(b.Child);
+            if (count == 0 && root is Panel p)
+            {
+                foreach (UIElement c in p.Children)
+                {
+                    if (c is TextBlock tb && !string.IsNullOrWhiteSpace(tb.Text)) return tb.Text.Trim();
+                    var nested = FindFirstTextBlockText(c);
+                    if (!string.IsNullOrWhiteSpace(nested)) return nested;
+                }
+                return null;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+                if (c is TextBlock tb && !string.IsNullOrWhiteSpace(tb.Text)) return tb.Text.Trim();
+                var nested = FindFirstTextBlockText(c);
+                if (!string.IsNullOrWhiteSpace(nested)) return nested;
+            }
+            return null;
+        }
+
+        internal void InitializeOutputCardRemoveButtons()
+        {
+            foreach (var (card, key, title) in GetAllRemovableOutputCards())
+            {
+                if (!(card.Child is Grid existingHost && Equals(existingHost.Tag, "OutputCardHost")))
+                {
+                    var inner = card.Child;
+                    card.Child = null;
+                    var host = new Grid { Tag = "OutputCardHost" };
+                    if (inner != null)
+                    {
+                        // Give header row right clearance so ● OFFLINE status never overlaps the ✕ button
+                        if (inner is StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is FrameworkElement hdr)
+                        {
+                            var m = hdr.Margin;
+                            hdr.Margin = new Thickness(m.Left, m.Top, Math.Max(m.Right, 24), m.Bottom);
+                        }
+                        host.Children.Add(inner);
+                    }
+
+                    string capturedKey = key;
+                    string capturedTitle = title;
+                    Border capturedCard = card;
+                    var btnRemove = new Button
+                    {
+                        Tag = "OutputRemoveBtn",
+                        Content = "✕",
+                        Width = 19,
+                        Height = 19,
+                        Padding = new Thickness(0),
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225)),
+                        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 30, 41, 59)),
+                        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)),
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(0, -2, -2, 0),
+                        Cursor = System.Windows.Input.Cursors.Hand,
+                        Focusable = false,
+                        ToolTip = $"Remove '{title}' (re-add anytime from + Add Output)"
+                    };
+                    btnRemove.Click += (_, ev) =>
+                    {
+                        ev.Handled = true;
+                        _hiddenOutputKeys.Add(capturedKey);
+                        capturedCard.Visibility = Visibility.Collapsed;
+                        UpdateAddOutputButtonLabel();
+                        SaveCurrentSettings();
+                        if (TxtStatus != null)
+                            TxtStatus.Text = $"Removed '{capturedTitle}' (re-add from + Add Output)";
+                    };
+                    host.Children.Add(btnRemove);
+                    card.Child = host;
+                }
+
+                card.Visibility = _hiddenOutputKeys.Contains(key) ? Visibility.Collapsed : Visibility.Visible;
+            }
+            UpdateAddOutputButtonLabel();
+        }
+
+        private void UpdateAddOutputButtonLabel()
+        {
+            if (BtnAddOutputMenu == null) return;
+            int hiddenCount = GetAllRemovableOutputCards().Count(x => x.Card.Visibility != Visibility.Visible);
+            BtnAddOutputMenu.Content = hiddenCount > 0 ? $"+ Add Output ({hiddenCount}) ▾" : "+ Add Output ▾";
+        }
+
+        private void BtnAddOutputMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtnAddOutputMenu?.ContextMenu == null) return;
+            var menu = BtnAddOutputMenu.ContextMenu;
+            menu.Items.Clear();
+
+            var darkBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 34, 48));
+            var accentFg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253));
+            var hiddenCards = GetAllRemovableOutputCards().Where(x => x.Card.Visibility != Visibility.Visible).ToList();
+
+            if (hiddenCards.Count == 0)
+            {
+                menu.Items.Add(new MenuItem
+                {
+                    Header = "All outputs are visible",
+                    IsEnabled = false,
+                    Background = darkBg,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184))
+                });
+            }
+            else
+            {
+                menu.Items.Add(new MenuItem
+                {
+                    Header = $"— RESTORE OUTPUTS ({hiddenCards.Count}) —",
+                    IsEnabled = false,
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold,
+                    Background = darkBg,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184))
+                });
+
+                foreach (var (card, key, title) in hiddenCards)
+                {
+                    var capturedCard = card;
+                    var capturedKey = key;
+                    var capturedTitle = title;
+                    var item = new MenuItem
+                    {
+                        Header = "↩  " + capturedTitle,
+                        Background = darkBg,
+                        Foreground = System.Windows.Media.Brushes.White
+                    };
+                    item.Click += (_, __) =>
+                    {
+                        _hiddenOutputKeys.Remove(capturedKey);
+                        capturedCard.Visibility = Visibility.Visible;
+                        UpdateAddOutputButtonLabel();
+                        SaveCurrentSettings();
+                        if (TxtStatus != null) TxtStatus.Text = $"Restored '{capturedTitle}'";
+                    };
+                    menu.Items.Add(item);
+                }
+
+                if (hiddenCards.Count > 1)
+                {
+                    menu.Items.Add(new Separator());
+                    var restoreAll = new MenuItem
+                    {
+                        Header = "↩  Restore All Outputs",
+                        FontWeight = FontWeights.SemiBold,
+                        Background = darkBg,
+                        Foreground = accentFg
+                    };
+                    restoreAll.Click += (_, __) =>
+                    {
+                        foreach (var (card, key, _) in hiddenCards)
+                        {
+                            _hiddenOutputKeys.Remove(key);
+                            card.Visibility = Visibility.Visible;
+                        }
+                        UpdateAddOutputButtonLabel();
+                        SaveCurrentSettings();
+                        if (TxtStatus != null) TxtStatus.Text = "Restored all output cards.";
+                    };
+                    menu.Items.Add(restoreAll);
+                }
+            }
+
+            menu.PlacementTarget = BtnAddOutputMenu;
+            menu.IsOpen = true;
+        }
 
         private void EnsureTelemetryTimer()
         {
