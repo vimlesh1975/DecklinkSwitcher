@@ -338,6 +338,15 @@ namespace DecklinkSwitcher
             return table;
         }
 
+        public static byte[] ApplyToBgra480OrOriginal(string? sourceKey, byte[] bgra480)
+        {
+            if (bgra480 == null || bgra480.Length < 480 * 270 * 4 || !IsAnyActiveFor(sourceKey))
+                return bgra480!;
+            byte[] dst = new byte[480 * 270 * 4];
+            ApplyToBgra480(sourceKey, bgra480, dst);
+            return dst;
+        }
+
         public static unsafe void ApplyToBgra480(string? sourceKey, byte[] srcBgra480, byte[] dstBgra480)
         {
             string key = NormalizeKey(sourceKey);

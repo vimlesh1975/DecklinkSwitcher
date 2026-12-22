@@ -992,7 +992,7 @@ namespace DecklinkSwitcher
                             
                             Application.Current.Dispatcher.BeginInvoke(new Action(() =>
                             {
-                                PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), activePrevBuf, 480 * 4, 0);
+                                PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(_roleName, activePrevBuf), 480 * 4, 0);
                                 OnPreviewBufferUpdated?.Invoke(activePrevBuf);
                             }));
                         }

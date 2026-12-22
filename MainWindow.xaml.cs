@@ -295,7 +295,7 @@ namespace DecklinkSwitcher
                 };
                 _mediaSource.OnPreviewBufferUpdated = (buf) => {
                     Application.Current.Dispatcher.BeginInvoke(() => {
-                        _bmpMedia.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                        _bmpMedia.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("Media", buf), 480 * 4, 0);
                         if (_activeSourceType == 3)
                         {
                             WritePgmPreviewFrame(buf);
@@ -325,7 +325,7 @@ namespace DecklinkSwitcher
                 _youtubeSource = new YouTubeSource();
                 _youtubeSource.OnPreviewBufferUpdated = (buf) => {
                     Application.Current.Dispatcher.BeginInvoke(() => {
-                        _bmpYouTube.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                        _bmpYouTube.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("YouTube", buf), 480 * 4, 0);
                         if (_activeSourceType == 6)
                         {
                             WritePgmPreviewFrame(buf);
@@ -383,7 +383,7 @@ namespace DecklinkSwitcher
                 _srtSource = new SrtSource();
                 _srtSource.OnPreviewBufferUpdated = (buf) => {
                     Application.Current.Dispatcher.BeginInvoke(() => {
-                        _bmpSrt.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                        _bmpSrt.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("SRT", buf), 480 * 4, 0);
                         if (_activeSourceType == 11)
                         {
                             WritePgmPreviewFrame(buf);
@@ -447,7 +447,7 @@ namespace DecklinkSwitcher
                 _htmlSource = new HtmlBrowserSource(false, "Source");
                 _htmlSource.OnPreviewBufferUpdated = (buf) => {
                     Application.Current.Dispatcher.BeginInvoke(() => {
-                        _bmpHtmlSource.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                        _bmpHtmlSource.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("HTML", buf), 480 * 4, 0);
                         if (_activeSourceType == 7)
                         {
                             WritePgmPreviewFrame(buf);
@@ -1679,7 +1679,7 @@ namespace DecklinkSwitcher
                     {
                         Application.Current.Dispatcher.BeginInvoke(() =>
                         {
-                            vm.PreviewBitmap.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                            vm.PreviewBitmap.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(vm.DisplayName, buf), 480 * 4, 0);
                             if (_activeSourceType == 5 && _activeWebcam == vm && _bmpOutput != null)
                             {
                                 WritePgmPreviewFrame(buf);

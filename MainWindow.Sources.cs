@@ -392,7 +392,22 @@ namespace DecklinkSwitcher
             return buf;
         }
 
-        internal byte[]? ResolveCompositeSourceUyvy1080(string sourceKey)
+        internal unsafe byte[]? ResolveCompositeSourceUyvy1080(string sourceKey)
+        {
+            byte[]? raw = ResolveRawCompositeSourceUyvy1080(sourceKey);
+            if (raw == null || raw.Length < 1920 * 1080 * 2 || !ColorGradeEngine.IsAnyActiveFor(sourceKey))
+                return raw;
+
+            byte[] dst = GetCompositeScratchBuffer("cg:" + sourceKey)!;
+            Buffer.BlockCopy(raw, 0, dst, 0, 1920 * 1080 * 2);
+            fixed (byte* ptr = dst)
+            {
+                ColorGradeEngine.ApplyToUyvy1080(sourceKey, ptr);
+            }
+            return dst;
+        }
+
+        private byte[]? ResolveRawCompositeSourceUyvy1080(string sourceKey)
         {
             foreach (var input in DynamicInputs)
             {
@@ -1792,7 +1807,7 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
                     Dispatcher.BeginInvoke(() =>
                     {
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -2036,7 +2051,7 @@ namespace DecklinkSwitcher
                     Dispatcher.BeginInvoke(() =>
                     {
                         statusOverlay.Visibility = Visibility.Collapsed;
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -2452,7 +2467,7 @@ namespace DecklinkSwitcher
                     Dispatcher.BeginInvoke(() =>
                     {
                         statusOverlay.Visibility = Visibility.Collapsed;
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -2790,7 +2805,7 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
                     Dispatcher.BeginInvoke(() =>
                     {
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -2961,7 +2976,7 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
                     Dispatcher.BeginInvoke(() =>
                     {
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -3093,7 +3108,7 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
                     Dispatcher.BeginInvoke(() =>
                     {
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -3393,7 +3408,7 @@ namespace DecklinkSwitcher
                     Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
                     Dispatcher.BeginInvoke(() =>
                     {
-                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), bgra480, 480 * 4, 0);
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
                         if (_activeSourceType == 10 && _activeExtraSource == extra)
                             WritePgmPreviewFrame(bgra480);
                     });
@@ -4666,7 +4681,7 @@ namespace DecklinkSwitcher
             _ndiSource.OnLog = Log;
             _ndiSource.OnPreviewBufferUpdated = (buf) => {
                 Application.Current.Dispatcher.BeginInvoke(() => {
-                    _bmpNdi.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    _bmpNdi.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("NDI", buf), 480 * 4, 0);
                     if (_activeSourceType == 8)
                     {
                         WritePgmPreviewFrame(buf);
@@ -4857,7 +4872,7 @@ namespace DecklinkSwitcher
             {
                 Application.Current.Dispatcher.BeginInvoke(() =>
                 {
-                    _bmpSpout2?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    _bmpSpout2?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("Spout2", buf), 480 * 4, 0);
                     if (_activeSourceType == 13)
                         WritePgmPreviewFrame(buf);
                 });
@@ -4986,7 +5001,7 @@ namespace DecklinkSwitcher
             {
                 Application.Current.Dispatcher.BeginInvoke(() =>
                 {
-                    _bmpOmt?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    _bmpOmt?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal("OMT", buf), 480 * 4, 0);
                     if (_activeSourceType == 14)
                         WritePgmPreviewFrame(buf);
                 });
@@ -7138,7 +7153,7 @@ namespace DecklinkSwitcher
                             ctx.Prev480Bmp.UnlockBits(data480);
 
                             Application.Current.Dispatcher.BeginInvoke(() => {
-                                vm.PreviewBitmap?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ctx.Prev480Buffer, 480 * 4, 0);
+                                vm.PreviewBitmap?.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(vm.DisplayName, ctx.Prev480Buffer), 480 * 4, 0);
                             });
 
                             // Populate 1080p buffer when this screen is active on Program Output or used in Multi-Box
