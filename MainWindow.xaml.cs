@@ -924,6 +924,7 @@ namespace DecklinkSwitcher
                         .ToList();
                     settings.HiddenSourceKeys = _hiddenSourceKeys.ToList();
                     settings.HiddenOutputKeys = _hiddenOutputKeys.ToList();
+                    settings.DeckLinkSettingsExpanded = _deckLinkSettingsExpanded;
                 });
                 
                 settings.Save();
@@ -2274,6 +2275,7 @@ namespace DecklinkSwitcher
                         if (!string.IsNullOrWhiteSpace(k)) _hiddenOutputKeys.Add(k);
                     }
                 }
+                SetDeckLinkSettingsExpanded(settings.DeckLinkSettingsExpanded, save: false);
                 InitializeOutputCardRemoveButtons();
 
                 ApplySavedSourceOrder();

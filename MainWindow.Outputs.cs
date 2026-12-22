@@ -22,7 +22,24 @@ namespace DecklinkSwitcher
         private DateTime? _vcamStartUtc;
         private System.Windows.Threading.DispatcherTimer? _telemetryTimer;
         private bool _ftbBlinkPhase = false;
+        private bool _deckLinkSettingsExpanded = true;
         private readonly System.Collections.Generic.HashSet<string> _hiddenOutputKeys = new(StringComparer.OrdinalIgnoreCase);
+
+        internal void SetDeckLinkSettingsExpanded(bool expanded, bool save = true)
+        {
+            _deckLinkSettingsExpanded = expanded;
+            if (PnlDeckLinkSettingsBody != null)
+                PnlDeckLinkSettingsBody.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnToggleDeckLinkSettings != null)
+                BtnToggleDeckLinkSettings.Content = expanded ? "▾" : "▸";
+            if (save) SaveCurrentSettings();
+        }
+
+        private void BtnToggleDeckLinkSettings_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            SetDeckLinkSettingsExpanded(!_deckLinkSettingsExpanded, save: true);
+        }
 
         private System.Collections.Generic.List<(Border Card, string Key, string Title)> GetAllRemovableOutputCards()
         {
@@ -141,9 +158,21 @@ namespace DecklinkSwitcher
 
         private void UpdateAddOutputButtonLabel()
         {
-            if (BtnAddOutputMenu == null) return;
-            int hiddenCount = GetAllRemovableOutputCards().Count(x => x.Card.Visibility != Visibility.Visible);
-            BtnAddOutputMenu.Content = hiddenCount > 0 ? $"+ Add Output ({hiddenCount}) ▾" : "+ Add Output ▾";
+            var allCards = GetAllRemovableOutputCards();
+            if (BtnAddOutputMenu != null)
+            {
+                int hiddenCount = allCards.Count(x => x.Card.Visibility != Visibility.Visible);
+                BtnAddOutputMenu.Content = hiddenCount > 0 ? $"+ Add Output ({hiddenCount}) ▾" : "+ Add Output ▾";
+            }
+            if (PnlStreamResilienceOptions != null)
+            {
+                bool anyStreamCardVisible = allCards.Any(x =>
+                    x.Card.Visibility == Visibility.Visible &&
+                    (x.Key.Contains("YOUTUBE", StringComparison.OrdinalIgnoreCase) ||
+                     x.Key.Contains("FACEBOOK", StringComparison.OrdinalIgnoreCase) ||
+                     x.Key.Contains("SRT OUTPUT", StringComparison.OrdinalIgnoreCase)));
+                PnlStreamResilienceOptions.Visibility = anyStreamCardVisible ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         private void BtnAddOutputMenu_Click(object sender, RoutedEventArgs e)

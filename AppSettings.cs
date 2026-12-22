@@ -151,6 +151,7 @@ namespace DecklinkSwitcher
         public System.Collections.Generic.List<string> SourceOrder { get; set; } = new();
         public System.Collections.Generic.List<string> HiddenSourceKeys { get; set; } = new();
         public System.Collections.Generic.List<string> HiddenOutputKeys { get; set; } = new();
+        public bool DeckLinkSettingsExpanded { get; set; } = true;
 
         public string LogoFilePath { get; set; } = "";
         public string LastMediaFile { get; set; } = "";
