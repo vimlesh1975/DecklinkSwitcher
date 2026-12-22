@@ -644,6 +644,7 @@ namespace DecklinkSwitcher
         public volatile bool IsCompositeInput = false;
         private byte[]? _latestCompositeUyvy1080;
         private byte[]? _scheduleUyvyBuf;
+        private long _syntheticAudioFrameIdx = 0;
 
         public byte[]? GetLatestCompositeUyvy1080() => _latestCompositeUyvy1080;
 
@@ -654,7 +655,7 @@ namespace DecklinkSwitcher
                 _deckLinkOutput.CreateVideoFrame(1920, 1080, 1920 * 2, _BMDPixelFormat.bmdFormat8BitYUV, _BMDFrameFlags.bmdFrameFlagDefault, out _reusableOutputFrame);
             }
 
-            uint audioSampleCount = 1920;
+            uint audioSampleCount = OutputVideoTiming.Current.GetAudioSamplesForFrame(_syntheticAudioFrameIdx++);
             IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "synthetic-frame-output");
             QueueAudioOutput(modifiedAudioBuffer, audioSampleCount);
 

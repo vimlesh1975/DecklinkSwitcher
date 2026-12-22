@@ -1358,6 +1358,7 @@ namespace DecklinkSwitcher
                     CmbOutputFormat.ItemsSource = outFormats;
                     string savedOutFmt = string.IsNullOrWhiteSpace(settings.OutputVideoFormat) ? "1080i 50" : settings.OutputVideoFormat;
                     CmbOutputFormat.SelectedItem = Array.IndexOf(outFormats, savedOutFmt) >= 0 ? savedOutFmt : "1080i 50";
+                    OutputVideoTiming.SetFormat(CmbOutputFormat.SelectedItem?.ToString());
                     CmbOutputFormat.SelectionChanged += (s, e) => { if (IsLoaded) BtnApplySettings.IsEnabled = true; };
                 }
                 
@@ -2443,6 +2444,7 @@ namespace DecklinkSwitcher
             BtnApplySettings.IsEnabled = false;
             TxtStatus.Text = "Re-initializing DeckLink...";
             string selectedOutputFormat = CmbOutputFormat?.SelectedItem?.ToString() ?? "1080i 50";
+            OutputVideoTiming.SetFormat(selectedOutputFormat);
             
             var selectedInputs = new System.Collections.Generic.List<SelectedInputConfig>();
             foreach (var selector in InputSelectors)

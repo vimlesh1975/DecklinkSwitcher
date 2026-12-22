@@ -7347,9 +7347,11 @@ namespace DecklinkSwitcher
 
             Task.Factory.StartNew(() =>
             {
-                double frameIntervalTicks = (double)Stopwatch.Frequency / 25.0;
+                var timing = OutputVideoTiming.Current;
+                double frameIntervalTicks = (double)Stopwatch.Frequency / timing.Fps;
                 double nextFrameTick = Stopwatch.GetTimestamp();
                 int compositeThumbTick = 0;
+                long synthFrameIdx = 0;
                 while (!token.IsCancellationRequested)
                 {
                     try
@@ -7390,7 +7392,7 @@ namespace DecklinkSwitcher
                             }
                             else
                             {
-                                uint audioSampleCount = 1920;
+                                uint audioSampleCount = OutputVideoTiming.Current.GetAudioSamplesForFrame(synthFrameIdx++);
                                 IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "synthetic-software-output");
                                 if (modifiedAudioBuffer != IntPtr.Zero)
                                 {
@@ -7495,6 +7497,7 @@ namespace DecklinkSwitcher
                             RefreshAllChromaKeyEditorsOnly();
                             RefreshAllInputRoiEditorsOnly();
                         }
+                        frameIntervalTicks = (double)Stopwatch.Frequency / OutputVideoTiming.Current.Fps;
                         nextFrameTick += frameIntervalTicks;
                         if (Stopwatch.GetTimestamp() - nextFrameTick > Stopwatch.Frequency * 0.5)
                         {

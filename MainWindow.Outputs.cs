@@ -649,8 +649,8 @@ namespace DecklinkSwitcher
                 if (string.IsNullOrEmpty(safeName)) safeName = "Source";
                 SaveCurrentSettings();
                 UpdatePgmPreviewSynthetic();
-                RecordingProfileDefinition effectiveIsoProfile = ApplyMp4LowBitrateOverride(profile);
-                IsoRecorder.Start(effectiveIsoProfile, dir, 1920, 1080, 25, intervalMode: intervalMode, intervalSeconds: intervalSec, filePrefixOverride: $"ISO_{safeName}");
+                RecordingProfileDefinition effectiveIsoProfile = OutputVideoTiming.Current.AdaptRecordingProfile(ApplyMp4LowBitrateOverride(profile));
+                IsoRecorder.Start(effectiveIsoProfile, dir, 1920, 1080, OutputVideoTiming.Current.Fps, intervalMode: intervalMode, intervalSeconds: intervalSec, filePrefixOverride: $"ISO_{safeName}");
                 _isoRecordStartUtc = DateTime.UtcNow;
                 EnsureTelemetryTimer();
                 ApplyOutputButtonStyle(BtnIsoRecord, true, "■ STOP ISO  00:00:00", "START ISO REC");
@@ -863,8 +863,8 @@ namespace DecklinkSwitcher
 
                     SaveCurrentSettings();
                     UpdatePgmPreviewSynthetic();
-                    RecordingProfileDefinition effectiveProfile = ApplyMp4LowBitrateOverride(profile);
-                    LclRecorder.Start(effectiveProfile, dir, 1920, 1080, 25, intervalMode, intervalSec);
+                    RecordingProfileDefinition effectiveProfile = OutputVideoTiming.Current.AdaptRecordingProfile(ApplyMp4LowBitrateOverride(profile));
+                    LclRecorder.Start(effectiveProfile, dir, 1920, 1080, OutputVideoTiming.Current.Fps, intervalMode, intervalSec);
                     _recordStartUtc = DateTime.UtcNow;
                     EnsureTelemetryTimer();
                     ApplyOutputButtonStyle(BtnRecord, true, "■ STOP REC  00:00:00", "START RECORDING");
@@ -909,7 +909,7 @@ namespace DecklinkSwitcher
                 TxtStatus.Text = "Streaming started...";
                 // Seed the latest PGM frame immediately (synchronous) so stream loop has data right away
                 UpdatePgmPreviewSynthetic();
-                YtStreamer.Start(TxtStreamKey.Text, 1920, 1080, 25, ytServer);
+                YtStreamer.Start(TxtStreamKey.Text, 1920, 1080, OutputVideoTiming.Current.Fps, ytServer);
                 UpdateStreamCardTelemetry(YtStreamer, TxtStreamStatus, TxtStreamTelemetry);
                 
             }
@@ -1007,7 +1007,7 @@ namespace DecklinkSwitcher
                 ApplyOutputButtonStyle(BtnStream2, true, "■ STOP STREAM 2  00:00:00", "START STREAM 2");
                 TxtStatus.Text = "YouTube Stream 2 started...";
                 UpdatePgmPreviewSynthetic();
-                YtStreamer2.Start(TxtStreamKey2.Text.Trim(), 1920, 1080, 25, ytServer2);
+                YtStreamer2.Start(TxtStreamKey2.Text.Trim(), 1920, 1080, OutputVideoTiming.Current.Fps, ytServer2);
                 UpdateStreamCardTelemetry(YtStreamer2, TxtStream2Status, TxtStream2Telemetry);
             }
         }
@@ -1045,7 +1045,7 @@ namespace DecklinkSwitcher
                 ApplyOutputButtonStyle(BtnFbStream, true, "■ STOP FB STREAM  00:00:00", "START FB STREAM");
                 TxtStatus.Text = "Facebook streaming started...";
                 UpdatePgmPreviewSynthetic();
-                FbStreamer.Start(TxtFbStreamKey.Text.Trim(), 1920, 1080, 25, fbServer);
+                FbStreamer.Start(TxtFbStreamKey.Text.Trim(), 1920, 1080, OutputVideoTiming.Current.Fps, fbServer);
                 UpdateStreamCardTelemetry(FbStreamer, TxtFbStreamStatus, TxtFbStreamTelemetry);
             }
         }
@@ -1156,7 +1156,7 @@ namespace DecklinkSwitcher
                 settings.Save();
 
                 UpdatePgmPreviewSynthetic();
-                bool started = NdiOut.Start(streamName, 1920, 1080, 25);
+                bool started = NdiOut.Start(streamName, 1920, 1080, OutputVideoTiming.Current.Fps);
                 if (started)
                 {
                     _ndiStartUtc = DateTime.UtcNow;
@@ -1193,7 +1193,7 @@ namespace DecklinkSwitcher
             else
             {
                 UpdatePgmPreviewSynthetic();
-                bool started = VirtualCamOut.Start(1920, 1080, 25);
+                bool started = VirtualCamOut.Start(1920, 1080, OutputVideoTiming.Current.RoundedFps);
                 if (started)
                 {
                     _vcamStartUtc = DateTime.UtcNow;
@@ -1306,7 +1306,7 @@ namespace DecklinkSwitcher
                 return;
             }
             UpdatePgmPreviewSynthetic();
-            UdpOut.Start(url, 1920, 1080, 25);
+            UdpOut.Start(url, 1920, 1080, OutputVideoTiming.Current.RoundedFps);
             if (UdpOut.IsStreaming)
             {
                 ApplyOutputButtonStyle(BtnUdp, true, "■ STOP UDP", "START UDP");
@@ -1333,7 +1333,7 @@ namespace DecklinkSwitcher
             }
             int port = int.TryParse(TxtHlsPort.Text.Trim(), out int p) && p > 0 && p < 65536 ? p : 25100;
             UpdatePgmPreviewSynthetic();
-            if (HlsOut.Start(port, 1920, 1080, 25))
+            if (HlsOut.Start(port, 1920, 1080, OutputVideoTiming.Current.RoundedFps))
             {
                 string ip = GetLanIPv4();
                 ApplyOutputButtonStyle(BtnHls, true, "■ STOP HLS STREAM", "START HLS STREAM");
@@ -1606,7 +1606,7 @@ namespace DecklinkSwitcher
                 SaveCurrentSettings();
 
                 UpdatePgmPreviewSynthetic();
-                SrtOut.Start(srtUrl, 1920, 1080, 25);
+                SrtOut.Start(srtUrl, 1920, 1080, OutputVideoTiming.Current.Fps);
                 if (SrtOut.IsStreaming)
                 {
                     _srtStartUtc = DateTime.UtcNow;

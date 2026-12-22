@@ -42,7 +42,8 @@ namespace DecklinkSwitcher
         
         public int Width = 1920;
         public int Height = 1080;
-        public int Framerate = 30; 
+        public int Framerate = 25;
+        private OutputVideoTiming _activeTiming = OutputVideoTiming.Current;
         
         // Latest valid video frame (atomically swapped on PushFrame) for steady CFR pacing
         private volatile byte[]? _latestVideoFrame;
@@ -74,8 +75,9 @@ namespace DecklinkSwitcher
             
             Width = width;
             Height = height;
-            Framerate = (int)Math.Round(fps);
-            if (Framerate <= 0) Framerate = 30;
+            _activeTiming = OutputVideoTiming.Current;
+            Framerate = (int)Math.Round(fps > 0 ? fps : _activeTiming.Fps);
+            if (Framerate <= 0) Framerate = 25;
             _latestVideoFrame = null;
             _videoPipeConnected = false;
             _videoPipeConnectedEvent?.Dispose();
@@ -146,8 +148,9 @@ namespace DecklinkSwitcher
                 : "";
 
             // Input is native 1920x1080 UYVY
+            string inputRateArg = _activeTiming.FfmpegRateArg;
             string args = $"-y " +
-                          $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
+                          $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {inputRateArg} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
                           $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
                           $"{audioMappingArgs}{videoFilterArg}{outputOptions} {outputTargetArgs}";
 
@@ -391,8 +394,7 @@ namespace DecklinkSwitcher
             try { _videoPipeConnectedEvent?.Wait(token); } catch { return; }
             if (token.IsCancellationRequested || !IsRecording) return;
 
-            int audioSamplesPerFrame = 48000 / Math.Max(1, Framerate);
-            int audioBytesPerFrame = audioSamplesPerFrame * 4; // 2ch, 16-bit
+            var timing = _activeTiming;
             int frameSize = Width * Height * 2; // UYVY is 2 bytes per pixel
             
             // Black UYVY frame: U=128, Y=16, V=128, Y=16
@@ -405,10 +407,11 @@ namespace DecklinkSwitcher
                 blackFrame[i + 3] = 16;  // Y2
             }
             
-            OnLog?.Invoke($"Recording CFR pacer started ({Framerate} fps).");
+            OnLog?.Invoke($"Recording CFR pacer started ({timing.Fps:0.##} fps, {timing.FormatName}).");
 
-            double ticksPerFrame = (double)Stopwatch.Frequency / Math.Max(1, Framerate);
+            double ticksPerFrame = (double)Stopwatch.Frequency / timing.Fps;
             double nextTick = Stopwatch.GetTimestamp();
+            long frameIdx = 0;
 
             while (!token.IsCancellationRequested && IsRecording)
             {
@@ -421,6 +424,7 @@ namespace DecklinkSwitcher
                 byte[] vFrame = _latestVideoFrame ?? blackFrame;
                 if (_videoQueue.Count < 15 && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
                 {
+                    int audioBytesPerFrame = (int)timing.GetAudioSamplesForFrame(frameIdx++) * 4;
                     byte[] aFrame = ReadAudioRingExact(audioBytesPerFrame);
                     try
                     {

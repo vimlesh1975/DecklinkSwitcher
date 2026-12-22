@@ -62,9 +62,22 @@ namespace DecklinkSwitcher
 
                 Width = width > 0 ? width : 1920;
                 Height = height > 0 ? height : 1080;
-                if (fps <= 0) fps = 25;
-                FramerateN = (int)Math.Round(fps * 1000);
-                FramerateD = 1000;
+                var timing = OutputVideoTiming.Current;
+                if (fps <= 0)
+                {
+                    FramerateN = timing.FpsNum;
+                    FramerateD = timing.FpsDen;
+                }
+                else if (Math.Abs(fps - timing.Fps) < 0.05)
+                {
+                    FramerateN = timing.FpsNum;
+                    FramerateD = timing.FpsDen;
+                }
+                else
+                {
+                    FramerateN = (int)Math.Round(fps * 1000);
+                    FramerateD = 1000;
+                }
                 StreamName = string.IsNullOrWhiteSpace(streamName) ? "DeckLink Switcher - Program" : streamName;
 
                 _hasRealFrames = false;
@@ -251,10 +264,10 @@ namespace DecklinkSwitcher
 
         private void FallbackFeeder(CancellationToken token)
         {
-            int fps = FramerateN / (FramerateD > 0 ? FramerateD : 1000);
-            if (fps <= 0) fps = 25;
-            int frameMs = 1000 / fps;
-            int audioSamplesPerFrame = 48000 / fps;
+            double exactFps = FramerateD > 0 ? (double)FramerateN / FramerateD : 25.0;
+            if (exactFps <= 0) exactFps = 25.0;
+            int frameMs = Math.Max(10, (int)Math.Round(1000.0 / exactFps));
+            int audioSamplesPerFrame = (int)Math.Round(48000.0 / exactFps);
             int frameSize = Width * Height * 2; // UYVY is 2 bytes per pixel
 
             // Black UYVY frame: U=128, Y=16, V=128, Y=16
