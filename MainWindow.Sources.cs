@@ -935,38 +935,59 @@ namespace DecklinkSwitcher
 
                 if (hiddenTiles != null && hiddenTiles.Count > 0)
                 {
+                    var darkBg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 34, 48));
+                    var accentFg = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253));
+
                     menu.Items.Add(new System.Windows.Controls.Separator { Tag = "RestoreHiddenItem" });
-                    var restoreSub = new System.Windows.Controls.MenuItem
+                    menu.Items.Add(new System.Windows.Controls.MenuItem
                     {
-                        Header = $"↩  Restore Removed Sources ({hiddenTiles.Count})",
+                        Header = $"— RESTORE REMOVED ({hiddenTiles.Count}) —",
+                        IsEnabled = false,
+                        FontSize = 10,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                        Background = darkBg,
                         Tag = "RestoreHiddenItem"
-                    };
+                    });
+
                     foreach (var tile in hiddenTiles)
                     {
                         var capturedTile = tile;
                         var item = new System.Windows.Controls.MenuItem
                         {
-                            Header = "↩  " + GetTileFriendlyName(capturedTile)
+                            Header = "↩  " + GetTileFriendlyName(capturedTile),
+                            Background = darkBg,
+                            Foreground = System.Windows.Media.Brushes.White,
+                            Tag = "RestoreHiddenItem"
                         };
                         item.Click += (_, __) => RestoreBuiltInSourceTile(capturedTile);
-                        restoreSub.Items.Add(item);
+                        menu.Items.Add(item);
                     }
-                    restoreSub.Items.Add(new System.Windows.Controls.Separator());
-                    var restoreAll = new System.Windows.Controls.MenuItem { Header = "↩  Restore All Removed Sources" };
-                    restoreAll.Click += (_, __) =>
+
+                    if (hiddenTiles.Count > 1)
                     {
-                        foreach (var t in hiddenTiles)
+                        var restoreAll = new System.Windows.Controls.MenuItem
                         {
-                            string k = GetTileIdentifier(t);
-                            if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Remove(k);
-                            t.Visibility = Visibility.Visible;
-                        }
-                        UpdateSourceNumbers();
-                        SaveCurrentSettings();
-                        if (TxtStatus != null) TxtStatus.Text = "Restored all removed sources.";
-                    };
-                    restoreSub.Items.Add(restoreAll);
-                    menu.Items.Add(restoreSub);
+                            Header = "↩  Restore All Removed Sources",
+                            FontWeight = FontWeights.SemiBold,
+                            Background = darkBg,
+                            Foreground = accentFg,
+                            Tag = "RestoreHiddenItem"
+                        };
+                        restoreAll.Click += (_, __) =>
+                        {
+                            foreach (var t in hiddenTiles)
+                            {
+                                string k = GetTileIdentifier(t);
+                                if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Remove(k);
+                                t.Visibility = Visibility.Visible;
+                            }
+                            UpdateSourceNumbers();
+                            SaveCurrentSettings();
+                            if (TxtStatus != null) TxtStatus.Text = "Restored all removed sources.";
+                        };
+                        menu.Items.Add(restoreAll);
+                    }
                 }
 
                 menu.PlacementTarget = BtnAddSourceMenu;
