@@ -36,18 +36,28 @@ namespace DecklinkSwitcher
         public Action<string, bool, bool>? OnStatusChanged;
         public Action<string>? OnLog;
 
-        public static List<string> FindSources(Action<string>? log = null)
+        public static List<string> FindSources(Action<string>? log = null, bool includeSelf = false)
         {
             var results = new List<string>();
             try
             {
+                string selfName = OutputManager.OmtOut.IsRunning ? (OutputManager.OmtOut.SenderName ?? "") : "";
+                string hostName = Environment.MachineName ?? "";
+
                 var discovery = OMTDiscovery.GetInstance();
                 string[]? addrs = discovery?.GetAddresses();
                 if (addrs != null)
                 {
                     foreach (var a in addrs)
                     {
-                        if (!string.IsNullOrWhiteSpace(a) && !results.Contains(a))
+                        if (string.IsNullOrWhiteSpace(a)) continue;
+                        if (!includeSelf && !string.IsNullOrWhiteSpace(selfName) &&
+                            a.Contains(selfName, StringComparison.OrdinalIgnoreCase) &&
+                            (string.IsNullOrWhiteSpace(hostName) || a.Contains(hostName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+                        if (!results.Contains(a))
                             results.Add(a);
                     }
                 }
@@ -104,66 +114,106 @@ namespace DecklinkSwitcher
             OnStatusChanged?.Invoke("OFFLINE", false, false);
         }
 
+        private unsafe void ClearToBlack()
+        {
+            fixed (byte* d = _uyvy1080)
+            {
+                uint* d32 = (uint*)d;
+                int pairs = (1920 * 1080) >> 1;
+                for (int i = 0; i < pairs; i++) d32[i] = 0x10801080u;
+            }
+            Array.Clear(_previewBgra480, 0, _previewBgra480.Length);
+            OnUyvy1080Updated?.Invoke(_uyvy1080);
+            OnPreviewBufferUpdated?.Invoke(_previewBgra480);
+        }
+
         private unsafe void ReceiveLoop(string address, CancellationToken token)
         {
-            OMTReceive? recv = null;
-            bool wasLive = false;
-            int lastW = 0, lastH = 0;
+            int[] backoffMs = { 1000, 2000, 5000 };
+            int retryAttempt = 0;
 
-            try
+            while (!token.IsCancellationRequested && _isRunning)
             {
-                recv = new OMTReceive(
-                    address,
-                    OMTFrameType.Video | OMTFrameType.Audio,
-                    OMTPreferredVideoFormat.UYVY,
-                    OMTReceiveFlags.None);
+                OMTReceive? recv = null;
+                bool wasLive = false;
+                int lastW = 0, lastH = 0;
+                long lastVideoTick = Environment.TickCount64;
 
-                OMTMediaFrame frame = default;
-                while (!token.IsCancellationRequested && _isRunning)
+                try
                 {
-                    bool gotFrame = recv.Receive(OMTFrameType.Video | OMTFrameType.Audio, 250, ref frame);
-                    if (!gotFrame)
-                    {
-                        if (wasLive && !recv.IsConnected())
-                        {
-                            wasLive = false;
-                            _isStreaming = false;
-                            OnStatusChanged?.Invoke("WAITING...", false, false);
-                        }
-                        continue;
-                    }
+                    recv = new OMTReceive(
+                        address,
+                        OMTFrameType.Video | OMTFrameType.Audio,
+                        OMTPreferredVideoFormat.UYVY,
+                        OMTReceiveFlags.None);
 
-                    if (frame.Type == OMTFrameType.Video && frame.Data != IntPtr.Zero && frame.Width > 0 && frame.Height > 0)
+                    OMTMediaFrame frame = default;
+                    while (!token.IsCancellationRequested && _isRunning)
                     {
-                        HandleVideo(frame);
-                        if (!wasLive || frame.Width != lastW || frame.Height != lastH)
+                        bool gotFrame = recv.Receive(OMTFrameType.Video | OMTFrameType.Audio, 250, ref frame);
+                        long nowTick = Environment.TickCount64;
+
+                        if (!gotFrame)
                         {
-                            wasLive = true;
-                            _isStreaming = true;
-                            lastW = frame.Width;
-                            lastH = frame.Height;
-                            OnStatusChanged?.Invoke($"LIVE {lastW}x{lastH}", true, false);
-                            OnLog?.Invoke($"[OMT Input] Receiving \"{address}\" ({lastW}x{lastH}, codec={(OMTCodec)frame.Codec})");
+                            if (wasLive && (!recv.IsConnected() || (nowTick - lastVideoTick) > 3000))
+                            {
+                                wasLive = false;
+                                _isStreaming = false;
+                                ClearToBlack();
+                                OnStatusChanged?.Invoke("NO SIGNAL — RETRYING...", false, false);
+                                OnLog?.Invoke($"[OMT Input] No video from \"{address}\" for 3s — reconnecting...");
+                                break;
+                            }
+                            continue;
                         }
-                    }
-                    else if (frame.Type == OMTFrameType.Audio && frame.Data != IntPtr.Zero && frame.SamplesPerChannel > 0 && frame.Channels > 0)
-                    {
-                        HandleAudio(frame);
+
+                        if (frame.Type == OMTFrameType.Video && frame.Data != IntPtr.Zero && frame.Width > 0 && frame.Height > 0)
+                        {
+                            lastVideoTick = nowTick;
+                            retryAttempt = 0;
+                            HandleVideo(frame);
+                            if (!wasLive || frame.Width != lastW || frame.Height != lastH)
+                            {
+                                wasLive = true;
+                                _isStreaming = true;
+                                lastW = frame.Width;
+                                lastH = frame.Height;
+                                OnStatusChanged?.Invoke($"LIVE {lastW}x{lastH}", true, false);
+                                OnLog?.Invoke($"[OMT Input] Receiving \"{address}\" ({lastW}x{lastH}, codec={(OMTCodec)frame.Codec})");
+                            }
+                        }
+                        else if (frame.Type == OMTFrameType.Audio && frame.Data != IntPtr.Zero && frame.SamplesPerChannel > 0 && frame.Channels > 0)
+                        {
+                            HandleAudio(frame);
+                            // Also guard against frozen video while audio continues
+                            if (wasLive && (nowTick - lastVideoTick) > 3000)
+                            {
+                                wasLive = false;
+                                _isStreaming = false;
+                                ClearToBlack();
+                                OnStatusChanged?.Invoke("NO VIDEO — RETRYING...", false, false);
+                                break;
+                            }
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                if (!token.IsCancellationRequested)
+                catch (Exception ex)
                 {
-                    OnStatusChanged?.Invoke("ERROR", false, true);
-                    OnLog?.Invoke($"[OMT Input] Error: {ex.Message}");
+                    if (!token.IsCancellationRequested)
+                    {
+                        OnStatusChanged?.Invoke("RECONNECTING...", false, true);
+                        OnLog?.Invoke($"[OMT Input] Error: {ex.Message}");
+                    }
                 }
-            }
-            finally
-            {
-                _isStreaming = false;
-                try { recv?.Dispose(); } catch { }
+                finally
+                {
+                    _isStreaming = false;
+                    try { recv?.Dispose(); } catch { }
+                }
+
+                if (token.IsCancellationRequested || !_isRunning) break;
+                int delay = backoffMs[Math.Min(retryAttempt++, backoffMs.Length - 1)];
+                try { token.WaitHandle.WaitOne(delay); } catch { break; }
             }
         }
 
@@ -229,10 +279,11 @@ namespace DecklinkSwitcher
                             int b1 = sp1[0], g1 = sp1[1], r1 = sp1[2];
                             int b2 = sp2[0], g2 = sp2[1], r2 = sp2[2];
                             int rAvg = (r1 + r2) >> 1, gAvg = (g1 + g2) >> 1, bAvg = (b1 + b2) >> 1;
-                            int Y1 = Math.Clamp(((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16, 16, 235);
-                            int U1 = Math.Clamp(((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128, 16, 240);
-                            int V1 = Math.Clamp(((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128, 16, 240);
-                            int Y2 = Math.Clamp(((66 * r2 + 129 * g2 + 25 * b2 + 128) >> 8) + 16, 16, 235);
+                            // HD BT.709 limited-range RGB -> YCbCr (matches OmtSender OMTColorSpace.BT709)
+                            int Y1 = Math.Clamp(((47 * r1 + 157 * g1 + 16 * b1 + 128) >> 8) + 16, 16, 235);
+                            int U1 = Math.Clamp(((-26 * rAvg - 86 * gAvg + 112 * bAvg + 128) >> 8) + 128, 16, 240);
+                            int V1 = Math.Clamp(((112 * rAvg - 102 * gAvg - 10 * bAvg + 128) >> 8) + 128, 16, 240);
+                            int Y2 = Math.Clamp(((47 * r2 + 157 * g2 + 16 * b2 + 128) >> 8) + 16, 16, 235);
                             dstRow32[p] = (uint)(U1 | (Y1 << 8) | (V1 << 16) | (Y2 << 24));
                         }
                     });
@@ -251,25 +302,56 @@ namespace DecklinkSwitcher
         {
             int samples = frame.SamplesPerChannel;
             int channels = frame.Channels;
+            int srcRate = frame.SampleRate > 0 ? frame.SampleRate : 48000;
             float* src = (float*)frame.Data;
             float* chL = src;
             float* chR = channels >= 2 ? src + samples : src;
 
-            short[] packet = new short[samples * 2];
+            short[] packet;
             int maxL = 0, maxR = 0;
 
-            for (int i = 0; i < samples; i++)
+            if (srcRate == 48000 || samples < 2)
             {
-                int l = (int)(chL[i] * 32767.0f);
-                int r = (int)(chR[i] * 32767.0f);
-                if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
-                if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
-                packet[i * 2] = (short)l;
-                packet[i * 2 + 1] = (short)r;
-                int absL = l < 0 ? -l : l;
-                int absR = r < 0 ? -r : r;
-                if (absL > maxL) maxL = absL;
-                if (absR > maxR) maxR = absR;
+                packet = new short[samples * 2];
+                for (int i = 0; i < samples; i++)
+                {
+                    int l = (int)(chL[i] * 32767.0f);
+                    int r = (int)(chR[i] * 32767.0f);
+                    if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+                    if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+                    packet[i * 2] = (short)l;
+                    packet[i * 2 + 1] = (short)r;
+                    int absL = l < 0 ? -l : l;
+                    int absR = r < 0 ? -r : r;
+                    if (absL > maxL) maxL = absL;
+                    if (absR > maxR) maxR = absR;
+                }
+            }
+            else
+            {
+                // Linear resample arbitrary OMT audio sample rate (e.g. 44.1 kHz, 96 kHz) to 48 kHz
+                int outSamples = Math.Max(1, (int)Math.Round(samples * 48000.0 / srcRate));
+                packet = new short[outSamples * 2];
+                double step = (double)(samples - 1) / Math.Max(1, outSamples - 1);
+                for (int i = 0; i < outSamples; i++)
+                {
+                    double pos = i * step;
+                    int idx = (int)pos;
+                    if (idx >= samples - 1) idx = samples - 2;
+                    float frac = (float)(pos - idx);
+                    float fl = chL[idx] + (chL[idx + 1] - chL[idx]) * frac;
+                    float fr = chR[idx] + (chR[idx + 1] - chR[idx]) * frac;
+                    int l = (int)(fl * 32767.0f);
+                    int r = (int)(fr * 32767.0f);
+                    if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+                    if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+                    packet[i * 2] = (short)l;
+                    packet[i * 2 + 1] = (short)r;
+                    int absL = l < 0 ? -l : l;
+                    int absR = r < 0 ? -r : r;
+                    if (absL > maxL) maxL = absL;
+                    if (absR > maxR) maxR = absR;
+                }
             }
 
             MainWindow.PushAudioPacket(AudioChannelName, packet);
