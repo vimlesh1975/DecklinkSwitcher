@@ -337,15 +337,23 @@ namespace DecklinkSwitcher
             return buf;
         }
 
+        private byte[][]? _videoRing;
+        private int _videoRingIdx;
+        public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+        private long _droppedFrames;
+
         public void PushFrame(byte[] audioBytes, byte[] uyvyBytes)
         {
             if (!IsStreaming || !_pipesReady) return;
 
             byte[]? frameCopy = null;
-            if (uyvyBytes != null && uyvyBytes.Length >= 1920 * 1080 * 2)
+            const int expectedLen = 1920 * 1080 * 2;
+            if (uyvyBytes != null && uyvyBytes.Length >= expectedLen)
             {
-                frameCopy = new byte[1920 * 1080 * 2];
-                Buffer.BlockCopy(uyvyBytes, 0, frameCopy, 0, frameCopy.Length);
+                if (_videoRing == null)
+                    _videoRing = new[] { new byte[expectedLen], new byte[expectedLen], new byte[expectedLen], new byte[expectedLen] };
+                frameCopy = _videoRing[_videoRingIdx++ & 3];
+                Buffer.BlockCopy(uyvyBytes, 0, frameCopy, 0, expectedLen);
                 _latestVideoFrame = frameCopy;
             }
 
@@ -358,7 +366,11 @@ namespace DecklinkSwitcher
                 if (vFrame == null) return; // Wait until first video frame arrives so A/V start at t=0 together
 
                 // Avoid unbounded drift if FFmpeg stalls temporarily
-                if (_audioQueue.Count >= 120 || _videoQueue.Count >= 20) return;
+                if (_audioQueue.Count >= 120 || _videoQueue.Count >= 20)
+                {
+                    Interlocked.Increment(ref _droppedFrames);
+                    return;
+                }
 
                 if (_audioQueue.TryAdd(audioBytes))
                 {

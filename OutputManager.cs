@@ -33,6 +33,9 @@ namespace DecklinkSwitcher
 
         private static byte[][]? _ndiBgraRing;
         private static int _ndiBgraRingIdx = 0;
+        private static byte[][]? _omtBgraRing;
+        private static int _omtBgraRingIdx = 0;
+        private static byte[]? _fullscreenUyvyScratch;
 
         public static bool NeedsCleanFeedSnapshot()
         {
@@ -141,9 +144,14 @@ namespace DecklinkSwitcher
                         if (MainWindow.OmtOut.FillKeyAlphaMode)
                         {
                             byte[] srcBgra = ProgramCompositor.RenderOverlaysBgra1080();
-                            byte[] copyBgra = new byte[srcBgra.Length];
-                            Buffer.BlockCopy(srcBgra, 0, copyBgra, 0, srcBgra.Length);
-                            MainWindow.OmtOut.PushFrame(audBytes, copyBgra);
+                            if (_omtBgraRing == null)
+                            {
+                                _omtBgraRing = new byte[4][];
+                                for (int r = 0; r < 4; r++) _omtBgraRing[r] = new byte[1920 * 1080 * 4];
+                            }
+                            int idx = (_omtBgraRingIdx++) & 3;
+                            Buffer.BlockCopy(srcBgra, 0, _omtBgraRing[idx], 0, srcBgra.Length);
+                            MainWindow.OmtOut.PushFrame(audBytes, _omtBgraRing[idx]);
                         }
                         else
                         {
@@ -173,23 +181,37 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        if (MainWindow._fullscreenBgraBuffer == null || MainWindow._fullscreenBgraBuffer.Length != 1920 * 1080 * 4)
-                            MainWindow._fullscreenBgraBuffer = new byte[1920 * 1080 * 4];
+                        if (_fullscreenUyvyScratch == null || _fullscreenUyvyScratch.Length != uyvyBytes.Length)
+                            _fullscreenUyvyScratch = new byte[uyvyBytes.Length];
+                        Buffer.BlockCopy(uyvyBytes, 0, _fullscreenUyvyScratch, 0, uyvyBytes.Length);
 
-                        SourceManager.ConvertUyvy1080ToBgra1080(uyvyBytes, MainWindow._fullscreenBgraBuffer);
-
-                        Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                        System.Threading.Tasks.Task.Run(() =>
                         {
                             try
                             {
-                                MainWindow.FullscreenBitmap?.WritePixels(new Int32Rect(0, 0, 1920, 1080), MainWindow._fullscreenBgraBuffer, 1920 * 4, 0);
+                                if (MainWindow._fullscreenBgraBuffer == null || MainWindow._fullscreenBgraBuffer.Length != 1920 * 1080 * 4)
+                                    MainWindow._fullscreenBgraBuffer = new byte[1920 * 1080 * 4];
+
+                                SourceManager.ConvertUyvy1080ToBgra1080(_fullscreenUyvyScratch, MainWindow._fullscreenBgraBuffer);
+
+                                Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    try
+                                    {
+                                        MainWindow.FullscreenBitmap?.WritePixels(new Int32Rect(0, 0, 1920, 1080), MainWindow._fullscreenBgraBuffer, 1920 * 4, 0);
+                                    }
+                                    catch { }
+                                    finally
+                                    {
+                                        Interlocked.Exchange(ref MainWindow._fullscreenFramePending, 0);
+                                    }
+                                }), System.Windows.Threading.DispatcherPriority.Render);
                             }
-                            catch { }
-                            finally
+                            catch
                             {
                                 Interlocked.Exchange(ref MainWindow._fullscreenFramePending, 0);
                             }
-                        }), System.Windows.Threading.DispatcherPriority.Render);
+                        });
                     }
                     catch
                     {

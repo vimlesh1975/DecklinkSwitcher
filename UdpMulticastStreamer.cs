@@ -195,18 +195,29 @@ namespace DecklinkSwitcher
             }
         }
 
+        private byte[][]? _videoRing;
+        private int _videoRingIdx;
+        public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+        private long _droppedFrames;
+
         public void PushFrame(byte[] audioBytes, byte[] uyvyBytes)
         {
             if (!IsStreaming) return;
-            if (uyvyBytes != null && uyvyBytes.Length >= _width * _height * 2)
+            int expectedLen = _width * _height * 2;
+            if (uyvyBytes != null && uyvyBytes.Length >= expectedLen)
             {
-                byte[] copy = new byte[_width * _height * 2];
-                Buffer.BlockCopy(uyvyBytes, 0, copy, 0, copy.Length);
-                _latestVideoFrame = copy;
+                if (_videoRing == null || _videoRing[0].Length != expectedLen)
+                    _videoRing = new[] { new byte[expectedLen], new byte[expectedLen] };
+                byte[] slot = _videoRing[_videoRingIdx++ & 1];
+                Buffer.BlockCopy(uyvyBytes, 0, slot, 0, expectedLen);
+                _latestVideoFrame = slot;
             }
-            if (audioBytes != null && audioBytes.Length > 0 && _audioQueue.Count < 180)
+            if (audioBytes != null && audioBytes.Length > 0)
             {
-                _audioQueue.TryAdd(audioBytes);
+                if (_audioQueue.Count < 180)
+                    _audioQueue.TryAdd(audioBytes);
+                else
+                    Interlocked.Increment(ref _droppedFrames);
             }
         }
 

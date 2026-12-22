@@ -108,7 +108,15 @@ namespace DecklinkSwitcher
                     // 2. Register in global SpoutSenderNames map
                     RegisterSenderName(_senderName);
 
+                    int uyvyLen = _width * _height * 2;
+                    _uyvyRing = new[] { new byte[uyvyLen], new byte[uyvyLen] };
+                    _latestUyvySlot = null;
+                    _framePending = 0;
+                    _droppedFrames = 0;
+                    _workerCts = new CancellationTokenSource();
+                    _frameSignal.Reset();
                     _isRunning = true;
+                    _workerTask = Task.Run(() => WorkerLoop(_workerCts.Token), _workerCts.Token);
                     OnLog?.Invoke($"[Spout2] Started sender \"{_senderName}\" ({_width}x{_height}, handle=0x{_sharedHandle.ToInt64():X})");
                     return true;
                 }
@@ -122,34 +130,66 @@ namespace DecklinkSwitcher
             }
         }
 
-        public unsafe void PushFrame(byte[] uyvyBytes)
+        private byte[][]? _uyvyRing;
+        private int _uyvyRingIdx;
+        private volatile byte[]? _latestUyvySlot;
+        private int _framePending;
+        private long _droppedFrames;
+        public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+        private readonly AutoResetEvent _frameSignal = new(false);
+        private CancellationTokenSource? _workerCts;
+        private Task? _workerTask;
+
+        public void PushFrame(byte[] uyvyBytes)
         {
-            if (!_isRunning || uyvyBytes == null || uyvyBytes.Length < _width * _height * 2) return;
+            int expectedLen = _width * _height * 2;
+            if (!_isRunning || uyvyBytes == null || uyvyBytes.Length < expectedLen || _uyvyRing == null) return;
 
-            lock (_lock)
+            if (Interlocked.Exchange(ref _framePending, 1) == 1)
+                Interlocked.Increment(ref _droppedFrames);
+
+            byte[] slot = _uyvyRing[_uyvyRingIdx++ & 1];
+            Buffer.BlockCopy(uyvyBytes, 0, slot, 0, expectedLen);
+            _latestUyvySlot = slot;
+            _frameSignal.Set();
+        }
+
+        private unsafe void WorkerLoop(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested && _isRunning)
             {
-                if (!_isRunning || _context == null || _sharedTex == null || _bgraBuffer == null) return;
+                if (!_frameSignal.WaitOne(100)) continue;
+                if (ct.IsCancellationRequested || !_isRunning) break;
 
-                try
+                Interlocked.Exchange(ref _framePending, 0);
+                byte[]? uyvyBytes = _latestUyvySlot;
+                if (uyvyBytes == null) continue;
+
+                lock (_lock)
                 {
-                    MainWindow.ConvertUyvy1080ToBgra1080(uyvyBytes, _bgraBuffer);
+                    if (!_isRunning || _context == null || _sharedTex == null || _bgraBuffer == null) return;
 
-                    bool acquired = false;
                     try
                     {
-                        acquired = _senderMutex?.WaitOne(5) ?? false;
-                        fixed (byte* pBgra = _bgraBuffer)
+                        MainWindow.ConvertUyvy1080ToBgra1080(uyvyBytes, _bgraBuffer);
+
+                        bool acquired = false;
+                        try
                         {
-                            _context.UpdateSubresource(_sharedTex, 0, null, (IntPtr)pBgra, (uint)(_width * 4), 0);
-                            _context.Flush();
+                            acquired = _senderMutex?.WaitOne(5) ?? false;
+                            fixed (byte* pBgra = _bgraBuffer)
+                            {
+                                _context.UpdateSubresource(_sharedTex, 0, null, (IntPtr)pBgra, (uint)(_width * 4), 0);
+                                _context.Flush();
+                            }
+                        }
+                        finally
+                        {
+                            if (acquired) _senderMutex?.ReleaseMutex();
                         }
                     }
-                    finally
-                    {
-                        if (acquired) _senderMutex?.ReleaseMutex();
-                    }
+                    catch { }
                 }
-                catch { }
             }
         }
 
@@ -225,10 +265,17 @@ namespace DecklinkSwitcher
 
         public void Stop()
         {
+            _isRunning = false;
+            try { _workerCts?.Cancel(); } catch { }
+            try { _frameSignal.Set(); } catch { }
+            try { _workerTask?.Wait(500); } catch { }
+            try { _workerCts?.Dispose(); } catch { }
+            _workerCts = null;
+            _workerTask = null;
+
             lock (_lock)
             {
-                if (!_isRunning && _device == null) return;
-                _isRunning = false;
+                if (_device == null) return;
                 UnregisterSenderName(_senderName);
                 CleanupLocked();
                 OnLog?.Invoke($"[Spout2] Stopped sender \"{_senderName}\".");

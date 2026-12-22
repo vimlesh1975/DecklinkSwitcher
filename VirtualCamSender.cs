@@ -102,7 +102,15 @@ namespace DecklinkSwitcher
                     Thread.MemoryBarrier();
                     _view.Write(8, QueueStateReady);
 
+                    int uyvyLen = width * height * 2;
+                    _uyvyRing = new[] { new byte[uyvyLen], new byte[uyvyLen] };
+                    _latestUyvySlot = null;
+                    _framePending = 0;
+                    _droppedFrames = 0;
+                    _workerCts = new CancellationTokenSource();
+                    _frameSignal.Reset();
                     _isRunning = true;
+                    _workerTask = Task.Run(() => WorkerLoop(_workerCts.Token), _workerCts.Token);
                     OnLog?.Invoke($"[VirtualCam] Started ({width}x{height} @ {fps}fps NV12 -> {DefaultFriendlyName})");
                     return true;
                 }
@@ -116,53 +124,86 @@ namespace DecklinkSwitcher
             }
         }
 
+        private byte[][]? _uyvyRing;
+        private int _uyvyRingIdx;
+        private volatile byte[]? _latestUyvySlot;
+        private int _framePending;
+        private long _droppedFrames;
+        public long DroppedFrames => Interlocked.Read(ref _droppedFrames);
+        private readonly AutoResetEvent _frameSignal = new(false);
+        private CancellationTokenSource? _workerCts;
+        private Task? _workerTask;
+
         public void PushFrame(byte[] uyvyBytes)
         {
             if (!_isRunning || uyvyBytes == null) return;
 
             int expectedUyvyLen = _width * _height * 2;
-            if (uyvyBytes.Length < expectedUyvyLen) return;
+            if (uyvyBytes.Length < expectedUyvyLen || _uyvyRing == null) return;
 
-            lock (_lock)
+            if (Interlocked.Exchange(ref _framePending, 1) == 1)
             {
-                if (!_isRunning || _view == null) return;
+                Interlocked.Increment(ref _droppedFrames);
+            }
 
-                try
+            byte[] slot = _uyvyRing[_uyvyRingIdx++ & 1];
+            Buffer.BlockCopy(uyvyBytes, 0, slot, 0, expectedUyvyLen);
+            _latestUyvySlot = slot;
+            _frameSignal.Set();
+        }
+
+        private void WorkerLoop(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested && _isRunning)
+            {
+                if (!_frameSignal.WaitOne(100)) continue;
+                if (ct.IsCancellationRequested || !_isRunning) break;
+
+                Interlocked.Exchange(ref _framePending, 0);
+                byte[]? uyvyBytes = _latestUyvySlot;
+                if (uyvyBytes == null) continue;
+
+                lock (_lock)
                 {
-                    uint nextIdx = _writeIdx + 1;
-                    uint slotOffset = _offsets[nextIdx % 3];
+                    if (!_isRunning || _view == null) return;
 
-                    long elapsedTicks = Stopwatch.GetTimestamp() - _startTimestamp;
-                    ulong timestamp100Ns = (ulong)((double)elapsedTicks * 10_000_000.0 / Stopwatch.Frequency);
-                    _view.Write(slotOffset, timestamp100Ns);
-
-                    unsafe
+                    try
                     {
-                        byte* dstBase = null;
-                        _view.SafeMemoryMappedViewHandle.AcquirePointer(ref dstBase);
-                        try
-                        {
-                            byte* dstY = dstBase + slotOffset + FrameHeaderSize;
-                            byte* dstUV = dstY + (_width * _height);
+                        uint nextIdx = _writeIdx + 1;
+                        uint slotOffset = _offsets[nextIdx % 3];
 
-                            fixed (byte* srcBase = uyvyBytes)
+                        long elapsedTicks = Stopwatch.GetTimestamp() - _startTimestamp;
+                        ulong timestamp100Ns = (ulong)((double)elapsedTicks * 10_000_000.0 / Stopwatch.Frequency);
+                        _view.Write(slotOffset, timestamp100Ns);
+
+                        unsafe
+                        {
+                            byte* dstBase = null;
+                            _view.SafeMemoryMappedViewHandle.AcquirePointer(ref dstBase);
+                            try
                             {
-                                ConvertUyvyToNv12(srcBase, dstY, dstUV, _width, _height, MirrorHorizontal);
+                                byte* dstY = dstBase + slotOffset + FrameHeaderSize;
+                                byte* dstUV = dstY + (_width * _height);
+
+                                fixed (byte* srcBase = uyvyBytes)
+                                {
+                                    ConvertUyvyToNv12(srcBase, dstY, dstUV, _width, _height, MirrorHorizontal);
+                                }
+                            }
+                            finally
+                            {
+                                _view.SafeMemoryMappedViewHandle.ReleasePointer();
                             }
                         }
-                        finally
-                        {
-                            _view.SafeMemoryMappedViewHandle.ReleasePointer();
-                        }
-                    }
 
-                    Thread.MemoryBarrier();
-                    _writeIdx = nextIdx;
-                    _view.Write(0, _writeIdx);
-                }
-                catch (Exception ex)
-                {
-                    OnLog?.Invoke($"[VirtualCam] Frame push error: {ex.Message}");
+                        Thread.MemoryBarrier();
+                        _writeIdx = nextIdx;
+                        _view.Write(0, _writeIdx);
+                    }
+                    catch (Exception ex)
+                    {
+                        OnLog?.Invoke($"[VirtualCam] Frame push error: {ex.Message}");
+                    }
                 }
             }
         }
@@ -215,10 +256,17 @@ namespace DecklinkSwitcher
 
         public void Stop()
         {
+            _isRunning = false;
+            try { _workerCts?.Cancel(); } catch { }
+            try { _frameSignal.Set(); } catch { }
+            try { _workerTask?.Wait(500); } catch { }
+            try { _workerCts?.Dispose(); } catch { }
+            _workerCts = null;
+            _workerTask = null;
+
             lock (_lock)
             {
-                if (!_isRunning && _mmf == null) return;
-                _isRunning = false;
+                if (_mmf == null) return;
                 try
                 {
                     _view?.Write(8, QueueStateStopping);
