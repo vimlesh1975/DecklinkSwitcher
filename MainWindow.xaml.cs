@@ -1149,61 +1149,69 @@ namespace DecklinkSwitcher
                 "Stopping active streams & recordings...");
             closingSplash.Show();
 
-            // Run the cleanup in the background, then fully exit
-            Task.Run(() =>
+            // Run cleanup in parallel with strict time bounds so shutdown finishes in ~1-2s
+            // while still flushing active recordings and releasing DeckLink hardware cleanly.
+            Task.Run(async () =>
             {
-                try { if (YtStreamer.IsStreaming) YtStreamer.Stop(); } catch { }
-                try { if (YtStreamer2.IsStreaming) YtStreamer2.Stop(); } catch { }
-                try { if (FbStreamer.IsStreaming) FbStreamer.Stop(); } catch { }
-                try { if (LclRecorder.IsRecording) LclRecorder.Stop(); } catch { }
-                try { if (IsoRecorder.IsRecording) IsoRecorder.Stop(); } catch { }
-                try { if (NdiOut.IsRunning) NdiOut.Stop(); } catch { }
-                try { if (VirtualCamOut.IsRunning) VirtualCamOut.Stop(); } catch { }
-                try { SpoutOut.Stop(); } catch { }
-                try { UdpOut.Stop(); } catch { }
-                try { HlsOut.Dispose(); } catch { }
-                try { ReplayEngine.Dispose(); } catch { }
-                try { if (SrtOut.IsStreaming) SrtOut.Stop(); } catch { }
-
-                closingSplash.SetStatus("Releasing DeckLink, webcam & screen capture...");
                 _syntheticCts?.Cancel();
-                foreach (var input in DynamicInputs)
+
+                // Phase 1: Critical graceful stops (recordings must finalize moov/trailer; DeckLink hardware release)
+                var criticalTasks = new List<Task>();
+                if (LclRecorder.IsRecording) criticalTasks.Add(Task.Run(() => { try { LclRecorder.Stop(); } catch { } }));
+                if (IsoRecorder.IsRecording) criticalTasks.Add(Task.Run(() => { try { IsoRecorder.Stop(); } catch { } }));
+                if (YtStreamer.IsStreaming) criticalTasks.Add(Task.Run(() => { try { YtStreamer.Stop(); } catch { } }));
+                if (YtStreamer2.IsStreaming) criticalTasks.Add(Task.Run(() => { try { YtStreamer2.Stop(); } catch { } }));
+                if (FbStreamer.IsStreaming) criticalTasks.Add(Task.Run(() => { try { FbStreamer.Stop(); } catch { } }));
+                if (SrtOut.IsStreaming) criticalTasks.Add(Task.Run(() => { try { SrtOut.Stop(); } catch { } }));
+                if (NdiOut.IsRunning) criticalTasks.Add(Task.Run(() => { try { NdiOut.Stop(); } catch { } }));
+                if (OmtOut.IsRunning) criticalTasks.Add(Task.Run(() => { try { OmtOut.Stop(); } catch { } }));
+                if (VirtualCamOut.IsRunning) criticalTasks.Add(Task.Run(() => { try { VirtualCamOut.Stop(); } catch { } }));
+                criticalTasks.Add(Task.Run(() => { try { SpoutOut.Stop(); } catch { } }));
+                criticalTasks.Add(Task.Run(() => { try { UdpOut.Stop(); } catch { } }));
+                criticalTasks.Add(Task.Run(() => { try { HlsOut.Dispose(); } catch { } }));
+                criticalTasks.Add(Task.Run(() => { try { ReplayEngine.Dispose(); } catch { } }));
+                criticalTasks.Add(Task.Run(() =>
                 {
-                    if (input.Device != null) input.Device.StopCapture();
-                }
-                foreach (var cam in DynamicWebcams)
-                {
-                    cam.Source?.Dispose();
-                }
-                foreach (var scr in DynamicScreens)
-                {
-                    scr.Context?.Dispose();
-                }
-                if (_activeOutput != null) _activeOutput.StopPlayback();
+                    foreach (var input in DynamicInputs)
+                        try { input.Device?.StopCapture(); } catch { }
+                    try { _activeOutput?.StopPlayback(); } catch { }
+                }));
+
+                if (criticalTasks.Count > 0)
+                    await Task.WhenAny(Task.WhenAll(criticalTasks), Task.Delay(2500));
 
                 closingSplash.SetStatus("Shutting down media, browser & audio engines...");
-                if (_mediaSource != null) _mediaSource.Dispose();
-                if (_youtubeSource != null) _youtubeSource.Dispose();
-                if (_srtSource != null) _srtSource.Dispose();
-                try { _ndiSource?.Dispose(); } catch { }
-                try { _spout2Source?.Dispose(); } catch { }
-                try { _omtSource?.Dispose(); } catch { }
-                try { _ndiOverlaySource?.Dispose(); } catch { }
-                try { _omtOverlaySource?.Dispose(); } catch { }
-                if (_htmlSource != null) _htmlSource.Dispose();
-                if (_htmlOverlaySource != null) _htmlOverlaySource.Dispose();
-                HtmlBrowserSource.ShutdownCef();
-                _systemAudioSource?.Dispose();
-                try { _webRemoteServer?.Dispose(); } catch { }
-                try { _voiceController?.Dispose(); } catch { }
-            try { CaptionsEngine.Dispose(); } catch { }
-            try { _recordingsBrowserServer?.Dispose(); } catch { }
-                try { _mainMicInput?.Dispose(); } catch { }
-                foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
-                SystemAudioPlayer.Shutdown();
+
+                // Phase 2: Parallel non-critical teardown with 1.5s hard cap
+                var teardownTasks = new List<Task>
+                {
+                    Task.Run(() => { foreach (var cam in DynamicWebcams) try { cam.Source?.Dispose(); } catch { } }),
+                    Task.Run(() => { foreach (var scr in DynamicScreens) try { scr.Context?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _mediaSource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _youtubeSource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _srtSource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _ndiSource?.Dispose(); } catch { } try { _ndiOverlaySource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _spout2Source?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _omtSource?.Dispose(); } catch { } try { _omtOverlaySource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _htmlSource?.Dispose(); } catch { } try { _htmlOverlaySource?.Dispose(); } catch { } try { HtmlBrowserSource.ShutdownCef(); } catch { } }),
+                    Task.Run(() => { try { DisposeExtraSources(); } catch { } }),
+                    Task.Run(() => { try { _webRemoteServer?.Dispose(); } catch { } try { _recordingsBrowserServer?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _voiceController?.Dispose(); } catch { } try { CaptionsEngine.Dispose(); } catch { } }),
+                    Task.Run(() =>
+                    {
+                        try { _systemAudioSource?.Dispose(); } catch { }
+                        try { _mainMicInput?.Dispose(); } catch { }
+                        foreach (var mic in _activeMics) { try { mic.Dispose(); } catch { } }
+                        try { SystemAudioPlayer.Shutdown(); } catch { }
+                    })
+                };
+
+                await Task.WhenAny(Task.WhenAll(teardownTasks), Task.Delay(1500));
+
                 try { timeEndPeriod(1); } catch { }
                 Log("Resources released.");
-                try { Dispatcher.Invoke(() => closingSplash.Close()); } catch { }
+                try { Dispatcher.BeginInvoke(() => { try { closingSplash.Close(); } catch { } }); } catch { }
+                await Task.Delay(50);
                 Environment.Exit(0);
             });
         }
