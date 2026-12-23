@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+
+namespace DecklinkSwitcher
+{
+    /// <summary>
+    /// Dedicated Background Music (BGM) Bed Player producing 48 kHz 16-bit stereo PCM
+    /// mixed directly into PGM audio with smooth Fade In / Fade Out, folder loop, shuffle, and Mic Auto-Ducking.
+    /// </summary>
+    public sealed class BgmPlayerEngine : IDisposable
+    {
+        private readonly object _lock = new();
+        private readonly List<string> _tracks = new();
+        private int _currentIndex = -1;
+        private short[]? _currentPcm;
+        private int _cursor;
+
+        public bool IsPlaying { get; private set; }
+        public bool Loop { get; set; } = true;
+        public bool Shuffle { get; set; } = false;
+        public bool AutoDuckUnderMic { get; set; } = true;
+        public float Volume { get; set; } = 0.45f;
+
+        private float _fadeGain = 1.0f;
+        private float _fadeTarget = 1.0f;
+        private float _fadeStepPerSample = 0f;
+        private bool _pauseAfterFadeOut;
+        private readonly Random _rng = new();
+
+        public event Action? OnStateChanged;
+
+        private static readonly HashSet<string> SupportedExts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".mp3", ".wav", ".m4a", ".wma", ".aac", ".flac", ".aiff"
+        };
+
+        public IReadOnlyList<string> Tracks { get { lock (_lock) return _tracks.ToList(); } }
+        public int CurrentIndex { get { lock (_lock) return _currentIndex; } }
+        public string CurrentTrackName
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    if (_currentIndex >= 0 && _currentIndex < _tracks.Count)
+                        return Path.GetFileName(_tracks[_currentIndex]);
+                    return "No Music Loaded";
+                }
+            }
+        }
+
+        public void LoadFolder(string folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) return;
+            var files = Directory.EnumerateFiles(folderPath)
+                .Where(f => SupportedExts.Contains(Path.GetExtension(f)))
+                .OrderBy(Path.GetFileName)
+                .ToList();
+            if (files.Count == 0) return;
+
+            lock (_lock)
+            {
+                _tracks.Clear();
+                _tracks.AddRange(files);
+                _currentIndex = 0;
+                LoadTrackLocked(0);
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void AddFiles(IEnumerable<string> files)
+        {
+            var valid = files.Where(f => File.Exists(f) && SupportedExts.Contains(Path.GetExtension(f))).ToList();
+            if (valid.Count == 0) return;
+            lock (_lock)
+            {
+                bool wasEmpty = _tracks.Count == 0;
+                _tracks.AddRange(valid);
+                if (wasEmpty)
+                {
+                    _currentIndex = 0;
+                    LoadTrackLocked(0);
+                }
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void ClearTracks()
+        {
+            lock (_lock)
+            {
+                IsPlaying = false;
+                _tracks.Clear();
+                _currentIndex = -1;
+                _currentPcm = null;
+                _cursor = 0;
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void SelectTrack(int index, bool autoPlay = true)
+        {
+            lock (_lock)
+            {
+                if (index < 0 || index >= _tracks.Count) return;
+                _currentIndex = index;
+                LoadTrackLocked(index);
+                if (autoPlay)
+                {
+                    IsPlaying = true;
+                    _fadeGain = 1.0f;
+                    _fadeTarget = 1.0f;
+                    _fadeStepPerSample = 0f;
+                    _pauseAfterFadeOut = false;
+                }
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void PlayPause()
+        {
+            lock (_lock)
+            {
+                if (_tracks.Count == 0) return;
+                if (_currentPcm == null && _currentIndex >= 0) LoadTrackLocked(_currentIndex);
+                IsPlaying = !IsPlaying;
+                if (IsPlaying)
+                {
+                    _fadeTarget = 1.0f;
+                    _fadeGain = Math.Max(_fadeGain, 0.05f);
+                    _fadeStepPerSample = 1.0f / (48000f * 0.15f); // 150ms soft start
+                    _pauseAfterFadeOut = false;
+                }
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void FadeIn(float seconds = 2.0f)
+        {
+            lock (_lock)
+            {
+                if (_tracks.Count == 0) return;
+                if (_currentPcm == null && _currentIndex >= 0) LoadTrackLocked(_currentIndex);
+                IsPlaying = true;
+                _fadeGain = 0.0f;
+                _fadeTarget = 1.0f;
+                _fadeStepPerSample = 1.0f / (48000f * Math.Clamp(seconds, 0.2f, 10.0f));
+                _pauseAfterFadeOut = false;
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void FadeOut(float seconds = 2.0f)
+        {
+            lock (_lock)
+            {
+                if (!IsPlaying) return;
+                _fadeTarget = 0.0f;
+                _fadeStepPerSample = -1.0f / (48000f * Math.Clamp(seconds, 0.2f, 10.0f));
+                _pauseAfterFadeOut = true;
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void NextTrack()
+        {
+            lock (_lock)
+            {
+                if (_tracks.Count == 0) return;
+                int next = Shuffle && _tracks.Count > 1
+                    ? _rng.Next(_tracks.Count)
+                    : (_currentIndex + 1) % _tracks.Count;
+                _currentIndex = next;
+                LoadTrackLocked(next);
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        public void PrevTrack()
+        {
+            lock (_lock)
+            {
+                if (_tracks.Count == 0) return;
+                int prev = (_currentIndex - 1 + _tracks.Count) % _tracks.Count;
+                _currentIndex = prev;
+                LoadTrackLocked(prev);
+            }
+            OnStateChanged?.Invoke();
+        }
+
+        private void LoadTrackLocked(int index)
+        {
+            _currentPcm = null;
+            _cursor = 0;
+            if (index < 0 || index >= _tracks.Count) return;
+            try
+            {
+                using var reader = new AudioFileReader(_tracks[index]);
+                ISampleProvider sp = reader;
+                if (sp.WaveFormat.Channels == 1)
+                    sp = new MonoToStereoSampleProvider(sp);
+                if (sp.WaveFormat.SampleRate != 48000)
+                    sp = new WdlResamplingSampleProvider(sp, 48000);
+
+                var pcm = new List<short>(48000 * 2 * 60);
+                float[] buf = new float[8192];
+                int read;
+                while ((read = sp.Read(buf.AsSpan())) > 0)
+                {
+                    for (int i = 0; i < read; i++)
+                        pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
+                }
+                _currentPcm = pcm.ToArray();
+            }
+            catch
+            {
+                _currentPcm = null;
+            }
+        }
+
+        public void MixInto(int[] destination, int totalSamples, float duckStart, float duckEnd)
+        {
+            bool notify = false;
+            lock (_lock)
+            {
+                if (!IsPlaying || _currentPcm == null || _currentPcm.Length < 2) return;
+
+                int frames = totalSamples / 2;
+                float vol = Math.Clamp(Volume, 0f, 1.5f);
+
+                for (int f = 0; f < frames; f++)
+                {
+                    if (_fadeStepPerSample != 0f)
+                    {
+                        _fadeGain += _fadeStepPerSample;
+                        if ((_fadeStepPerSample > 0f && _fadeGain >= _fadeTarget) ||
+                            (_fadeStepPerSample < 0f && _fadeGain <= _fadeTarget))
+                        {
+                            _fadeGain = _fadeTarget;
+                            _fadeStepPerSample = 0f;
+                            if (_pauseAfterFadeOut && _fadeGain <= 0.001f)
+                            {
+                                IsPlaying = false;
+                                _pauseAfterFadeOut = false;
+                                notify = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (_cursor + 1 >= _currentPcm.Length)
+                    {
+                        if (_tracks.Count > 1)
+                        {
+                            int next = Shuffle ? _rng.Next(_tracks.Count) : (_currentIndex + 1);
+                            if (next >= _tracks.Count)
+                            {
+                                if (!Loop) { IsPlaying = false; notify = true; break; }
+                                next = 0;
+                            }
+                            _currentIndex = next;
+                            LoadTrackLocked(next);
+                            notify = true;
+                            if (_currentPcm == null || _currentPcm.Length < 2) break;
+                        }
+                        else if (Loop)
+                        {
+                            _cursor = 0;
+                        }
+                        else
+                        {
+                            IsPlaying = false;
+                            notify = true;
+                            break;
+                        }
+                    }
+
+                    float duck = AutoDuckUnderMic ? (duckStart + (duckEnd - duckStart) * (f / (float)Math.Max(1, frames))) : 1.0f;
+                    float g = vol * _fadeGain * duck;
+                    int dstIdx = f * 2;
+                    destination[dstIdx] += (int)(_currentPcm[_cursor++] * g);
+                    destination[dstIdx + 1] += (int)(_currentPcm[_cursor++] * g);
+                }
+            }
+
+            if (notify) OnStateChanged?.Invoke();
+        }
+
+        public void Dispose()
+        {
+            ClearTracks();
+        }
+    }
+
+    public sealed class BgmPlayerWindow : Window
+    {
+        private readonly BgmPlayerEngine _bgm;
+        private readonly TextBlock _txtNowPlaying;
+        private readonly ListBox _lstTracks;
+        private readonly Button _btnPlay;
+        private readonly TextBlock _txtVol;
+
+        public BgmPlayerWindow(BgmPlayerEngine bgm)
+        {
+            _bgm = bgm;
+
+            Title = "🎵 Background Music (BGM) Bed Player";
+            Width = 520;
+            Height = 460;
+            MinWidth = 440;
+            MinHeight = 360;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 20, 30));
+            Foreground = System.Windows.Media.Brushes.White;
+
+            var root = new DockPanel { Margin = new Thickness(12) };
+
+            // Top: Load Folder / Add Files / Clear
+            var topBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            Button MakeBtn(string text, byte r, byte g, byte b, RoutedEventHandler onClick)
+            {
+                var btn = new Button
+                {
+                    Content = text, Height = 28, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 0),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b)),
+                    Foreground = System.Windows.Media.Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold,
+                    BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                };
+                btn.Click += onClick;
+                return btn;
+            }
+
+            topBar.Children.Add(MakeBtn("📁 Load Music Folder...", 14, 116, 144, (_, __) =>
+            {
+                using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Select Background Music Folder" };
+                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK) _bgm.LoadFolder(dlg.SelectedPath);
+            }));
+            topBar.Children.Add(MakeBtn("+ Add Files...", 37, 99, 235, (_, __) =>
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Multiselect = true,
+                    Filter = "Audio Files (*.mp3;*.wav;*.m4a;*.flac;*.aac)|*.mp3;*.wav;*.m4a;*.flac;*.aac|All Files (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) == true) _bgm.AddFiles(dlg.FileNames);
+            }));
+            topBar.Children.Add(MakeBtn("🗑 Clear", 127, 29, 29, (_, __) => _bgm.ClearTracks()));
+            DockPanel.SetDock(topBar, Dock.Top);
+            root.Children.Add(topBar);
+
+            // Bottom: Transport + Fade In/Out + Volume + Ducking
+            var controls = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            _txtNowPlaying = new TextBlock
+            {
+                Text = _bgm.CurrentTrackName,
+                FontSize = 13, FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                Margin = new Thickness(0, 0, 0, 8),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            controls.Children.Add(_txtNowPlaying);
+
+            var transport = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            transport.Children.Add(MakeBtn("⏮", 51, 65, 85, (_, __) => _bgm.PrevTrack()));
+            _btnPlay = MakeBtn("▶ Play", 22, 163, 74, (_, __) => _bgm.PlayPause());
+            transport.Children.Add(_btnPlay);
+            transport.Children.Add(MakeBtn("⏭", 51, 65, 85, (_, __) => _bgm.NextTrack()));
+            transport.Children.Add(MakeBtn("📈 Fade In (2s)", 30, 64, 175, (_, __) => _bgm.FadeIn(2.0f)));
+            transport.Children.Add(MakeBtn("📉 Fade Out (2s)", 180, 83, 9, (_, __) => _bgm.FadeOut(2.0f)));
+            controls.Children.Add(transport);
+
+            var volRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            _txtVol = new TextBlock { Text = $"{Math.Round(_bgm.Volume * 100)}%", Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontSize = 11 };
+            DockPanel.SetDock(_txtVol, Dock.Right);
+            volRow.Children.Add(_txtVol);
+            volRow.Children.Add(new TextBlock { Text = "BGM Level:", Width = 74, VerticalAlignment = VerticalAlignment.Center, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
+            var sldVol = new Slider { Minimum = 0, Maximum = 1.5, Value = _bgm.Volume, VerticalAlignment = VerticalAlignment.Center };
+            sldVol.ValueChanged += (_, e) => { _bgm.Volume = (float)e.NewValue; _txtVol.Text = $"{Math.Round(e.NewValue * 100)}%"; };
+            volRow.Children.Add(sldVol);
+            controls.Children.Add(volRow);
+
+            var optRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var chkDuck = new CheckBox { Content = "Auto-Duck under Mic", IsChecked = _bgm.AutoDuckUnderMic, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 231, 183)), Margin = new Thickness(0, 0, 14, 0), FontSize = 11 };
+            chkDuck.Checked += (_, __) => _bgm.AutoDuckUnderMic = true;
+            chkDuck.Unchecked += (_, __) => _bgm.AutoDuckUnderMic = false;
+            var chkLoop = new CheckBox { Content = "Loop", IsChecked = _bgm.Loop, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 14, 0), FontSize = 11 };
+            chkLoop.Checked += (_, __) => _bgm.Loop = true;
+            chkLoop.Unchecked += (_, __) => _bgm.Loop = false;
+            var chkShuffle = new CheckBox { Content = "Shuffle", IsChecked = _bgm.Shuffle, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11 };
+            chkShuffle.Checked += (_, __) => _bgm.Shuffle = true;
+            chkShuffle.Unchecked += (_, __) => _bgm.Shuffle = false;
+            optRow.Children.Add(chkDuck);
+            optRow.Children.Add(chkLoop);
+            optRow.Children.Add(chkShuffle);
+            controls.Children.Add(optRow);
+
+            DockPanel.SetDock(controls, Dock.Bottom);
+            root.Children.Add(controls);
+
+            // Center: Playlist
+            _lstTracks = new ListBox
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 15, 24)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(42, 52, 74)),
+                FontSize = 11.5
+            };
+            _lstTracks.MouseDoubleClick += (_, __) =>
+            {
+                if (_lstTracks.SelectedIndex >= 0) _bgm.SelectTrack(_lstTracks.SelectedIndex, true);
+            };
+            root.Children.Add(_lstTracks);
+
+            Content = root;
+            _bgm.OnStateChanged += OnBgmStateChanged;
+            Closed += (_, __) => _bgm.OnStateChanged -= OnBgmStateChanged;
+            RefreshUi();
+        }
+
+        private void OnBgmStateChanged() => Dispatcher.BeginInvoke(RefreshUi);
+
+        private void RefreshUi()
+        {
+            _txtNowPlaying.Text = (_bgm.IsPlaying ? "▶ " : "⏸ ") + _bgm.CurrentTrackName;
+            _btnPlay.Content = _bgm.IsPlaying ? "⏸ Pause" : "▶ Play";
+            _btnPlay.Background = new SolidColorBrush(_bgm.IsPlaying
+                ? System.Windows.Media.Color.FromRgb(185, 28, 28)
+                : System.Windows.Media.Color.FromRgb(22, 163, 74));
+
+            var tracks = _bgm.Tracks;
+            if (_lstTracks.Items.Count != tracks.Count)
+            {
+                _lstTracks.Items.Clear();
+                for (int i = 0; i < tracks.Count; i++)
+                    _lstTracks.Items.Add($"{i + 1}. {Path.GetFileName(tracks[i])}");
+            }
+            if (_bgm.CurrentIndex >= 0 && _bgm.CurrentIndex < _lstTracks.Items.Count)
+                _lstTracks.SelectedIndex = _bgm.CurrentIndex;
+        }
+    }
+}

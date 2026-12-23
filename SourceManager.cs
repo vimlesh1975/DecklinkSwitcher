@@ -411,7 +411,7 @@ namespace DecklinkSwitcher
             else if (main._activeSourceType == 10)
             {
                 var ex = MainWindow._activeExtraSource;
-                if (ex == null || (ex.Config.Kind != "SlideDeck" && ex.Config.Kind != "Matte"))
+                if (ex == null || (ex.Config.Kind != "SlideDeck" && ex.Config.Kind != "Matte" && ex.Config.Kind != "CountdownSlate"))
                     return;
                 Buffer.BlockCopy(ex.Preview480, 0, pixels, 0, Math.Min(ex.Preview480.Length, pixels.Length));
             }

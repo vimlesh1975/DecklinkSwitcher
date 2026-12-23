@@ -34,6 +34,7 @@ namespace DecklinkSwitcher
         public const int Height = 1080;
         public const int UyvyBytes = Width * Height * 2;
         public const int Preview480Bytes = 480 * 270 * 4;
+        public static volatile bool ActiveSpeakerGlowEnabled = true;
 
         public static List<CompositeLayerConfig> CreateDefaultLayers()
         {
@@ -80,7 +81,8 @@ namespace DecklinkSwitcher
             Func<string, byte[]?> resolveSourceUyvy1080,
             byte[] outUyvy1080,
             byte[] outPreview480,
-            string? backgroundHex = "#000000")
+            string? backgroundHex = "#000000",
+            Func<string, float>? getSourceAudioPeak = null)
         {
             FillColorUyvy1080(outUyvy1080, backgroundHex);
 
@@ -125,12 +127,23 @@ namespace DecklinkSwitcher
                     if (visW < 2 || visH < 2) continue;
 
                     int border = Math.Clamp(layer.BorderPx, 0, 12);
+                    float speakerPeak = (ActiveSpeakerGlowEnabled && getSourceAudioPeak != null)
+                        ? Math.Clamp(getSourceAudioPeak(layer.SourceKey), 0f, 1f)
+                        : 0f;
+                    bool isSpeaking = speakerPeak > 0.055f;
+                    int effectiveBorder = isSpeaking ? Math.Clamp(Math.Max(border, 2) + 3, 4, 14) : border;
+                    // Bright broadcast cyan-emerald glow when speaking (U=168, Y=205, V=62, Y=205), else crisp white
+                    uint borderMacro = isSpeaking ? 0xCD3ECDA8u : 0xEB80EB80u;
+                    int meterBarW = isSpeaking ? (Math.Clamp((int)Math.Round(visW * Math.Min(1.0, speakerPeak * 1.45)), 8, visW) & ~1) : 0;
 
                     fixed (byte* pSrcBase = srcUyvy)
                     {
                         byte* srcPtr = pSrcBase;
                         int capDstX = dstX, capDstY = dstY, capDstW = dstW, capDstH = dstH;
                         int capVisX = visX, capVisY = visY, capVisW = visW, capVisH = visH;
+                        int capBorder = effectiveBorder;
+                        uint capBorderMacro = borderMacro;
+                        int capMeterW = meterBarW;
 
                         Parallel.For(0, capVisH, MainWindow.Parallel4, vy =>
                         {
@@ -139,24 +152,35 @@ namespace DecklinkSwitcher
                             byte* sRow = srcPtr + sy * strideBytes;
                             byte* dRow = dstPtr + (capVisY + vy) * strideBytes + capVisX * 2;
 
-                            bool isBorderRow = border > 0 && (vy < border || vy >= capVisH - border);
+                            bool isBorderRow = capBorder > 0 && (vy < capBorder || vy >= capVisH - capBorder);
                             if (isBorderRow)
                             {
                                 uint* dRow32 = (uint*)dRow;
                                 int pairs = capVisW >> 1;
                                 for (int p = 0; p < pairs; p++)
-                                    dRow32[p] = 0xEB80EB80u; // White border (U=128, Y=235, V=128, Y=235)
+                                    dRow32[p] = capBorderMacro;
                                 return;
+                            }
+
+                            // Active-speaker live VU strip right above bottom border
+                            if (capMeterW > 0 && vy >= capVisH - capBorder - 5 && vy < capVisH - capBorder)
+                            {
+                                uint* dRow32 = (uint*)dRow;
+                                int meterPairs = capMeterW >> 1;
+                                for (int p = 0; p < meterPairs; p++)
+                                    dRow32[p] = 0xD244D278u; // Vibrant emerald green VU bar
                             }
 
                             int boxXOffset = capVisX - capDstX;
                             for (int dx = 0; dx < capVisW; dx += 2)
                             {
-                                if (border > 0 && (dx < border || dx >= capVisW - border))
+                                if (capBorder > 0 && (dx < capBorder || dx >= capVisW - capBorder))
                                 {
-                                    *(uint*)(dRow + dx * 2) = 0xEB80EB80u;
+                                    *(uint*)(dRow + dx * 2) = capBorderMacro;
                                     continue;
                                 }
+                                if (capMeterW > 0 && vy >= capVisH - capBorder - 5 && vy < capVisH - capBorder && dx < capMeterW)
+                                    continue;
 
                                 int sx0 = Math.Clamp(((boxXOffset + dx) * Width) / capDstW, 0, Width - 1);
                                 int sx1 = Math.Clamp(((boxXOffset + dx + 1) * Width) / capDstW, 0, Width - 1);

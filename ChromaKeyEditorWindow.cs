@@ -244,6 +244,60 @@ namespace DecklinkSwitcher
             var sldSim = AddSlider(tuneStack, "Similarity (Tolerance)", 0.02, 0.70, cfg.ChromaSimilarity, v => { cfg.ChromaSimilarity = v; _onChanged(); }, v => $"{Math.Round(v * 100)}%");
             var sldSmooth = AddSlider(tuneStack, "Edge Smoothness", 0.00, 0.35, cfg.ChromaSmoothness, v => { cfg.ChromaSmoothness = v; _onChanged(); }, v => $"{Math.Round(v * 100)}%");
             var sldSpill = AddSlider(tuneStack, "Spill Suppression", 0.00, 1.00, cfg.ChromaSpill, v => { cfg.ChromaSpill = v; _onChanged(); }, v => $"{Math.Round(v * 100)}%");
+            var sldWrap = AddSlider(tuneStack, "Edge Light-Wrap", 0.00, 1.00, cfg.ChromaLightWrap, v => { cfg.ChromaLightWrap = v; _onChanged(); }, v => $"{Math.Round(v * 100)}%");
+
+            // 3rd Layer: Optional Foreground News Desk PNG
+            var deskRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var btnClearDesk = new Button
+            {
+                Content = "✕",
+                Width = 24,
+                Height = 24,
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromRgb(127, 29, 29)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Clear Foreground Desk PNG"
+            };
+            var btnDesk = new Button
+            {
+                Content = string.IsNullOrWhiteSpace(cfg.ChromaFgOverlayPath)
+                    ? "🖥 Foreground Desk PNG..."
+                    : $"🖥 {System.IO.Path.GetFileName(cfg.ChromaFgOverlayPath)}",
+                Height = 24,
+                Background = new SolidColorBrush(Color.FromRgb(30, 58, 138)),
+                Foreground = Brushes.White,
+                FontSize = 10.5,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Optional transparent 1920x1080 PNG layered in front of keyed talent (e.g., Virtual News Desk)"
+            };
+            btnDesk.Click += (_, __) =>
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Select Transparent Foreground Desk / Overlay PNG",
+                    Filter = "PNG Images (*.png)|*.png|All Files (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) == true)
+                {
+                    cfg.ChromaFgOverlayPath = dlg.FileName;
+                    btnDesk.Content = $"🖥 {System.IO.Path.GetFileName(cfg.ChromaFgOverlayPath)}";
+                    _onChanged();
+                }
+            };
+            btnClearDesk.Click += (_, __) =>
+            {
+                cfg.ChromaFgOverlayPath = "";
+                btnDesk.Content = "🖥 Foreground Desk PNG...";
+                _onChanged();
+            };
+            DockPanel.SetDock(btnClearDesk, Dock.Right);
+            deskRow.Children.Add(btnClearDesk);
+            deskRow.Children.Add(btnDesk);
+            tuneStack.Children.Add(deskRow);
+
             tuneCard.Child = tuneStack;
             rightStack.Children.Add(tuneCard);
 
@@ -270,6 +324,8 @@ namespace DecklinkSwitcher
                 cfg.ChromaSimilarity = 0.28; sldSim.Value = 0.28;
                 cfg.ChromaSmoothness = 0.10; sldSmooth.Value = 0.10;
                 cfg.ChromaSpill = 0.65; sldSpill.Value = 0.65;
+                cfg.ChromaLightWrap = 0.0; sldWrap.Value = 0.0;
+                cfg.ChromaFgOverlayPath = ""; btnDesk.Content = "🖥 Foreground Desk PNG...";
                 cfg.ChromaCropLeft = 0; sldCL.Value = 0;
                 cfg.ChromaCropRight = 0; sldCR.Value = 0;
                 cfg.ChromaCropTop = 0; sldCT.Value = 0;

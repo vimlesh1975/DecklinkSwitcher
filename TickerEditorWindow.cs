@@ -28,6 +28,11 @@ namespace DecklinkSwitcher
         private readonly TextBlock _txtSizeVal;
         private readonly TextBlock _txtYVal;
         private readonly TextBlock _txtOpacityVal;
+        private readonly TextBox _txtFeedUrl;
+        private readonly TextBlock _txtFeedStatus;
+        private readonly CheckBox _chkFeedAuto;
+        private System.Windows.Threading.DispatcherTimer? _feedTimer;
+        private static readonly System.Net.Http.HttpClient _feedHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
         private bool _isInitializing = true;
 
         public TickerEditorWindow(MainWindow main, ObservableCollection<MainWindow.TickerItemRow> items, bool isBreakingNews = false)
@@ -49,6 +54,7 @@ namespace DecklinkSwitcher
             var root = new Grid { Margin = new Thickness(14) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -320,17 +326,191 @@ namespace DecklinkSwitcher
             Grid.SetRow(slidersBorder, 2);
             root.Children.Add(slidersBorder);
 
-            // Row 3: Footer Close button
+            // Row 3: Live RSS / JSON Feed bar
+            var feedBorder = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(24, 31, 46)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(47, 58, 82)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 6, 8, 6),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var feedStack = new StackPanel();
+            var feedRow = new DockPanel();
+            var btnFetchFeed = CreateToolbarButton("🌐 Fetch Feed", Color.FromRgb(14, 116, 144));
+            btnFetchFeed.Margin = new Thickness(6, 0, 0, 0);
+            btnFetchFeed.Click += async (_, __) => await FetchLiveFeedAsync();
+            DockPanel.SetDock(btnFetchFeed, Dock.Right);
+
+            _chkFeedAuto = new CheckBox
+            {
+                Content = "Auto 60s",
+                Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+                FontSize = 10.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            _chkFeedAuto.Checked += (_, __) => StartFeedTimer();
+            _chkFeedAuto.Unchecked += (_, __) => StopFeedTimer();
+            DockPanel.SetDock(_chkFeedAuto, Dock.Right);
+
+            feedRow.Children.Add(btnFetchFeed);
+            feedRow.Children.Add(_chkFeedAuto);
+            feedRow.Children.Add(new TextBlock
+            {
+                Text = "RSS / JSON:",
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                Margin = new Thickness(0, 0, 6, 0)
+            });
+            _txtFeedUrl = new TextBox
+            {
+                Height = 26,
+                FontSize = 11,
+                Background = new SolidColorBrush(Color.FromRgb(15, 20, 30)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(6, 0, 6, 0),
+                ToolTip = "Paste any RSS/Atom XML feed or JSON headlines URL (e.g., https://feeds.bbci.co.uk/news/rss.xml)"
+            };
+            feedRow.Children.Add(_txtFeedUrl);
+            feedStack.Children.Add(feedRow);
+
+            _txtFeedStatus = new TextBlock
+            {
+                Text = "Tip: Paste any RSS / Atom / JSON feed URL to auto-populate headlines.",
+                Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                FontSize = 10,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            feedStack.Children.Add(_txtFeedStatus);
+            feedBorder.Child = feedStack;
+            Grid.SetRow(feedBorder, 3);
+            root.Children.Add(feedBorder);
+
+            // Row 4: Footer Close button
             var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             var btnClose = CreateToolbarButton("Close", Color.FromRgb(55, 65, 81));
             btnClose.MinWidth = 84;
             btnClose.Click += (_, __) => Close();
             footer.Children.Add(btnClose);
-            Grid.SetRow(footer, 3);
+            Grid.SetRow(footer, 4);
             root.Children.Add(footer);
+
+            Closed += (_, __) => StopFeedTimer();
 
             Content = root;
             _isInitializing = false;
+        }
+
+        private void StartFeedTimer()
+        {
+            StopFeedTimer();
+            _feedTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+            _feedTimer.Tick += async (_, __) => await FetchLiveFeedAsync();
+            _feedTimer.Start();
+            _ = FetchLiveFeedAsync();
+        }
+
+        private void StopFeedTimer()
+        {
+            try { _feedTimer?.Stop(); } catch { }
+            _feedTimer = null;
+        }
+
+        private async System.Threading.Tasks.Task FetchLiveFeedAsync()
+        {
+            string url = _txtFeedUrl.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                _txtFeedStatus.Text = "Enter an RSS/Atom or JSON URL first.";
+                return;
+            }
+            _txtFeedStatus.Text = "Fetching feed...";
+            try
+            {
+                string body = await _feedHttp.GetStringAsync(url);
+                var headlines = ParseHeadlines(body);
+                if (headlines.Count == 0)
+                {
+                    _txtFeedStatus.Text = "Fetched, but no headlines (<title> or JSON title/headline/text) found.";
+                    return;
+                }
+
+                _items.Clear();
+                foreach (var h in headlines)
+                {
+                    _items.Add(new MainWindow.TickerItemRow { IsSelected = true, Text = h });
+                }
+                SyncGrid();
+                _txtFeedStatus.Text = $"Loaded {headlines.Count} headlines at {DateTime.Now:HH:mm:ss}";
+            }
+            catch (Exception ex)
+            {
+                _txtFeedStatus.Text = $"Feed error: {ex.Message}";
+            }
+        }
+
+        private static System.Collections.Generic.List<string> ParseHeadlines(string body)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            string trimmed = body.TrimStart();
+            if (trimmed.StartsWith("{") || trimmed.StartsWith("["))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(trimmed);
+                void extract(System.Text.Json.JsonElement el)
+                {
+                    if (list.Count >= 25) return;
+                    if (el.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        foreach (var item in el.EnumerateArray()) extract(item);
+                    }
+                    else if (el.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        string s = el.GetString()?.Trim() ?? "";
+                        if (s.Length >= 4) list.Add(s);
+                    }
+                    else if (el.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    {
+                        foreach (var propName in new[] { "title", "headline", "text", "name", "message" })
+                        {
+                            if (el.TryGetProperty(propName, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String)
+                            {
+                                string s = v.GetString()?.Trim() ?? "";
+                                if (s.Length >= 4) { list.Add(s); return; }
+                            }
+                        }
+                        foreach (var p in el.EnumerateObject())
+                        {
+                            if (p.Value.ValueKind == System.Text.Json.JsonValueKind.Array)
+                                extract(p.Value);
+                        }
+                    }
+                }
+                extract(doc.RootElement);
+                return list;
+            }
+
+            // RSS 2.0 / Atom XML
+            var xdoc = System.Xml.Linq.XDocument.Parse(trimmed);
+            foreach (var item in xdoc.Descendants())
+            {
+                if (list.Count >= 25) break;
+                string ln = item.Name.LocalName;
+                if (string.Equals(ln, "item", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ln, "entry", StringComparison.OrdinalIgnoreCase))
+                {
+                    var titleEl = System.Linq.Enumerable.FirstOrDefault(item.Elements(), e => string.Equals(e.Name.LocalName, "title", StringComparison.OrdinalIgnoreCase));
+                    string t = System.Net.WebUtility.HtmlDecode(titleEl?.Value ?? "").Trim();
+                    if (!string.IsNullOrWhiteSpace(t))
+                        list.Add(t);
+                }
+            }
+            return list;
         }
 
         public void RefreshToggleButton()

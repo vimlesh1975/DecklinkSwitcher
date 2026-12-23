@@ -1851,6 +1851,7 @@ namespace DecklinkSwitcher
                 OutputManager.RecordCleanFeed = settings.RecordCleanFeed;
                 OutputManager.NdiCleanFeed = settings.NdiCleanFeed && !settings.NdiFillKeyMode;
                 OutputManager.OmtCleanFeed = settings.OmtCleanFeed;
+                CompositeSceneCompositor.ActiveSpeakerGlowEnabled = settings.ActiveSpeakerGlowEnabled;
                 if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
                 if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;
@@ -2603,6 +2604,29 @@ namespace DecklinkSwitcher
                     SaveCurrentSettings();
                 else
                     MessageBox.Show("Failed to decode stinger video frames.", "Stinger Video", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void MenuGenerateStinger_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new StingerGeneratorWindow { Owner = this };
+            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.GeneratedFolderPath))
+            {
+                if (LoadStingerSequenceFolder(dlg.GeneratedFolderPath))
+                {
+                    if (CmbTransitionType != null)
+                    {
+                        foreach (ComboBoxItem item in CmbTransitionType.Items)
+                        {
+                            if (string.Equals(item.Tag?.ToString(), "Stinger", StringComparison.OrdinalIgnoreCase))
+                            {
+                                CmbTransitionType.SelectedItem = item;
+                                break;
+                            }
+                        }
+                    }
+                    SaveCurrentSettings();
+                }
             }
         }
 

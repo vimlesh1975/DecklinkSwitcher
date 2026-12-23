@@ -15,6 +15,46 @@ namespace DecklinkSwitcher
         public const int PreviewWidth = 480;
         public const int PreviewHeight = 270;
 
+        private static readonly object _overlayCacheLock = new();
+        private static string _cachedOverlayPath = "";
+        private static byte[]? _cachedOverlayBgra1080;
+
+        private static byte[]? GetOrLoadFgOverlayBgra1080(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return null;
+            lock (_overlayCacheLock)
+            {
+                if (string.Equals(_cachedOverlayPath, path, StringComparison.OrdinalIgnoreCase))
+                    return _cachedOverlayBgra1080;
+
+                _cachedOverlayPath = path;
+                _cachedOverlayBgra1080 = null;
+                if (!System.IO.File.Exists(path)) return null;
+
+                try
+                {
+                    using var src = new System.Drawing.Bitmap(path);
+                    using var scaled = new System.Drawing.Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    using (var g = System.Drawing.Graphics.FromImage(scaled))
+                    {
+                        g.Clear(System.Drawing.Color.Transparent);
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(src, 0, 0, Width, Height);
+                    }
+                    var buf = new byte[Width * Height * 4];
+                    var data = scaled.LockBits(new System.Drawing.Rectangle(0, 0, Width, Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try { System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buf, 0, buf.Length); }
+                    finally { scaled.UnlockBits(data); }
+                    _cachedOverlayBgra1080 = buf;
+                    return buf;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+
         public static void ParseHexRgb(string? hex, out byte r, out byte g, out byte b)
         {
             r = 0; g = 177; b = 64; // Default studio green #00B140
@@ -93,6 +133,8 @@ namespace DecklinkSwitcher
             float t1 = t0 + Math.Max(2f, (float)Math.Clamp(cfg.ChromaSmoothness, 0.0, 0.35) * 140f);
             float invSpan = 1f / (t1 - t0);
             float spillAmt = (float)Math.Clamp(cfg.ChromaSpill, 0.0, 1.0);
+            float lightWrapAmt = (float)Math.Clamp(cfg.ChromaLightWrap, 0.0, 1.0);
+            byte[]? fgOverlayBgra = GetOrLoadFgOverlayBgra1080(cfg.ChromaFgOverlayPath);
 
             int cropLeft = (int)Math.Clamp(cfg.ChromaCropLeft / 100.0 * Width, 0, Width - 4) & ~1;
             int cropRight = Width - ((int)Math.Clamp(cfg.ChromaCropRight / 100.0 * Width, 0, Width - 4) & ~1);
@@ -110,11 +152,13 @@ namespace DecklinkSwitcher
             fixed (byte* pBg = bgUyvy)
             fixed (byte* pDst = dstUyvy)
             fixed (byte* pPrev = previewBgra480)
+            fixed (byte* pDesk = fgOverlayBgra)
             {
                 byte* fgBase = hasFg ? pFg : null;
                 byte* bgBase = hasBg ? pBg : null;
                 byte* dstBase = pDst;
                 byte* prevBase = pPrev;
+                byte* deskBase = fgOverlayBgra != null ? pDesk : null;
 
                 Parallel.For(0, Height, MainWindow.Parallel4, y =>
                 {
@@ -188,7 +232,7 @@ namespace DecklinkSwitcher
                                 continue;
                             }
 
-                            // Feather band blend
+                            // Feather band blend (+ subtle edge light-wrap from background)
                             int a = Math.Clamp((int)((dist - t0) * invSpan * 256f), 0, 256);
                             int invA = 256 - a;
 
@@ -197,10 +241,48 @@ namespace DecklinkSwitcher
                             int bv = (int)((bgPair >> 16) & 0xFF);
                             int by1 = (int)((bgPair >> 24) & 0xFF);
 
+                            if (lightWrapAmt > 0.01f)
+                            {
+                                int wrap = Math.Clamp((int)(lightWrapAmt * invA * 0.45f), 0, 128);
+                                int invWrap = 256 - wrap;
+                                fuOut = (fuOut * invWrap + bu * wrap) >> 8;
+                                fvOut = (fvOut * invWrap + bv * wrap) >> 8;
+                                fy0 = (byte)((fy0 * invWrap + by0 * wrap) >> 8);
+                                fy1 = (byte)((fy1 * invWrap + by1 * wrap) >> 8);
+                            }
+
                             dstRow[off] = (byte)((fuOut * a + bu * invA) >> 8);
                             dstRow[off + 1] = (byte)((fy0 * a + by0 * invA) >> 8);
                             dstRow[off + 2] = (byte)((fvOut * a + bv * invA) >> 8);
                             dstRow[off + 3] = (byte)((fy1 * a + by1 * invA) >> 8);
+                        }
+                    }
+
+                    // 3rd Layer: Optional Foreground Virtual News Desk / Overlay PNG
+                    if (deskBase != null)
+                    {
+                        byte* dOvrRow = deskBase + y * Width * 4;
+                        for (int x = 0; x < Width; x += 2)
+                        {
+                            int o0 = x * 4;
+                            int a0 = dOvrRow[o0 + 3];
+                            int a1 = dOvrRow[o0 + 7];
+                            if ((a0 | a1) == 0) continue;
+
+                            int off = x * 2;
+                            int b0 = dOvrRow[o0], g0 = dOvrRow[o0 + 1], r0 = dOvrRow[o0 + 2];
+                            int b1 = dOvrRow[o0 + 4], g1 = dOvrRow[o0 + 5], r1 = dOvrRow[o0 + 6];
+                            int oy0 = Math.Clamp(((66 * r0 + 129 * g0 + 25 * b0 + 128) >> 8) + 16, 16, 235);
+                            int oy1 = Math.Clamp(((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16, 16, 235);
+                            int rAvg = (r0 + r1) >> 1, gAvg = (g0 + g1) >> 1, bAvg = (b0 + b1) >> 1;
+                            int ou = Math.Clamp(((-38 * rAvg - 74 * gAvg + 112 * bAvg + 128) >> 8) + 128, 16, 240);
+                            int ov = Math.Clamp(((112 * rAvg - 94 * gAvg - 18 * bAvg + 128) >> 8) + 128, 16, 240);
+                            int aAvg = (a0 + a1) >> 1;
+
+                            dstRow[off] = (byte)((dstRow[off] * (255 - aAvg) + ou * aAvg) / 255);
+                            dstRow[off + 1] = (byte)((dstRow[off + 1] * (255 - a0) + oy0 * a0) / 255);
+                            dstRow[off + 2] = (byte)((dstRow[off + 2] * (255 - aAvg) + ov * aAvg) / 255);
+                            dstRow[off + 3] = (byte)((dstRow[off + 3] * (255 - a1) + oy1 * a1) / 255);
                         }
                     }
 

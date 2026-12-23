@@ -1484,22 +1484,22 @@ namespace DecklinkSwitcher
 
             if (IsLowerThirdOverlayEnabled)
             {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
             }
 
             if (IsScoreboardOverlayEnabled)
             {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+                BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
             }
 
             if (IsLiveOverlayEnabled)
             {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent);
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
             }
 
             if (IsLocationOverlayEnabled)
             {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent);
+                BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
             }
 
             if (IsCaptionsOverlayEnabled)
@@ -1549,8 +1549,8 @@ namespace DecklinkSwitcher
         private static unsafe void BlendBreakingNewsBgra(byte* bgraBuffer) => ProgramCompositor.BlendBreakingNewsBgra(bgraBuffer);
         private static unsafe void BlendTickerBgra(byte* bgraBuffer) => ProgramCompositor.BlendTickerBgra(bgraBuffer);
         private static unsafe void BlendClockOverlayBgra(byte* bgraBuffer) => ProgramCompositor.BlendClockOverlayBgra(bgraBuffer);
-        private static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, PreparedClockPill? pill, double xPct, double yPct)
-            => ProgramCompositor.BlendPositionedPillBgra(bgraBuffer, pill, xPct, yPct);
+        private static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, PreparedClockPill? pill, double xPct, double yPct, long shownTicks = 0)
+            => ProgramCompositor.BlendPositionedPillBgra(bgraBuffer, pill, xPct, yPct, shownTicks);
 
         internal static unsafe void CompositeActiveOverlaysOntoBgra(byte* bgraPtr)
         {
@@ -1589,10 +1589,10 @@ namespace DecklinkSwitcher
             if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);
             if (IsTickerOverlayEnabled) BlendTickerBgra(bgraPtr);
             if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
-            if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
-            if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
-            if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
-            if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+            if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
+            if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
+            if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
+            if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
             if (IsCaptionsOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentCaptionsPill, 50.0, CaptionsYPercent);
             if (IsQrOverlayEnabled && _currentQrPill != null)
             {
@@ -3034,8 +3034,14 @@ namespace DecklinkSwitcher
             return pill;
         }
 
-        private static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, PreparedClockPill? pill, double xPct, double yPct)
-            => ProgramCompositor.BlendPositionedPillUyvy(uyvyBuffer, pill, xPct, yPct);
+        public static volatile bool DskAnimationsEnabled = true;
+        private static long _lowerThirdAnimTicks = 0;
+        private static long _scoreboardAnimTicks = 0;
+        private static long _liveAnimTicks = 0;
+        private static long _locationAnimTicks = 0;
+
+        private static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, PreparedClockPill? pill, double xPct, double yPct, long shownTicks = 0)
+            => ProgramCompositor.BlendPositionedPillUyvy(uyvyBuffer, pill, xPct, yPct, shownTicks);
 
         private static void UpdatePillPreviewImage(
             System.Windows.Controls.Image? img,
@@ -3120,6 +3126,7 @@ namespace DecklinkSwitcher
         {
             bool changed = IsLowerThirdOverlayEnabled != enabled;
             IsLowerThirdOverlayEnabled = enabled;
+            if (changed && enabled) _lowerThirdAnimTicks = Stopwatch.GetTimestamp();
             if (changed) AsRunLogger.RecordEvent("DSK", "LOWER3RD", enabled ? "ON" : "OFF");
             if (enabled)
             {
@@ -3253,6 +3260,7 @@ namespace DecklinkSwitcher
         {
             bool changed = IsScoreboardOverlayEnabled != enabled;
             IsScoreboardOverlayEnabled = enabled;
+            if (changed && enabled) _scoreboardAnimTicks = Stopwatch.GetTimestamp();
             if (changed) AsRunLogger.RecordEvent("DSK", "SCOREBOARD", enabled ? "ON" : "OFF");
             if (enabled)
             {
@@ -3628,6 +3636,7 @@ namespace DecklinkSwitcher
             if (enabled && _currentLivePill == null)
                 RefreshLiveOverlayContent(save: false);
             IsLiveOverlayEnabled = enabled;
+            if (changed && enabled) _liveAnimTicks = Stopwatch.GetTimestamp();
             if (changed) AsRunLogger.RecordEvent("DSK", "LIVE", enabled ? "ON" : "OFF", LiveBadgeText);
             if (BtnToggleLive != null)
             {
@@ -3705,6 +3714,7 @@ namespace DecklinkSwitcher
             if (enabled && _currentLocationPill == null)
                 RefreshLocationOverlayContent(save: false);
             IsLocationOverlayEnabled = enabled;
+            if (changed && enabled) _locationAnimTicks = Stopwatch.GetTimestamp();
             if (changed) AsRunLogger.RecordEvent("DSK", "LOCATION", enabled ? "ON" : "OFF", LocationBandText);
             if (BtnToggleLocation != null)
             {

@@ -156,18 +156,51 @@ namespace DecklinkSwitcher
             }
         }
 
+        public static readonly BgmPlayerEngine BgmPlayer = new();
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, AudioFifo> AudioFifos = new();
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> MixerSampleDemand = new();
-        
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (float Peak, long TickMs)> _sourceAudioPeaks = new(StringComparer.OrdinalIgnoreCase);
+
         public static int GetAudioFifoPendingMs(string sourceName)
         {
             return AudioFifos.TryGetValue(sourceName, out var fifo) ? fifo.PendingMilliseconds : 0;
+        }
+
+        public static float GetSourceAudioPeak(string? sourceName)
+        {
+            if (string.IsNullOrWhiteSpace(sourceName)) return 0f;
+            if (!_sourceAudioPeaks.TryGetValue(sourceName.Trim(), out var entry)) return 0f;
+            long ageMs = Environment.TickCount64 - entry.TickMs;
+            if (ageMs > 350) return 0f;
+            if (ageMs > 120)
+                return Math.Max(0f, entry.Peak * (1f - (ageMs - 120) / 230f));
+            return entry.Peak;
         }
 
         public static void PushAudioPacket(string name, short[] packet)
         {
             var q = AudioFifos.GetOrAdd(name, _ => new AudioFifo());
             q.Enqueue(packet);
+
+            if (packet != null && packet.Length > 0 && !string.IsNullOrWhiteSpace(name))
+            {
+                int maxAbs = 0;
+                int step = Math.Max(1, packet.Length / 128);
+                for (int i = 0; i < packet.Length; i += step)
+                {
+                    int v = packet[i];
+                    if (v < 0) v = -v;
+                    if (v > maxAbs) maxAbs = v;
+                }
+                float norm = Math.Clamp(maxAbs / 32768f, 0f, 1f);
+                long now = Environment.TickCount64;
+                _sourceAudioPeaks.AddOrUpdate(name.Trim(), (norm, now), (_, prev) =>
+                {
+                    long dt = now - prev.TickMs;
+                    float decayed = dt > 250 ? 0f : prev.Peak * 0.72f;
+                    return (Math.Max(norm, decayed), now);
+                });
+            }
         }
 
         public static void ClearAudioFifo(string name)
@@ -808,6 +841,7 @@ namespace DecklinkSwitcher
             }
 
             Soundboard.MixInto(mixed, totalSamples);
+            BgmPlayer.MixInto(mixed, totalSamples, duckStart, duckEnd);
 
             if (pflMixed != null)
             {

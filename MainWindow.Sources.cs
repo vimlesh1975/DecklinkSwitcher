@@ -57,6 +57,7 @@ namespace DecklinkSwitcher
             public ScreenRegionSource? ScreenRegionSrc { get; set; }
             public SlideDeckSource? SlideDeckSrc { get; set; }
             public SlideDeckBrowserWindow? SlideDeckWindow { get; set; }
+            public CountdownSlateSource? CountdownSrc { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
             public System.Windows.Threading.DispatcherTimer? MediaSeekTimer { get; set; }
             public System.Windows.Controls.TextBlock? StatusText { get; set; }
@@ -278,6 +279,162 @@ namespace DecklinkSwitcher
             UpdateHtmlSourceMuteState();
         }
 
+        public static volatile bool AutoLowerThirdOnCut = true;
+        private string _lastPgmNameForAutoL3rd = "";
+        private readonly Dictionary<string, long> _autoL3rdCooldownMs = new(StringComparer.OrdinalIgnoreCase);
+
+        private void TryTriggerLinkedLowerThird(string sourceName)
+        {
+            if (!AutoLowerThirdOnCut || string.IsNullOrWhiteSpace(sourceName)) return;
+            if (string.Equals(sourceName, _lastPgmNameForAutoL3rd, StringComparison.OrdinalIgnoreCase)) return;
+            _lastPgmNameForAutoL3rd = sourceName;
+
+            LowerThirdPresetConfig? match = null;
+            foreach (var p in LowerThirdPresets)
+            {
+                if (!string.IsNullOrWhiteSpace(p.LinkedSource) &&
+                    string.Equals(p.LinkedSource.Trim(), sourceName.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    match = p;
+                    break;
+                }
+            }
+            if (match == null) return;
+
+            long now = Environment.TickCount64;
+            if (_autoL3rdCooldownMs.TryGetValue(sourceName, out long lastMs) && (now - lastMs) < 15000)
+                return;
+            _autoL3rdCooldownMs[sourceName] = now;
+
+            LowerThirdTitle = match.Title ?? "";
+            LowerThirdSubtitle = match.Subtitle ?? "";
+            if (LowerThirdAutoHideSeconds <= 0.1)
+                LowerThirdAutoHideSeconds = 5.0;
+            RefreshLowerThirdOverlayContent(save: false);
+            SetLowerThirdOverlayActiveState(true);
+            Log($"[Auto-L3RD] Triggered '{LowerThirdTitle}' for {sourceName}");
+        }
+
+        internal void SwitchToSourceByDisplayName(string targetName)
+        {
+            if (string.IsNullOrWhiteSpace(targetName) || targetName == "(None)") return;
+            bool prevBypass = _bypassPvwCue;
+            _bypassPvwCue = true;
+            try
+            {
+                var dl = DynamicInputs.FirstOrDefault(i => string.Equals(i.DisplayName, targetName, StringComparison.OrdinalIgnoreCase));
+                if (dl != null) { SetActiveSource(0, dl.DisplayName, dl.Device); return; }
+
+                var scr = DynamicScreens.FirstOrDefault(s => string.Equals(s.DisplayName, targetName, StringComparison.OrdinalIgnoreCase));
+                if (scr != null) { SwitchToScreen(scr); return; }
+
+                var cam = DynamicWebcams.FirstOrDefault(w => string.Equals(w.DisplayName, targetName, StringComparison.OrdinalIgnoreCase));
+                if (cam != null) { SwitchToWebcam(cam); return; }
+
+                var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => string.Equals(x.Config.Name, targetName, StringComparison.OrdinalIgnoreCase));
+                if (extra != null) { ActivateExtraSource(extra); return; }
+
+                var comp = _extraCompositeScenes.FirstOrDefault(c => string.Equals(c.Config.Name, targetName, StringComparison.OrdinalIgnoreCase));
+                if (comp != null) { comp.CutButton?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); return; }
+
+                if (string.Equals(targetName, "Color Bars", StringComparison.OrdinalIgnoreCase)) BtnColorBars_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "Matte", StringComparison.OrdinalIgnoreCase) || string.Equals(targetName, "Matte Color", StringComparison.OrdinalIgnoreCase)) BtnMatte_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "Media", StringComparison.OrdinalIgnoreCase) || string.Equals(targetName, "Local Media", StringComparison.OrdinalIgnoreCase)) BtnMedia_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "Multi-Box", StringComparison.OrdinalIgnoreCase)) BtnComposite_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "YouTube", StringComparison.OrdinalIgnoreCase)) BtnYouTube_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "HTML", StringComparison.OrdinalIgnoreCase)) BtnHtmlSource_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "NDI", StringComparison.OrdinalIgnoreCase)) BtnNdi_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "SRT", StringComparison.OrdinalIgnoreCase)) BtnSrt_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "Spout2", StringComparison.OrdinalIgnoreCase)) BtnSpout2Source_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "OMT", StringComparison.OrdinalIgnoreCase)) BtnOmtSource_Click(this, new RoutedEventArgs());
+            }
+            finally
+            {
+                _bypassPvwCue = prevBypass;
+            }
+        }
+
+        private StillStoreWindow? _stillStoreWindow;
+        private BgmPlayerWindow? _bgmPlayerWindow;
+
+        private string? GrabCurrentPgmStillPng()
+        {
+            byte[]? uyvy = null;
+            if (_activeSourceType == 9 && LatestCompositeUyvy != null)
+            {
+                lock (_pgmLock) uyvy = (byte[])LatestCompositeUyvy.Clone();
+            }
+            else if (_activeSourceType == 10 && LatestExtraSourceUyvy != null)
+            {
+                lock (_pgmLock) uyvy = (byte[])LatestExtraSourceUyvy.Clone();
+            }
+            else
+            {
+                string? key = GetCurrentPgmCompositeSourceKey();
+                if (!string.IsNullOrWhiteSpace(key))
+                {
+                    byte[]? resolved = ResolveCompositeSourceUyvy1080(key);
+                    if (resolved != null && resolved.Length >= 1920 * 1080 * 2)
+                        uyvy = (byte[])resolved.Clone();
+                }
+            }
+            if (uyvy == null) return null;
+            string? path = StillStoreWindow.SaveUyvy1080AsPng(uyvy);
+            if (!string.IsNullOrWhiteSpace(path))
+                Log($"[Still Store] Saved 1080p PNG: {path}");
+            return path;
+        }
+
+        private void BtnStillStore_Click(object sender, RoutedEventArgs e)
+        {
+            if (_stillStoreWindow != null && _stillStoreWindow.IsLoaded)
+            {
+                _stillStoreWindow.Activate();
+                return;
+            }
+            _stillStoreWindow = new StillStoreWindow(
+                GrabCurrentPgmStillPng,
+                folder =>
+                {
+                    var existingDeck = GetExtraSourcesSnapshot().FirstOrDefault(x => x.Config.Kind == "SlideDeck" && x.SlideDeckSrc != null);
+                    if (existingDeck?.SlideDeckSrc != null)
+                    {
+                        _ = existingDeck.SlideDeckSrc.LoadFolderAsync(folder, 0);
+                        Log($"[Still Store] Loaded Stills folder into {existingDeck.Config.Name}");
+                    }
+                    else
+                    {
+                        var cfg = new ExtraSourceConfig
+                        {
+                            Id = "extra_slides_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                            Kind = "SlideDeck",
+                            Name = NextExtraSourceName("Stills Deck"),
+                            ColorHex = "#000000",
+                            SlideDeckPath = folder,
+                            AudioLevel = 0.0,
+                            AudioState = "OFF"
+                        };
+                        AddDynamicExtraSource(cfg);
+                        SaveCurrentSettings();
+                    }
+                })
+            { Owner = this };
+            _stillStoreWindow.Closed += (_, __) => _stillStoreWindow = null;
+            _stillStoreWindow.Show();
+        }
+
+        private void BtnBgmPlayer_Click(object sender, RoutedEventArgs e)
+        {
+            if (_bgmPlayerWindow != null && _bgmPlayerWindow.IsLoaded)
+            {
+                _bgmPlayerWindow.Activate();
+                return;
+            }
+            _bgmPlayerWindow = new BgmPlayerWindow(BgmPlayer) { Owner = this };
+            _bgmPlayerWindow.Closed += (_, __) => _bgmPlayerWindow = null;
+            _bgmPlayerWindow.Show();
+        }
+
         private void UpdatePgmActiveSourceLabel()
         {
             if (TxtPgmActiveSource == null) return;
@@ -304,6 +461,7 @@ namespace DecklinkSwitcher
             string finalPgmName = string.IsNullOrWhiteSpace(pgmName) ? "Unknown" : pgmName;
             ActiveColorGradeSourceKey = finalPgmName;
             TxtPgmActiveSource.Text = finalPgmName;
+            TryTriggerLinkedLowerThird(finalPgmName);
             string transDesc = ActiveTransitionType == TransitionType.Cut
                 ? "Cut"
                 : $"{ActiveTransitionType} ({MixDurationSeconds:0.##}s)";
@@ -507,7 +665,7 @@ namespace DecklinkSwitcher
 
             lock (_compositeRenderLock)
             {
-                CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, workUyvy, prev480, renderBgHex);
+                CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, workUyvy, prev480, renderBgHex, ResolveCompositeSourceAudioPeak);
 
                 if (writeToPgmOutput)
                 {
@@ -535,6 +693,37 @@ namespace DecklinkSwitcher
 
         private void RefreshCompositeFrame(bool updatePgmPreview)
             => SourceManager.RefreshCompositeFrame(this, updatePgmPreview);
+
+        private float ResolveCompositeSourceAudioPeak(string sourceKey)
+        {
+            if (string.IsNullOrWhiteSpace(sourceKey)) return 0f;
+            float direct = GetSourceAudioPeak(sourceKey);
+            if (direct > 0.001f) return direct;
+
+            foreach (var input in DynamicInputs)
+            {
+                if (string.Equals(input.DisplayName, sourceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    float p = GetSourceAudioPeak(input.DisplayName);
+                    if (p > 0.001f) return p;
+                    return (float)Math.Clamp(Math.Max(input.AudioL, input.AudioR) / 100.0, 0.0, 1.0);
+                }
+            }
+
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (string.Equals(extra.Config.Name, sourceKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    float p = GetSourceAudioPeak(extra.Config.Id);
+                    if (p > 0.001f) return p;
+                    if (extra.Config.Kind == "Call")
+                        return GetSourceAudioPeak("Call_" + extra.Config.Id);
+                    return 0f;
+                }
+            }
+
+            return 0f;
+        }
 
         private string? GetCurrentPgmCompositeSourceKey()
         {
@@ -683,7 +872,7 @@ namespace DecklinkSwitcher
             return list;
         }
 
-        private System.Collections.Generic.List<string> BuildCompositeSourceList()
+        internal System.Collections.Generic.List<string> BuildCompositeSourceList()
         {
             var sources = new System.Collections.Generic.List<string>();
             foreach (var input in DynamicInputs) sources.Add(input.DisplayName);
@@ -1509,6 +1698,28 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddCountdownSlate_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_cd_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "CountdownSlate",
+                Name = NextExtraSourceName("Countdown"),
+                ColorHex = "#0B1120",
+                CountdownHeading = "STARTING SOON",
+                CountdownSubtitle = "We'll be live shortly — thank you for watching",
+                CountdownUseClock = false,
+                CountdownTargetClock = "19:00",
+                CountdownDurationSec = 300,
+                CountdownAccentHex = "#38BDF8",
+                CountdownAutoTakeSource = "(None)",
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         internal void WarnSourceUnavailable(string sourceName, string reason = "Source is not available")
         {
             string msg = $"{sourceName}: {reason} — stayed on current PGM";
@@ -1784,7 +1995,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "SlideDeck" ? "📑 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "SlideDeck" ? "📑 " : cfg.Kind == "CountdownSlate" ? "⏳ " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -4831,6 +5042,125 @@ namespace DecklinkSwitcher
                     _ = deck.LoadPathAsync(cfg.SlideDeckPath, cfg.SlideIndex);
                 }
             }
+            else if (cfg.Kind == "CountdownSlate")
+            {
+                var slate = new CountdownSlateSource();
+                extra.CountdownSrc = slate;
+                extra.IsRunning = true;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "⏳ 05:00  •  STARTING SOON",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                var btnRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 6) };
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                btnRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+
+                var btnRun = new System.Windows.Controls.Button
+                {
+                    Content = "⏸",
+                    Height = 24,
+                    FontSize = 11,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Pause / Resume Countdown"
+                };
+                var btnReset = new System.Windows.Controls.Button
+                {
+                    Content = "↺",
+                    Height = 24,
+                    FontSize = 11,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Reset Countdown"
+                };
+                var btnEdit = new System.Windows.Controls.Button
+                {
+                    Content = "⚙ Edit",
+                    Height = 24,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                System.Windows.Controls.Grid.SetColumn(btnRun, 0);
+                System.Windows.Controls.Grid.SetColumn(btnReset, 2);
+                System.Windows.Controls.Grid.SetColumn(btnEdit, 4);
+                btnRow.Children.Add(btnRun);
+                btnRow.Children.Add(btnReset);
+                btnRow.Children.Add(btnEdit);
+                stack.Children.Add(btnRow);
+
+                slate.OnUyvy1080Frame += (uyvy) =>
+                {
+                    lock (extra.Uyvy1080)
+                        Buffer.BlockCopy(uyvy, 0, extra.Uyvy1080, 0, Math.Min(uyvy.Length, extra.Uyvy1080.Length));
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            LatestExtraSourceUyvy ??= new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+                slate.OnPreviewBufferUpdated += (prev) =>
+                {
+                    Buffer.BlockCopy(prev, 0, extra.Preview480, 0, Math.Min(prev.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, prev), 480 * 4, 0);
+                        }
+                        catch { }
+                    });
+                };
+                slate.OnStatusChanged += (st) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        statusTxt.Text = st;
+                        btnRun.Content = slate.IsRunning ? "⏸" : "▶";
+                    });
+                };
+                slate.OnCountdownReachedZero += (targetName) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                        {
+                            SwitchToSourceByDisplayName(targetName);
+                            Log($"[Countdown] Reached 00:00 — auto-switched to {targetName}");
+                        }
+                    });
+                };
+
+                btnRun.Click += (_, __) => slate.ToggleRun();
+                btnReset.Click += (_, __) => slate.Reset();
+                btnEdit.Click += (_, __) =>
+                {
+                    var dlg = new CountdownSlateEditorWindow(cfg, slate, BuildCompositeSourceList(), SaveCurrentSettings) { Owner = this };
+                    dlg.ShowDialog();
+                };
+
+                slate.Configure(cfg.CountdownHeading, cfg.CountdownSubtitle, cfg.CountdownUseClock, cfg.CountdownTargetClock,
+                    cfg.CountdownDurationSec, cfg.ColorHex, cfg.CountdownAccentHex, cfg.CountdownLogoPath, cfg.CountdownAutoTakeSource, true);
+            }
 
             // Cut / Switch button
             var btnCut = new System.Windows.Controls.Button
@@ -4914,6 +5244,7 @@ namespace DecklinkSwitcher
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
             try { extra.SlideDeckWindow?.Close(); } catch { }
             try { extra.SlideDeckSrc?.Dispose(); } catch { }
+            try { extra.CountdownSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
             SyncCompositeSourceFlags();
 
@@ -4938,6 +5269,7 @@ namespace DecklinkSwitcher
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
             try { extra.SlideDeckWindow?.Close(); } catch { }
             try { extra.SlideDeckSrc?.Dispose(); } catch { }
+            try { extra.CountdownSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
             CallReturnBridge.Shutdown();

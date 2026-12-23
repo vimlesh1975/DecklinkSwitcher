@@ -211,6 +211,20 @@ namespace DecklinkSwitcher
                 ToolTip = "Smoothly fly/morph boxes on PGM when clicking any layout or crop preset."
             };
             modeRow.Children.Add(_chkAnimatePresets);
+            var chkSpeakerGlow = new CheckBox
+            {
+                Content = "🎙 Speaker Glow",
+                IsChecked = CompositeSceneCompositor.ActiveSpeakerGlowEnabled,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x6e, 0xe7, 0xb7)),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(14, 0, 0, 0),
+                ToolTip = "Highlight active-speaking Multi-Box borders with a cyan-green glow and live VU bar."
+            };
+            chkSpeakerGlow.Checked += (_, __) => { CompositeSceneCompositor.ActiveSpeakerGlowEnabled = true; _rawOnChanged?.Invoke(); };
+            chkSpeakerGlow.Unchecked += (_, __) => { CompositeSceneCompositor.ActiveSpeakerGlowEnabled = false; _rawOnChanged?.Invoke(); };
+            modeRow.Children.Add(chkSpeakerGlow);
             root.Children.Add(modeRow);
 
             // Interactive 480x270 visual canvas

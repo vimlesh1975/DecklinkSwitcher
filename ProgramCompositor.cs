@@ -610,20 +610,46 @@ namespace DecklinkSwitcher
             BlendPreparedRegionBgra(bgraBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
         }
 
-        public static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct)
+        private static void ComputePillEntrance(int width, int height, double xPct, double yPct, long shownTicks, out int startX, out int startY, out double opacityPct)
         {
-            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
-            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
-            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
-            BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+            int targetX = (int)Math.Round((1920 - width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
+            int targetY = (int)Math.Round((1080 - height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
+            startX = targetX;
+            startY = targetY;
+            opacityPct = 100.0;
+
+            if (shownTicks <= 0 || !MainWindow.DskAnimationsEnabled) return;
+            double elapsed = (Stopwatch.GetTimestamp() - shownTicks) / (double)Stopwatch.Frequency;
+            const double animDuration = 0.32;
+            if (elapsed < 0 || elapsed >= animDuration) return;
+
+            double u = Math.Clamp(elapsed / animDuration, 0.0, 1.0);
+            double ease = 1.0 - Math.Pow(1.0 - u, 3.0); // cubic ease-out
+            double remain = 1.0 - ease;
+            opacityPct = Math.Clamp(ease * 100.0, 5.0, 100.0);
+
+            if (xPct <= 35.0)
+                startX = targetX - (int)Math.Round(90.0 * remain);
+            else if (xPct >= 65.0)
+                startX = targetX + (int)Math.Round(90.0 * remain);
+            else if (yPct >= 50.0)
+                startY = targetY + (int)Math.Round(56.0 * remain);
+            else
+                startY = targetY - (int)Math.Round(56.0 * remain);
         }
 
-        public static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct)
+        public static unsafe void BlendPositionedPillUyvy(byte* uyvyBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct, long shownTicks = 0)
         {
             if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
-            int startX = (int)Math.Round((1920 - pill.Width) * (Math.Clamp(xPct, 0.0, 100.0) / 100.0));
-            int startY = (int)Math.Round((1080 - pill.Height) * (Math.Clamp(yPct, 0.0, 100.0) / 100.0));
-            BlendPreparedRegionBgra(bgraBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, 100.0);
+            ComputePillEntrance(pill.Width, pill.Height, xPct, yPct, shownTicks, out int startX, out int startY, out double opacityPct);
+            BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, opacityPct);
+        }
+
+        public static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, MainWindow.PreparedClockPill? pill, double xPct, double yPct, long shownTicks = 0)
+        {
+            if (pill == null || pill.Width <= 0 || pill.Height <= 0) return;
+            ComputePillEntrance(pill.Width, pill.Height, xPct, yPct, shownTicks, out int startX, out int startY, out double opacityPct);
+            BlendPreparedRegionBgra(bgraBuffer, startX, startY, pill.Width, pill.Height, pill.Y, pill.U, pill.V, pill.A, opacityPct);
         }
 
         public static unsafe void BlendPipOverlayUyvy(byte* uyvyBuffer)

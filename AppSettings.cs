@@ -68,6 +68,8 @@ namespace DecklinkSwitcher
         public bool RecordCleanFeed { get; set; } = false;
         public bool NdiCleanFeed { get; set; } = false;
         public bool OmtCleanFeed { get; set; } = false;
+        public bool ActiveSpeakerGlowEnabled { get; set; } = true;
+        public bool AutoLowerThirdOnCut { get; set; } = true;
         public bool StreamAutoReconnect { get; set; } = true;
         public bool StreamAdaptiveBitrate { get; set; } = true;
         public string DataSourcePathOrUrl { get; set; } = "";
@@ -398,6 +400,8 @@ namespace DecklinkSwitcher
         public double ChromaSimilarity { get; set; } = 0.28;
         public double ChromaSmoothness { get; set; } = 0.10;
         public double ChromaSpill { get; set; } = 0.65;
+        public double ChromaLightWrap { get; set; } = 0.0;
+        public string ChromaFgOverlayPath { get; set; } = "";
         public double ChromaCropLeft { get; set; } = 0.0;
         public double ChromaCropRight { get; set; } = 0.0;
         public double ChromaCropTop { get; set; } = 0.0;
@@ -426,6 +430,16 @@ namespace DecklinkSwitcher
         public bool SlideLoop { get; set; } = true;
         public bool SlideAutoAdvance { get; set; } = false;
         public int SlideIntervalSeconds { get; set; } = 10;
+
+        // Countdown Slate settings (when Kind == "CountdownSlate")
+        public string CountdownHeading { get; set; } = "STARTING SOON";
+        public string CountdownSubtitle { get; set; } = "We'll be live shortly — thank you for watching";
+        public bool CountdownUseClock { get; set; } = false;
+        public string CountdownTargetClock { get; set; } = "19:00";
+        public int CountdownDurationSec { get; set; } = 300;
+        public string CountdownAccentHex { get; set; } = "#38BDF8";
+        public string CountdownLogoPath { get; set; } = "";
+        public string CountdownAutoTakeSource { get; set; } = "(None)";
     }
 
     public class TickerItemConfig
@@ -438,5 +452,6 @@ namespace DecklinkSwitcher
     {
         public string Title { get; set; } = "";
         public string Subtitle { get; set; } = "";
+        public string LinkedSource { get; set; } = "";
     }
 }

@@ -714,6 +714,7 @@
                                                 <ContextMenu Name="StingerContextMenu">
                                                     <MenuItem Header="🎬 Load Video Stinger (.mov / .webm / .gif)..." Click="MenuLoadStingerVideo_Click"/>
                                                     <MenuItem Header="📁 Load PNG Sequence Folder..." Click="MenuLoadStingerFolder_Click"/>
+                                                    <MenuItem Header="✨ Generate Brand Wipe Stinger..." Click="MenuGenerateStinger_Click"/>
                                                     <Separator/>
                                                     <MenuItem Header="🔊 Load Audio Whoosh (.wav / .mp3)..." Click="MenuLoadStingerAudio_Click"/>
                                                     <MenuItem Header="🔇 Remove Audio Whoosh" Click="MenuClearStingerAudio_Click"/>
@@ -780,6 +781,8 @@
                                         <Button Name="BtnMultiviewer" Content="☷ Multiview" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnMultiviewer_Click" ToolTip="Open ATEM-Style Multiviewer Window (F12)" Cursor="Hand"/>
                                         <Button Name="BtnAsRunLog" Content="📋 As-Run" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnAsRunLog_Click" ToolTip="Open Automatic Broadcast As-Run Log (CSV)" Cursor="Hand"/>
                                         <Button Name="BtnSoundboard" Content="🎛 Soundboard" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnSoundboard_Click" ToolTip="Open 12-Pad Soundboard with Auto-Ducking" Cursor="Hand"/>
+                                        <Button Name="BtnBgmPlayer" Content="🎵 BGM" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnBgmPlayer_Click" ToolTip="Background Music (BGM) Bed Player with Fade In/Out and Auto-Ducking" Cursor="Hand"/>
+                                        <Button Name="BtnStillStore" Content="📸 Still" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnStillStore_Click" ToolTip="Instant 1080p Still-Store / PGM Frame Grabber" Cursor="Hand"/>
                                         <Button Name="BtnTeleprompter" Content="📜 Prompter" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnTeleprompter_Click" ToolTip="Open Operator Teleprompter Script Editor (syncs to Web Remote)" Cursor="Hand"/>
                                         <Button Name="BtnDataSource" Content="📊 Data" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnDataSource_Click" ToolTip="Spreadsheet-Driven Graphics (CSV / Google Sheets -> Lower Third, Ticker, Breaking News, Full-Screen List)" Cursor="Hand"/>
                                         <Button Name="BtnCaptions" Content="💬 CC" Height="26" Padding="8,2" Margin="6,0,0,0" VerticalContentAlignment="Center" FontSize="11" FontWeight="SemiBold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnCaptions_Click" ToolTip="Live Captions — Real-Time Speech-to-Text (Microphone or PGM Audio)" Cursor="Hand"/>
@@ -1020,6 +1023,7 @@
                                     <MenuItem Header="📞  Remote Call (WebRTC)" Click="MenuAddCall_Click"/>
                                     <MenuItem Header="🎬  Media / Video File" Click="MenuAddMedia_Click"/>
                                     <MenuItem Header="📑  Slide Deck (PDF / Images)" Click="MenuAddSlideDeck_Click"/>
+                                    <MenuItem Header="⏳  Countdown Slate (Starting Soon)" Click="MenuAddCountdownSlate_Click"/>
                                     <MenuItem Header="🟩  Chroma Key (Green Screen)" Click="MenuAddChromaKey_Click"/>
                                     <Separator/>
                                     <MenuItem Header="▦  Multi-Box Scene" Click="BtnAddCompositeScene_Click"/>

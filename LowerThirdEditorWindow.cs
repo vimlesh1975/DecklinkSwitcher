@@ -18,7 +18,15 @@ namespace DecklinkSwitcher
         {
             public string Title { get; set; } = "";
             public string Subtitle { get; set; } = "";
-            public string Display => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}  —  {Subtitle}";
+            public string LinkedSource { get; set; } = "";
+            public string Display
+            {
+                get
+                {
+                    string core = string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}  —  {Subtitle}";
+                    return string.IsNullOrWhiteSpace(LinkedSource) ? core : $"🔗 [{LinkedSource}]  {core}";
+                }
+            }
         }
 
         private readonly MainWindow _main;
@@ -29,6 +37,8 @@ namespace DecklinkSwitcher
         private readonly TabControl _presetTabs;
         private readonly TextBox _txtTitle;
         private readonly TextBox _txtSubtitle;
+        private readonly ComboBox _cmbLinkedSource;
+        private readonly CheckBox _chkAutoOnCut;
         private readonly CheckBox _chkAutoShowOnSelect;
         private readonly Button _btnAccentColor;
         private readonly Button _btnBgColor;
@@ -49,7 +59,7 @@ namespace DecklinkSwitcher
             _presets = new ObservableCollection<LowerThirdPresetRow>();
             foreach (var p in MainWindow.LowerThirdPresets)
             {
-                _presets.Add(new LowerThirdPresetRow { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" });
+                _presets.Add(new LowerThirdPresetRow { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "", LinkedSource = p.LinkedSource ?? "" });
             }
             _singlePresets = new ObservableCollection<string>(MainWindow.LowerThirdSinglePresets);
 
@@ -200,6 +210,50 @@ namespace DecklinkSwitcher
             };
             _txtSubtitle.TextChanged += (_, __) => ApplyLiveText();
             editStack.Children.Add(_txtSubtitle);
+
+            // Camera-Linked Auto Lower Third
+            var linkRow = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            _chkAutoOnCut = new CheckBox
+            {
+                Content = "Auto-Fire on Cut",
+                IsChecked = MainWindow.AutoLowerThirdOnCut,
+                Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+                ToolTip = "Automatically trigger linked speaker Lower Third when that source is switched to PGM (15s cooldown)."
+            };
+            _chkAutoOnCut.Checked += (_, __) => { MainWindow.AutoLowerThirdOnCut = true; _main.SaveCurrentSettings(); };
+            _chkAutoOnCut.Unchecked += (_, __) => { MainWindow.AutoLowerThirdOnCut = false; _main.SaveCurrentSettings(); };
+            DockPanel.SetDock(_chkAutoOnCut, Dock.Right);
+            linkRow.Children.Add(_chkAutoOnCut);
+
+            linkRow.Children.Add(new TextBlock
+            {
+                Text = "🔗 Link Source:",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            });
+            _cmbLinkedSource = new ComboBox { Height = 26, FontSize = 11 };
+            _cmbLinkedSource.Items.Add("(None)");
+            foreach (var srcName in _main.BuildCompositeSourceList())
+                _cmbLinkedSource.Items.Add(srcName);
+            _cmbLinkedSource.SelectedIndex = 0;
+            _cmbLinkedSource.SelectionChanged += (_, __) =>
+            {
+                if (_isInitializing) return;
+                if (_lstPresets.SelectedIndex >= 0 && _lstPresets.SelectedIndex < _presets.Count)
+                {
+                    string sel = _cmbLinkedSource.SelectedItem?.ToString() ?? "";
+                    _presets[_lstPresets.SelectedIndex].LinkedSource = sel == "(None)" ? "" : sel;
+                    _lstPresets.Items.Refresh();
+                    SyncPresetsToMain();
+                }
+            };
+            linkRow.Children.Add(_cmbLinkedSource);
+            editStack.Children.Add(linkRow);
 
             // LIVE Badge & Location Band
             // Colors
@@ -432,7 +486,7 @@ namespace DecklinkSwitcher
         {
             MainWindow.LowerThirdPresets.Clear();
             foreach (var r in _presets)
-                MainWindow.LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = r.Title, Subtitle = r.Subtitle });
+                MainWindow.LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = r.Title, Subtitle = r.Subtitle, LinkedSource = r.LinkedSource });
             MainWindow.LowerThirdSinglePresets.Clear();
             foreach (var s in _singlePresets)
                 MainWindow.LowerThirdSinglePresets.Add(s);
