@@ -55,6 +55,8 @@ namespace DecklinkSwitcher
             public DirectShowCameraSource? VirtualCamSrc { get; set; }
             public WindowCaptureSource? WindowCaptureSrc { get; set; }
             public ScreenRegionSource? ScreenRegionSrc { get; set; }
+            public SlideDeckSource? SlideDeckSrc { get; set; }
+            public SlideDeckBrowserWindow? SlideDeckWindow { get; set; }
             public VlcMediaSource? MediaSrc { get; set; }
             public System.Windows.Threading.DispatcherTimer? MediaSeekTimer { get; set; }
             public System.Windows.Controls.TextBlock? StatusText { get; set; }
@@ -1363,6 +1365,27 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddSlideDeck_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_slides_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "SlideDeck",
+                Name = NextExtraSourceName("Slides"),
+                ColorHex = "#000000",
+                SlideDeckPath = "",
+                SlideIndex = 0,
+                SlideFillMode = false,
+                SlideLoop = true,
+                SlideAutoAdvance = false,
+                SlideIntervalSeconds = 10,
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         internal void WarnSourceUnavailable(string sourceName, string reason = "Source is not available")
         {
             string msg = $"{sourceName}: {reason} — stayed on current PGM";
@@ -1382,6 +1405,7 @@ namespace DecklinkSwitcher
                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                 "ScreenRegion" => extra.ScreenRegionSrc != null && extra.ScreenRegionSrc.IsStreaming,
+                "SlideDeck" => extra.SlideDeckSrc != null && extra.SlideDeckSrc.HasSlides,
                 "Html" or "Call" => extra.HtmlSource != null && extra.HtmlSource.IsRunning,
                 "Media" => extra.MediaSrc != null && extra.MediaSrc.HasActiveMedia,
                 _ => true // Matte, ChromaKey, InputRoi
@@ -1637,7 +1661,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "SlideDeck" ? "📑 " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -4484,6 +4508,206 @@ namespace DecklinkSwitcher
                 stack.Children.Add(btnRoiEdit);
                 RefreshInputRoiSingle(extra, false);
             }
+            else if (cfg.Kind == "SlideDeck")
+            {
+                var deck = new SlideDeckSource();
+                deck.ConfigureOptions(
+                    cfg.SlideFillMode,
+                    cfg.SlideLoop,
+                    cfg.SlideAutoAdvance,
+                    cfg.SlideIntervalSeconds <= 0 ? 10 : cfg.SlideIntervalSeconds,
+                    string.IsNullOrWhiteSpace(cfg.ColorHex) ? "#000000" : cfg.ColorHex);
+                extra.SlideDeckSrc = deck;
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "No PDF / Folder loaded",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                // Row 1: Prev / Counter / Next
+                var navRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 4) };
+                navRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                navRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                navRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+                navRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                navRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var btnPrev = new System.Windows.Controls.Button
+                {
+                    Content = "◀",
+                    Height = 24,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 46, 66)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Previous Slide"
+                };
+                var txtSlidePos = new System.Windows.Controls.TextBlock
+                {
+                    Text = "0 / 0",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Bold
+                };
+                var btnNext = new System.Windows.Controls.Button
+                {
+                    Content = "▶",
+                    Height = 24,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Next Slide"
+                };
+                btnPrev.Click += (_, __) => deck.PrevSlide();
+                btnNext.Click += (_, __) => deck.NextSlide();
+                System.Windows.Controls.Grid.SetColumn(btnPrev, 0);
+                System.Windows.Controls.Grid.SetColumn(txtSlidePos, 2);
+                System.Windows.Controls.Grid.SetColumn(btnNext, 4);
+                navRow.Children.Add(btnPrev);
+                navRow.Children.Add(txtSlidePos);
+                navRow.Children.Add(btnNext);
+                stack.Children.Add(navRow);
+
+                // Row 2: Open Slides Window + Quick Load PDF/Folder
+                var deckRow = new System.Windows.Controls.Grid { Margin = new Thickness(0, 0, 0, 6) };
+                deckRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+                deckRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(4) });
+                deckRow.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var btnOpenDeck = new System.Windows.Controls.Button
+                {
+                    Content = "📑 Slides...",
+                    Height = 24,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Open Presenter Slide Deck Window (Thumbnails, Next Slide, Auto-Advance)"
+                };
+                var btnLoadPdf = new System.Windows.Controls.Button
+                {
+                    Content = "📄 PDF",
+                    Height = 24,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = "Load a PDF presentation (or use 📑 Slides... for image folders)"
+                };
+                System.Windows.Controls.Grid.SetColumn(btnOpenDeck, 0);
+                System.Windows.Controls.Grid.SetColumn(btnLoadPdf, 2);
+                deckRow.Children.Add(btnOpenDeck);
+                deckRow.Children.Add(btnLoadPdf);
+                stack.Children.Add(deckRow);
+
+                void syncDeckCfg(bool save)
+                {
+                    cfg.SlideDeckPath = deck.SourcePath;
+                    cfg.SlideIndex = deck.CurrentIndex;
+                    cfg.SlideFillMode = deck.FillMode;
+                    cfg.SlideLoop = deck.Loop;
+                    cfg.SlideAutoAdvance = deck.AutoAdvance;
+                    cfg.SlideIntervalSeconds = deck.AutoAdvanceSeconds;
+                    cfg.ColorHex = deck.BackgroundHex;
+                    if (save) SaveCurrentSettings();
+                }
+
+                deck.OnUyvy1080Frame += (uyvy) =>
+                {
+                    lock (extra.Uyvy1080)
+                    {
+                        Buffer.BlockCopy(uyvy, 0, extra.Uyvy1080, 0, Math.Min(uyvy.Length, extra.Uyvy1080.Length));
+                    }
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            LatestExtraSourceUyvy ??= new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy.Length, LatestExtraSourceUyvy.Length));
+                        }
+                        PushFullscreenPreviewFrame(LatestExtraSourceUyvy);
+                    }
+                };
+
+                deck.OnPreviewBufferUpdated += (prev) =>
+                {
+                    Buffer.BlockCopy(prev, 0, extra.Preview480, 0, Math.Min(prev.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, prev), 480 * 4, 0);
+                            if (_activeSourceType == 10 && _activeExtraSource == extra)
+                                WritePgmPreviewFrame(prev);
+                        }
+                        catch { }
+                    });
+                };
+
+                deck.OnDeckChanged += () =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.IsRunning = deck.HasSlides;
+                        txtSlidePos.Text = deck.HasSlides ? $"{deck.CurrentIndex + 1} / {deck.SlideCount}" : "0 / 0";
+                        statusTxt.Text = deck.IsLoading
+                            ? "Loading slides..."
+                            : (deck.HasSlides
+                                ? $"{deck.DeckTitle}{(deck.AutoAdvance ? $" • Auto {deck.AutoAdvanceSeconds}s" : "")}"
+                                : "No PDF / Folder loaded");
+                        syncDeckCfg(false);
+                    });
+                };
+
+                btnOpenDeck.Click += (_, __) =>
+                {
+                    if (extra.SlideDeckWindow != null && extra.SlideDeckWindow.IsLoaded)
+                    {
+                        extra.SlideDeckWindow.Activate();
+                        return;
+                    }
+                    var win = new SlideDeckBrowserWindow(cfg.Name, deck, () => syncDeckCfg(true))
+                    {
+                        Owner = this
+                    };
+                    win.Closed += (_, __) => { extra.SlideDeckWindow = null; syncDeckCfg(true); };
+                    extra.SlideDeckWindow = win;
+                    win.Show();
+                };
+
+                btnLoadPdf.Click += async (_, __) =>
+                {
+                    var dlg = new Microsoft.Win32.OpenFileDialog
+                    {
+                        Title = "Select PDF Presentation or Slide Image",
+                        Filter = "PDF & Slide Images (*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
+                    };
+                    if (dlg.ShowDialog(this) == true)
+                    {
+                        await deck.LoadPathAsync(dlg.FileName, 0);
+                        syncDeckCfg(true);
+                    }
+                };
+
+                if (!string.IsNullOrWhiteSpace(cfg.SlideDeckPath))
+                {
+                    _ = deck.LoadPathAsync(cfg.SlideDeckPath, cfg.SlideIndex);
+                }
+            }
 
             // Cut / Switch button
             var btnCut = new System.Windows.Controls.Button
@@ -4565,6 +4789,8 @@ namespace DecklinkSwitcher
             try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
+            try { extra.SlideDeckWindow?.Close(); } catch { }
+            try { extra.SlideDeckSrc?.Dispose(); } catch { }
             try { extra.MediaSrc?.Dispose(); } catch { }
             SyncCompositeSourceFlags();
 
@@ -4587,6 +4813,8 @@ namespace DecklinkSwitcher
                 try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
+            try { extra.SlideDeckWindow?.Close(); } catch { }
+            try { extra.SlideDeckSrc?.Dispose(); } catch { }
                 try { extra.MediaSrc?.Dispose(); } catch { }
             }
             CallReturnBridge.Shutdown();
@@ -6371,7 +6599,39 @@ namespace DecklinkSwitcher
                         bool next = action == "start" ? true : (action == "stop" ? false : !(_voiceController?.IsListening == true));
                         return SetVoiceControlEnabled(next, showPopupOnError: false);
                     }),
-                    ExecuteVoiceAction = cmd => Dispatcher.Invoke(() => HandleVoiceCommand(cmd, "Web Voice", 1.0f))
+                    ExecuteVoiceAction = cmd => Dispatcher.Invoke(() => HandleVoiceCommand(cmd, "Web Voice", 1.0f)),
+                    GetSlidesJson = () => BuildSlideDecksJson(),
+                    HandleSlideCommand = (id, act, idx) => Dispatcher.Invoke(() =>
+                    {
+                        var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => x.Config.Kind == "SlideDeck" && string.Equals(x.Config.Id, id, StringComparison.OrdinalIgnoreCase))
+                            ?? GetExtraSourcesSnapshot().FirstOrDefault(x => x.Config.Kind == "SlideDeck");
+                        var deck = extra?.SlideDeckSrc;
+                        if (deck != null)
+                        {
+                            if (act == "next") deck.NextSlide();
+                            else if (act == "prev") deck.PrevSlide();
+                            else if (act == "first") deck.FirstSlide();
+                            else if (act == "last") deck.LastSlide();
+                            else if (act == "goto") deck.GoToSlide(idx);
+                            else if (act == "auto")
+                            {
+                                deck.SetAutoAdvance(!deck.AutoAdvance);
+                                if (extra != null)
+                                {
+                                    extra.Config.SlideAutoAdvance = deck.AutoAdvance;
+                                    SaveCurrentSettings();
+                                }
+                            }
+                        }
+                        return BuildSlideDecksJson();
+                    }),
+                    GetSlideImageAsync = async (id, idx, thumb) =>
+                    {
+                        var extra = GetExtraSourcesSnapshot().FirstOrDefault(x => x.Config.Kind == "SlideDeck" && string.Equals(x.Config.Id, id, StringComparison.OrdinalIgnoreCase))
+                            ?? GetExtraSourcesSnapshot().FirstOrDefault(x => x.Config.Kind == "SlideDeck");
+                        if (extra?.SlideDeckSrc == null) return null;
+                        return await extra.SlideDeckSrc.GetSlideJpegAsync(idx, thumb).ConfigureAwait(false);
+                    }
                 };
                 _webRemoteServer.Start(port);
                 ActiveWebRemoteServer = _webRemoteServer;
@@ -6397,6 +6657,33 @@ namespace DecklinkSwitcher
                 if (TxtWebRemoteUrl != null) TxtWebRemoteUrl.Text = $"Error: {ex.Message}";
                 StopWebRemote();
             }
+        }
+
+        private string BuildSlideDecksJson()
+        {
+            var decks = new List<object>();
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind != "SlideDeck" || extra.SlideDeckSrc == null) continue;
+                var d = extra.SlideDeckSrc;
+                int nextIdx = d.HasSlides
+                    ? (d.CurrentIndex + 1 < d.SlideCount ? d.CurrentIndex + 1 : (d.Loop && d.SlideCount > 1 ? 0 : -1))
+                    : -1;
+                decks.Add(new
+                {
+                    id = extra.Config.Id,
+                    name = extra.Config.Name,
+                    title = d.DeckTitle,
+                    index = d.CurrentIndex,
+                    count = d.SlideCount,
+                    nextIndex = nextIdx,
+                    label = d.HasSlides ? d.GetSlideLabel(d.CurrentIndex) : "",
+                    autoAdvance = d.AutoAdvance,
+                    intervalSec = d.AutoAdvanceSeconds,
+                    loop = d.Loop
+                });
+            }
+            return System.Text.Json.JsonSerializer.Serialize(new { decks });
         }
 
         private void StopWebRemote()

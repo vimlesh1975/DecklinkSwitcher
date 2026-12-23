@@ -41,6 +41,9 @@ namespace DecklinkSwitcher
         public Action<string>? ToggleOutput { get; set; }
         public Func<string, bool>? TogglePcVoice { get; set; }
         public Action<string>? ExecuteVoiceAction { get; set; }
+        public Func<string>? GetSlidesJson { get; set; }
+        public Func<string, string, int, string>? HandleSlideCommand { get; set; }
+        public Func<string, int, bool, Task<byte[]?>>? GetSlideImageAsync { get; set; }
         public Func<byte[]?>? CaptureCompositePgm480 { get; set; }
         public Action<string>? OnLog { get; set; }
         private long _lastCompositeCaptureTick = 0;
@@ -384,6 +387,33 @@ namespace DecklinkSwitcher
                         if (!string.IsNullOrEmpty(target))
                             ToggleOutput?.Invoke(target);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/slides")
+                    {
+                        string json;
+                        if (method == "POST")
+                        {
+                            string id = ParseQueryString(query, "id");
+                            string act = ParseQueryString(query, "act").ToLowerInvariant();
+                            int idx = ParseQueryInt(query, "index", 0);
+                            json = HandleSlideCommand?.Invoke(id, act, idx) ?? "{\"decks\":[]}";
+                        }
+                        else
+                        {
+                            json = GetSlidesJson?.Invoke() ?? "{\"decks\":[]}";
+                        }
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(json), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/slides/img")
+                    {
+                        string id = ParseQueryString(query, "id");
+                        int idx = ParseQueryInt(query, "index", 0);
+                        bool thumb = ParseQueryInt(query, "thumb", 0) != 0;
+                        byte[]? jpg = GetSlideImageAsync != null ? await GetSlideImageAsync(id, idx, thumb).ConfigureAwait(false) : null;
+                        if (jpg != null && jpg.Length > 0)
+                            await SendResponseAsync(stream, "200 OK", "image/jpeg", jpg, ct).ConfigureAwait(false);
+                        else
+                            await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.UTF8.GetBytes("No slide image"), ct).ConfigureAwait(false);
                     }
                     else if (path == "/api/teleprompter")
                     {
@@ -729,6 +759,7 @@ namespace DecklinkSwitcher
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
       <button class=""tab"" id=""tabDraw"" onclick=""setMode('draw')"">✏️ Draw</button>
       <button class=""tab"" id=""tabPrompter"" onclick=""setMode('prompter')"">📜 Prompter</button>
+      <button class=""tab"" id=""tabSlides"" onclick=""setMode('slides')"">📑 Slides</button>
       <button class=""tab"" id=""tabTally"" onclick=""setMode('tally')"">🔴 Tally</button>
     </div>
   </div>
@@ -815,6 +846,35 @@ namespace DecklinkSwitcher
     </div>
   </div>
 
+  <div class=""main"" id=""slidesWrapper"" style=""display:none;"">
+    <div style=""display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px;"">
+      <div style=""display:flex;align-items:center;gap:8px;flex-wrap:wrap;"">
+        <label style=""font-size:12px;color:var(--dim);font-weight:700;"">Deck:</label>
+        <select id=""slideDeckSel"" onchange=""onSlideDeckChanged()"" style=""background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-weight:700;""></select>
+        <span id=""slideCounterLbl"" style=""font-size:14px;font-weight:800;color:#93c5fd;"">No Slide Deck</span>
+      </div>
+      <div style=""display:flex;gap:6px;flex-wrap:wrap;"">
+        <button class=""reorg-btn"" onclick=""slideCmd('first')"">⏮ First</button>
+        <button class=""reorg-btn"" onclick=""slideCmd('last')"">Last ⏭</button>
+        <button class=""ov-btn"" id=""btnSlideAuto"" onclick=""slideCmd('auto')"">Auto: OFF</button>
+      </div>
+    </div>
+    <div style=""display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;"">
+      <div style=""background:var(--card);border:2px solid #3b82f6;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;"">
+        <div style=""font-size:11px;font-weight:800;color:#93c5fd;"">CURRENT SLIDE</div>
+        <img id=""slideCurImg"" style=""width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;object-fit:contain;"">
+      </div>
+      <div style=""background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;cursor:pointer;"" onclick=""slideCmd('next')"">
+        <div id=""slideNextLbl"" style=""font-size:11px;font-weight:800;color:var(--dim);"">NEXT SLIDE (tap to advance)</div>
+        <img id=""slideNextImg"" style=""width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;object-fit:contain;"">
+      </div>
+    </div>
+    <div style=""display:grid;grid-template-columns:1fr 1.35fr;gap:12px;"">
+      <button onclick=""slideCmd('prev')"" style=""background:#1d4ed8;color:#fff;border:none;border-radius:12px;padding:22px 12px;font-size:20px;font-weight:900;cursor:pointer;touch-action:manipulation;"">◀ PREV</button>
+      <button onclick=""slideCmd('next')"" style=""background:#16a34a;color:#fff;border:none;border-radius:12px;padding:22px 12px;font-size:20px;font-weight:900;cursor:pointer;touch-action:manipulation;"">NEXT ▶</button>
+    </div>
+  </div>
+
   <div class=""main"" id=""tallyWrapper"" style=""display:none;"">
     <div style=""display:flex;align-items:center;justify-content:center;gap:10px;"">
       <label for=""tallySelect"" style=""font-weight:700;"">Monitor Source:</label>
@@ -837,12 +897,15 @@ function setMode(m) {
   document.getElementById('switcherView').style.display = m === 'switcher' ? 'flex' : 'none';
   document.getElementById('drawWrapper').style.display = m === 'draw' ? 'flex' : 'none';
   document.getElementById('prompterWrapper').style.display = m === 'prompter' ? 'flex' : 'none';
+  document.getElementById('slidesWrapper').style.display = m === 'slides' ? 'flex' : 'none';
   document.getElementById('tallyWrapper').style.display = m === 'tally' ? 'flex' : 'none';
   document.getElementById('tabSwitcher').classList.toggle('active', m === 'switcher');
   document.getElementById('tabDraw').classList.toggle('active', m === 'draw');
   document.getElementById('tabPrompter').classList.toggle('active', m === 'prompter');
+  document.getElementById('tabSlides').classList.toggle('active', m === 'slides');
   document.getElementById('tabTally').classList.toggle('active', m === 'tally');
   if (m === 'prompter') pollPrompter();
+  if (m === 'slides') pollSlides();
   render();
 }
 
@@ -1449,6 +1512,103 @@ window.addEventListener('keydown', ev => {
   else if (ev.key === 'm' || ev.key === 'M') { ev.preventDefault(); promptCmd('mirror'); }
   else if (ev.code === 'PageDown') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop += 180; }
   else if (ev.code === 'PageUp') { ev.preventDefault(); document.getElementById('promptScrollBox').scrollTop -= 180; }
+});
+
+let slidesState = null;
+let selectedSlideDeckId = localStorage.getItem('selectedSlideDeckId') || '';
+let lastSlideImgKey = '';
+
+function onSlideDeckChanged() {
+  selectedSlideDeckId = document.getElementById('slideDeckSel').value;
+  localStorage.setItem('selectedSlideDeckId', selectedSlideDeckId);
+  lastSlideImgKey = '';
+  renderSlides();
+}
+
+function renderSlides() {
+  const sel = document.getElementById('slideDeckSel');
+  const lbl = document.getElementById('slideCounterLbl');
+  const btnAuto = document.getElementById('btnSlideAuto');
+  const curImg = document.getElementById('slideCurImg');
+  const nextImg = document.getElementById('slideNextImg');
+  const nextLbl = document.getElementById('slideNextLbl');
+  const decks = (slidesState && slidesState.decks) ? slidesState.decks : [];
+
+  const prevIds = Array.from(sel.options).map(o => o.value).join('|');
+  const newIds = decks.map(d => d.id).join('|');
+  if (prevIds !== newIds) {
+    sel.innerHTML = '';
+    decks.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.name + (d.title ? ' — ' + d.title : '');
+      sel.appendChild(opt);
+    });
+  }
+  if (!decks.length) {
+    lbl.textContent = 'No Slide Deck added (use + Add Source → Slide Deck)';
+    btnAuto.textContent = 'Auto: OFF';
+    btnAuto.classList.remove('on');
+    curImg.removeAttribute('src');
+    nextImg.removeAttribute('src');
+    nextLbl.textContent = 'NEXT SLIDE';
+    return;
+  }
+  let deck = decks.find(d => d.id === selectedSlideDeckId) || decks[0];
+  selectedSlideDeckId = deck.id;
+  if (sel.value !== deck.id) sel.value = deck.id;
+
+  lbl.textContent = deck.count > 0 ? (`Slide ${deck.index + 1} / ${deck.count}` + (deck.label ? ` — ${deck.label}` : '')) : 'No PDF / Folder loaded';
+  btnAuto.textContent = deck.autoAdvance ? `Auto: ON (${deck.intervalSec}s)` : 'Auto: OFF';
+  btnAuto.classList.toggle('on', !!deck.autoAdvance);
+
+  const imgKey = `${deck.id}|${deck.index}|${deck.count}|${deck.nextIndex}`;
+  if (imgKey !== lastSlideImgKey) {
+    lastSlideImgKey = imgKey;
+    if (deck.count > 0) {
+      curImg.src = `/api/slides/img?id=${encodeURIComponent(deck.id)}&index=${deck.index}&t=${Date.now()}`;
+      if (deck.nextIndex >= 0) {
+        nextLbl.textContent = `NEXT SLIDE (${deck.nextIndex + 1} / ${deck.count})`;
+        nextImg.src = `/api/slides/img?id=${encodeURIComponent(deck.id)}&index=${deck.nextIndex}&t=${Date.now()}`;
+      } else {
+        nextLbl.textContent = 'END OF DECK';
+        nextImg.removeAttribute('src');
+      }
+    } else {
+      curImg.removeAttribute('src');
+      nextImg.removeAttribute('src');
+      nextLbl.textContent = 'NEXT SLIDE';
+    }
+  }
+}
+
+async function pollSlides() {
+  if (mode !== 'slides') return;
+  try {
+    const r = await fetch('/api/slides');
+    slidesState = await r.json();
+    renderSlides();
+  } catch (e) {}
+}
+
+async function slideCmd(act, index) {
+  if (!selectedSlideDeckId) return;
+  try {
+    let url = `/api/slides?id=${encodeURIComponent(selectedSlideDeckId)}&act=${encodeURIComponent(act)}`;
+    if (typeof index === 'number') url += `&index=${index}`;
+    const r = await fetch(url, { method: 'POST' });
+    slidesState = await r.json();
+    renderSlides();
+  } catch (e) {}
+}
+
+setInterval(pollSlides, 800);
+window.addEventListener('keydown', ev => {
+  if (mode !== 'slides') return;
+  if (ev.code === 'ArrowRight' || ev.code === 'PageDown' || ev.code === 'Space') { ev.preventDefault(); slideCmd('next'); }
+  else if (ev.code === 'ArrowLeft' || ev.code === 'PageUp') { ev.preventDefault(); slideCmd('prev'); }
+  else if (ev.code === 'Home') { ev.preventDefault(); slideCmd('first'); }
+  else if (ev.code === 'End') { ev.preventDefault(); slideCmd('last'); }
 });
 </script>
 </body>

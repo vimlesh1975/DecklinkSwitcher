@@ -418,6 +418,14 @@ namespace DecklinkSwitcher
         public double RoiWPercent { get; set; } = 50.0;
         public double RoiHPercent { get; set; } = 50.0;
         public bool RoiLockAspect { get; set; } = true;
+
+        // Slide Deck (PDF / Image Folder) settings (when Kind == "SlideDeck")
+        public string SlideDeckPath { get; set; } = "";
+        public int SlideIndex { get; set; } = 0;
+        public bool SlideFillMode { get; set; } = false;
+        public bool SlideLoop { get; set; } = true;
+        public bool SlideAutoAdvance { get; set; } = false;
+        public int SlideIntervalSeconds { get; set; } = 10;
     }
 
     public class TickerItemConfig
