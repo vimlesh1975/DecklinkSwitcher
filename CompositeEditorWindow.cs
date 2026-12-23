@@ -33,9 +33,11 @@ namespace DecklinkSwitcher
         private readonly WriteableBitmap? _livePreviewBmp;
         private readonly Func<string> _getBgHex;
         private readonly Action<string> _setBgHex;
+        private readonly Action _rawOnChanged;
         private readonly Action _onChanged;
         private readonly Action<List<CompositeLayerConfig>>? _onAnimateFrom;
         private CheckBox? _chkAnimatePresets;
+        private bool _suppressOnChanged;
 
         private readonly List<LayerRowControls> _rows = new();
         private readonly Canvas _visualCanvas = new() { Width = CanvasW, Height = CanvasH, ClipToBounds = true, Background = Brushes.Black };
@@ -78,7 +80,8 @@ namespace DecklinkSwitcher
             _livePreviewBmp = livePreviewBmp;
             _getBgHex = getBgHex;
             _setBgHex = setBgHex;
-            _onChanged = onChanged;
+            _rawOnChanged = onChanged;
+            _onChanged = () => { if (!_suppressOnChanged) _rawOnChanged?.Invoke(); };
             _onAnimateFrom = onAnimateFrom;
 
             Title = "Multi-Box / Composite Layout Editor";
@@ -776,9 +779,18 @@ namespace DecklinkSwitcher
                 List<CompositeLayerConfig>? before = (animate && _chkAnimatePresets?.IsChecked == true && _onAnimateFrom != null)
                     ? CompositeFlyAnimator.CloneLayers(_layers)
                     : null;
-                onClick();
                 if (before != null)
+                {
+                    _suppressOnChanged = true;
+                    try { onClick(); }
+                    finally { _suppressOnChanged = false; }
                     _onAnimateFrom?.Invoke(before);
+                    _rawOnChanged?.Invoke();
+                }
+                else
+                {
+                    onClick();
+                }
             };
             return b;
         }

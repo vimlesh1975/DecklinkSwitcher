@@ -1037,9 +1037,12 @@ namespace DecklinkSwitcher
             if (!IsMixEnabled || ActiveTransitionType == TransitionType.Cut) return;
             lock (_mixLock)
             {
+                _isMixActive = false;
+                _isPreviewMixActive = false;
                 _prevAudioSourceType = ActiveSourceType;
                 _prevAudioInputName = ActiveInputName ?? "";
                 _audioMixStartTicks = Stopwatch.GetTimestamp();
+                _isAudioMixActive = true;
             }
         }
 

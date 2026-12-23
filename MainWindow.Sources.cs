@@ -486,10 +486,12 @@ namespace DecklinkSwitcher
         {
             CompositeLayerConfig[] snapshot;
             string renderBgHex = bgHex;
+            bool isFlyAnimating = false;
             if (writeToPgmOutput && CompositeFlyAnimator.TryBuildFrame(out var animLayers, out var animBg))
             {
                 snapshot = animLayers;
                 renderBgHex = animBg;
+                isFlyAnimating = true;
             }
             else
             {
@@ -522,7 +524,8 @@ namespace DecklinkSwitcher
 
             Application.Current.Dispatcher.BeginInvoke(() =>
             {
-                tileBmp?.WritePixels(new Int32Rect(0, 0, 480, 270), previewCopy, 480 * 4, 0);
+                if (!isFlyAnimating)
+                    tileBmp?.WritePixels(new Int32Rect(0, 0, 480, 270), previewCopy, 480 * 4, 0);
                 if (updatePgmPreview && _activeSourceType == 9)
                 {
                     WritePgmPreviewFrame(previewCopy);
@@ -614,10 +617,17 @@ namespace DecklinkSwitcher
         private void BtnComposite_Click(object? sender, RoutedEventArgs? e)
         {
             if (HandlePvwCueIfEnabled(9, "Multi-Box", compositeSceneId: null)) return;
+            bool flyStarted = false;
             if (_activeSourceType != 9 || _activeCompositeSceneId != null)
             {
-                if (!TryBeginCompositeFlyTransition(CompositeLayers, CompositeBackgroundHex))
+                flyStarted = TryBeginCompositeFlyTransition(CompositeLayers, CompositeBackgroundHex);
+                if (!flyStarted)
                     BeginMixIfEnabled();
+            }
+            if (flyStarted)
+            {
+                // Pre-render frame 0 of the fly animation into LatestCompositeUyvy BEFORE flipping ActiveSourceType=9
+                RefreshCompositeScene(CompositeLayers, CompositeBackgroundHex, _bmpComposite, true, false);
             }
             _activeCompositeSceneId = null;
             _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = "Multi-Box";
@@ -894,10 +904,17 @@ namespace DecklinkSwitcher
             Action activateScene = () =>
             {
                 if (HandlePvwCueIfEnabled(9, scene.Config.Name, compositeSceneId: scene.Config.Id)) return;
+                bool flyStarted = false;
                 if (_activeSourceType != 9 || _activeCompositeSceneId != scene.Config.Id)
                 {
-                    if (!TryBeginCompositeFlyTransition(scene.Config.Layers, scene.Config.BackgroundHex))
+                    flyStarted = TryBeginCompositeFlyTransition(scene.Config.Layers, scene.Config.BackgroundHex);
+                    if (!flyStarted)
                         BeginMixIfEnabled();
+                }
+                if (flyStarted)
+                {
+                    // Pre-render frame 0 of the fly animation into LatestCompositeUyvy BEFORE flipping ActiveSourceType=9
+                    RefreshCompositeScene(scene.Config.Layers, scene.Config.BackgroundHex, scene.PreviewBmp, true, false);
                 }
                 _activeCompositeSceneId = scene.Config.Id;
                 _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = scene.Config.Name;
