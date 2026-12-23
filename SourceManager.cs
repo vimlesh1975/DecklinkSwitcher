@@ -408,7 +408,14 @@ namespace DecklinkSwitcher
                     pixels[i + 3] = 255;
                 }
             }
-            else if (main._activeSourceType == 3 || main._activeSourceType == 4 || main._activeSourceType == 5 || main._activeSourceType == 6 || main._activeSourceType == 7 || main._activeSourceType == 8 || main._activeSourceType == 10 || main._activeSourceType == 11 || main._activeSourceType == 12 || main._activeSourceType == 13 || main._activeSourceType == 14)
+            else if (main._activeSourceType == 10)
+            {
+                var ex = MainWindow._activeExtraSource;
+                if (ex == null || (ex.Config.Kind != "SlideDeck" && ex.Config.Kind != "Matte"))
+                    return;
+                Buffer.BlockCopy(ex.Preview480, 0, pixels, 0, Math.Min(ex.Preview480.Length, pixels.Length));
+            }
+            else if (main._activeSourceType == 3 || main._activeSourceType == 4 || main._activeSourceType == 5 || main._activeSourceType == 6 || main._activeSourceType == 7 || main._activeSourceType == 8 || main._activeSourceType == 11 || main._activeSourceType == 12 || main._activeSourceType == 13 || main._activeSourceType == 14)
             {
                 return;
             }
