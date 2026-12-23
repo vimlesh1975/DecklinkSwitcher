@@ -1852,6 +1852,7 @@ namespace DecklinkSwitcher
                 OutputManager.NdiCleanFeed = settings.NdiCleanFeed && !settings.NdiFillKeyMode;
                 OutputManager.OmtCleanFeed = settings.OmtCleanFeed;
                 CompositeSceneCompositor.ActiveSpeakerGlowEnabled = settings.ActiveSpeakerGlowEnabled;
+                InitializeLocalCg();
                 if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
                 if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;

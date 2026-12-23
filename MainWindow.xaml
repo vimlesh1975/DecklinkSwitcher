@@ -593,6 +593,35 @@
                         </StackPanel></ScrollViewer>
                         </Border>
                         </TabItem>
+                        <TabItem Header="LOCAL CG" FontSize="11" FontWeight="Bold">
+                            <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="LOCAL CG DESIGNER" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" FontWeight="Black"/>
+                                        <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="#1a1a24" Margin="0,0,0,6" HorizontalAlignment="Center">
+                                            <Grid Width="216" Height="121" ClipToBounds="True">
+                                                <Image Name="PreviewLocalCgDedicated" Stretch="Uniform" Width="216" Height="121"/>
+                                            </Grid>
+                                        </Border>
+                                        <ComboBox Name="CmbLocalCgPages" Height="24" FontSize="11" Margin="0,0,0,6" SelectionChanged="CmbLocalCgPages_SelectionChanged" ToolTip="Select active Local CG Page"/>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.25*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnOpenLocalCgDesigner" Grid.Column="0" Content="🎨 Designer..." Height="26" FontSize="11" FontWeight="SemiBold" Background="#0e7490" Foreground="White" Click="BtnOpenLocalCgDesigner_Click" Cursor="Hand" ToolTip="Open Visual 1920x1080 Local CG Designer"/>
+                                            <Button Name="BtnToggleLocalCg" Grid.Column="2" Content="CG: OFF" Height="26" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLocalCg_Click" Cursor="Hand" ToolTip="Toggle Local CG Overlay On/Off Air"/>
+                                        </Grid>
+                                        <DockPanel>
+                                            <TextBlock Name="TxtLocalCgOpacityVal" Text="100%" DockPanel.Dock="Right" Width="34" TextAlignment="Right" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Opacity:" Width="48" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center"/>
+                                            <Slider Name="SldLocalCgOpacity" Minimum="10" Maximum="100" Value="100" ValueChanged="SldLocalCgOpacity_ValueChanged" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </TabItem>
                     </TabControl>
                         </StackPanel>
                     </StackPanel>
@@ -641,6 +670,7 @@
                                                         <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewOmtOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                        <Image Name="PreviewLocalCgOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>

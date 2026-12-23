@@ -64,6 +64,142 @@ namespace DecklinkSwitcher
             }
         }
 
+        // ==================== LOCAL CG DESIGNER OVERLAY ====================
+        public static volatile bool IsLocalCgOverlayEnabled = false;
+        public static double LocalCgOpacityPercent = 100.0;
+        internal static volatile PreparedLogoOverlay? CurrentLocalCgOverlay = null;
+        private List<CgPage> _localCgPages = new();
+        private int _activeLocalCgPageIndex = 0;
+        private LocalCgDesignerWindow? _localCgDesignerWindow;
+        private System.Windows.Threading.DispatcherTimer? _localCgClockTimer;
+        private bool _updatingLocalCgUi = false;
+
+        internal void InitializeLocalCg()
+        {
+            _localCgPages = LocalCgStore.LoadPages();
+            if (_localCgPages.Count == 0)
+                _localCgPages = LocalCgStore.CreateDefaultTemplates();
+            _activeLocalCgPageIndex = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
+            RefreshLocalCgDropdown();
+            RebuildLocalCgOverlay();
+        }
+
+        private void RefreshLocalCgDropdown()
+        {
+            if (CmbLocalCgPages == null) return;
+            _updatingLocalCgUi = true;
+            CmbLocalCgPages.Items.Clear();
+            foreach (var p in _localCgPages)
+                CmbLocalCgPages.Items.Add(p.Name);
+            if (_localCgPages.Count > 0)
+                CmbLocalCgPages.SelectedIndex = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
+            _updatingLocalCgUi = false;
+        }
+
+        private void RebuildLocalCgOverlay()
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            using var bmp = LocalCgRenderer.RenderPage1080(page);
+            CurrentLocalCgOverlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
+            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
+
+            if (PreviewLocalCgDedicated != null)
+                PreviewLocalCgDedicated.Source = wpfSrc;
+            if (PreviewLocalCgOverlay != null)
+            {
+                PreviewLocalCgOverlay.Source = wpfSrc;
+                PreviewLocalCgOverlay.Opacity = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
+                PreviewLocalCgOverlay.Visibility = IsLocalCgOverlayEnabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+            SyncLocalCgClockTimer(page);
+        }
+
+        private void SyncLocalCgClockTimer(CgPage page)
+        {
+            bool needClock = page.HasLiveClock;
+            if (needClock && _localCgClockTimer == null)
+            {
+                _localCgClockTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                _localCgClockTimer.Tick += (_, __) =>
+                {
+                    if (_localCgPages.Count > 0 && _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].HasLiveClock)
+                        RebuildLocalCgOverlay();
+                };
+                _localCgClockTimer.Start();
+            }
+            else if (!needClock && _localCgClockTimer != null)
+            {
+                _localCgClockTimer.Stop();
+                _localCgClockTimer = null;
+            }
+        }
+
+        internal void SetLocalCgOverlayActiveState(bool enabled)
+        {
+            bool changed = IsLocalCgOverlayEnabled != enabled;
+            if (enabled && CurrentLocalCgOverlay == null)
+                RebuildLocalCgOverlay();
+            IsLocalCgOverlayEnabled = enabled && CurrentLocalCgOverlay != null;
+            if (changed) AsRunLogger.RecordEvent("DSK", "LOCAL_CG", IsLocalCgOverlayEnabled ? "ON" : "OFF");
+
+            if (BtnToggleLocalCg != null)
+            {
+                BtnToggleLocalCg.Content = IsLocalCgOverlayEnabled ? "CG: ON" : "CG: OFF";
+                BtnToggleLocalCg.Background = new System.Windows.Media.SolidColorBrush(IsLocalCgOverlayEnabled
+                    ? System.Windows.Media.Color.FromRgb(0x2e, 0x7d, 0x32)
+                    : System.Windows.Media.Color.FromRgb(0x42, 0x42, 0x42));
+            }
+            if (PreviewLocalCgOverlay != null)
+            {
+                PreviewLocalCgOverlay.Opacity = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
+                PreviewLocalCgOverlay.Visibility = IsLocalCgOverlayEnabled ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void CmbLocalCgPages_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingLocalCgUi || CmbLocalCgPages == null || CmbLocalCgPages.SelectedIndex < 0) return;
+            _activeLocalCgPageIndex = CmbLocalCgPages.SelectedIndex;
+            RebuildLocalCgOverlay();
+        }
+
+        private void BtnToggleLocalCg_Click(object sender, RoutedEventArgs e)
+        {
+            SetLocalCgOverlayActiveState(!IsLocalCgOverlayEnabled);
+        }
+
+        private void SldLocalCgOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            LocalCgOpacityPercent = e.NewValue;
+            if (TxtLocalCgOpacityVal != null) TxtLocalCgOpacityVal.Text = $"{Math.Round(e.NewValue)}%";
+            if (PreviewLocalCgOverlay != null) PreviewLocalCgOverlay.Opacity = Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+        }
+
+        private void BtnOpenLocalCgDesigner_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) InitializeLocalCg();
+            if (_localCgDesignerWindow != null && _localCgDesignerWindow.IsLoaded)
+            {
+                _localCgDesignerWindow.Activate();
+                return;
+            }
+            _localCgDesignerWindow = new LocalCgDesignerWindow(
+                _localCgPages,
+                _activeLocalCgPageIndex,
+                () => IsLocalCgOverlayEnabled,
+                on => SetLocalCgOverlayActiveState(on),
+                (page, idx) =>
+                {
+                    _activeLocalCgPageIndex = idx;
+                    RefreshLocalCgDropdown();
+                    RebuildLocalCgOverlay();
+                })
+            { Owner = this };
+            _localCgDesignerWindow.Closed += (_, __) => _localCgDesignerWindow = null;
+            _localCgDesignerWindow.Show();
+        }
+
         private void BtnToggleLogo_Click(object sender, RoutedEventArgs e)
         {
             if (CurrentLogoOverlay == null && !IsLogoOverlayEnabled)
@@ -1467,6 +1603,15 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (IsLocalCgOverlayEnabled)
+            {
+                var cg = CurrentLocalCgOverlay;
+                if (cg != null && cg.Width > 0 && cg.Height > 0)
+                {
+                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, LocalCgOpacityPercent);
+                }
+            }
+
             if (IsBreakingNewsEnabled)
             {
                 BlendBreakingNewsUyvy(uyvyBuffer);
@@ -1539,7 +1684,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1584,6 +1729,14 @@ namespace DecklinkSwitcher
                     int startX = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
                     int startY = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                }
+            }
+            if (IsLocalCgOverlayEnabled)
+            {
+                var cg = CurrentLocalCgOverlay;
+                if (cg != null && cg.Width > 0 && cg.Height > 0)
+                {
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, LocalCgOpacityPercent);
                 }
             }
             if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);

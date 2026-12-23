@@ -115,10 +115,11 @@ Click **Edit Layout...** on any Multi-Box tile to open the visual layout editor.
 
 ## 7. Overlays (Downstream Keyers)
 All active overlays composite onto PGM, Fullscreen Preview, DeckLink SDI, Stream, Record, NDI, SRT, and Web Remote:
-- **Tabbed CG & Logo Overlays (Left of PVW/PGM)**: Switch between **NDI CG**, **HTML CG**, and **LOGO** (default tab):
+- **Tabbed CG & Logo Overlays (Left of PVW/PGM)**: Switch between **NDI CG**, **OMT CG**, **HTML CG**, **LOGO** (default tab), and **LOCAL CG**:
   - **Logo Overlay**: Supports static images (`.png`, `.jpg`, etc.), animated videos/GIFs (`Logo...`), and PNG image sequences (`Seq...`), with Position Presets, `Seq FPS`, Size, Opacity, and X/Y controls.
   - **HTML Overlay**: Transparent browser layer (`CefSharp` OSR, `60 fps` by default) for scoreboards, tickers, or alerts with opacity control.
-  - **NDI Overlay**: Alpha-keyed NDI source overlay (also discovers local **NDI Out**) with opacity control.
+  - **NDI / OMT Overlay**: Alpha-keyed NDI or OMT source overlay with opacity control.
+  - **Local CG Designer (`LOCAL CG`)**: Built-in visual `1920×1080` drag-and-drop CG Designer with **Text**, **Gradient/Border Boxes**, **Transparent Images**, and **Live Clock** elements, **Action/Title Safe Guides**, multi-page starter templates, JSON save/load, PNG export, Opacity slider, and live PGM + Fill+Key alpha compositing.
 - **Two-Row Full-Width DSK Bar (Below PVW/PGM)**: Twelve separated bordered DSK boxes arranged across two rows (6 per row), each with an **`Edit`** (or `Pad`) button and **`ON/OFF`** toggle:
   - **Row 1 — `TICKER`**: Built-in horizontal scrolling ticker bar (`Edit` opens DataGrid editor, **Live RSS / Atom / JSON Feed** auto-fetcher with `Auto 60s` refresh, Bar/Text colors, Speed `40–360 px/s`, Font Size `20–60 px`, Pos Y, Opacity).
   - **Row 1 — `BREAKING NEWS`**: Broadcast wipe banner cycling through checked headlines (`Edit` opens DataGrid editor, **Live RSS / Atom / JSON Feed** auto-fetcher, Badge label & color, Bar/Text colors, Hold `2–20 s`, Font Size, Pos Y, Opacity).
