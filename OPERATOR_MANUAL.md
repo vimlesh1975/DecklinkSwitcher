@@ -32,6 +32,7 @@
   - **`Mix`**: Smooth cross-dissolve video transition + synchronized **AFV audio crossfade**.
   - **`Wipe L→R` / `Wipe R→L` / `Wipe T→B` / `Wipe B→T` / `Box Out`**: Directional and center-expanding broadcast wipes (rendered in both the in-app PGM preview and 1080p DeckLink, Fullscreen, Stream, Record, NDI, and SRT outputs).
   - **`Stinger`**: Plays an alpha-keyed PNG/image sequence folder (`📁`) or an alpha-capable video stinger (`.mov`, `.webm`, `.gif`) over the transition. You can configure the **Cut-Point (`25%–75%`)** where the underlying source switches from outgoing to incoming, and optionally attach an **Audio Whoosh** SFX (or clear it with **`🔇 Remove Audio Whoosh`**).
+  - **`Merge (Fly)`**: Animated Multi-Box transition (ATEM SuperSource / vMix Merge style). Switching between **Multi-Box** scenes — or from any full-screen source into a **Multi-Box** — smoothly flies, resizes, and morphs matching sources into their new box slots while entering/exiting boxes glide cleanly from/to the nearest screen edge (falling back to a smooth Mix dissolve between non-Multi-Box sources).
 - **Fullscreen Preview**:
   - Click **`⛶ Fullscreen`**, **double-click** the PGM preview box, or press **`F11`** to send a crisp `1920×1080` program feed (including all overlays) to a secondary monitor (or the current display if only one monitor is connected).
   - Press **`ESC`**, **`F11`**, **double-click** the fullscreen window, or click **`✕ Exit Fullscreen`** to exit.
@@ -100,6 +101,7 @@ Click **Edit Layout...** on any Multi-Box tile to open the visual layout editor.
 - **Background**: Set the canvas background color (Black, Navy, Broadcast Blue, Slate, Chroma Green, or Custom).
 
 ### Quick Layout Presets
+- **`✨ Animate Presets (Fly)`**: Checked by default in the Canvas Tool bar — clicking any Standard or Crop preset while that Multi-Box is live on PGM smoothly flies and morphs the boxes into the new layout instead of snapping abruptly.
 - **Standard Presets**: `2-Up Side-by-Side`, `PiP (Main + Corner)`, `3-Box (1 + 2 Side)`, `2×2 Quad`.
 - **Crop Presets**:
   - `2-Split (L/R)` / `2-Split (Top/Bot)`: 50/50 split without stretching.

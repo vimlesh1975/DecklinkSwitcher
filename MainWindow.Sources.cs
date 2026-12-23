@@ -485,9 +485,18 @@ namespace DecklinkSwitcher
             bool updatePgmPreview)
         {
             CompositeLayerConfig[] snapshot;
-            lock (_compositeLock)
+            string renderBgHex = bgHex;
+            if (writeToPgmOutput && CompositeFlyAnimator.TryBuildFrame(out var animLayers, out var animBg))
             {
-                snapshot = layers.ToArray();
+                snapshot = animLayers;
+                renderBgHex = animBg;
+            }
+            else
+            {
+                lock (_compositeLock)
+                {
+                    snapshot = layers.ToArray();
+                }
             }
 
             byte[] workUyvy = writeToPgmOutput ? _compositeWorkUyvy : _compositeEditWorkUyvy;
@@ -496,7 +505,7 @@ namespace DecklinkSwitcher
 
             lock (_compositeRenderLock)
             {
-                CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, workUyvy, prev480, bgHex);
+                CompositeSceneCompositor.CompositeFrame(snapshot, ResolveCompositeSourceUyvy1080, workUyvy, prev480, renderBgHex);
 
                 if (writeToPgmOutput)
                 {
@@ -524,10 +533,92 @@ namespace DecklinkSwitcher
         private void RefreshCompositeFrame(bool updatePgmPreview)
             => SourceManager.RefreshCompositeFrame(this, updatePgmPreview);
 
+        private string? GetCurrentPgmCompositeSourceKey()
+        {
+            return _activeSourceType switch
+            {
+                0 => DynamicInputs.FirstOrDefault(i => i.Device == _activeInput)?.DisplayName,
+                1 => "Color Bars",
+                2 => "Matte",
+                3 => "Media",
+                4 => _activeScreen?.DisplayName,
+                5 => _activeWebcam?.DisplayName,
+                6 => "YouTube",
+                7 => "HTML",
+                8 => "NDI",
+                10 => _activeExtraSource?.Config.Name,
+                11 => "SRT",
+                13 => "Spout2",
+                14 => "OMT",
+                _ => null
+            };
+        }
+
+        private bool TryBeginCompositeFlyTransition(IReadOnlyList<CompositeLayerConfig> toLayers, string toBgHex)
+        {
+            if (!IsMixEnabled || ActiveTransitionType != TransitionType.Merge)
+                return false;
+
+            IReadOnlyList<CompositeLayerConfig> fromLayers;
+            string fromBgHex = "#000000";
+
+            if (_activeSourceType == 9)
+            {
+                if (CompositeFlyAnimator.TryBuildFrame(out var midLayers, out var midBg))
+                {
+                    fromLayers = midLayers;
+                    fromBgHex = midBg;
+                }
+                else
+                {
+                    var curExtra = string.IsNullOrEmpty(_activeCompositeSceneId)
+                        ? null
+                        : _extraCompositeScenes.FirstOrDefault(s => s.Config.Id == _activeCompositeSceneId);
+                    lock (_compositeLock)
+                    {
+                        fromLayers = CompositeFlyAnimator.CloneLayers(curExtra != null ? curExtra.Config.Layers : CompositeLayers);
+                        fromBgHex = curExtra != null ? curExtra.Config.BackgroundHex : CompositeBackgroundHex;
+                    }
+                }
+            }
+            else
+            {
+                string? key = GetCurrentPgmCompositeSourceKey();
+                if (string.IsNullOrWhiteSpace(key))
+                    return false;
+
+                fromLayers = new List<CompositeLayerConfig>
+                {
+                    new CompositeLayerConfig
+                    {
+                        Enabled = true,
+                        SourceKey = key,
+                        DestXPct = 0,
+                        DestYPct = 0,
+                        DestWPct = 100,
+                        DestHPct = 100,
+                        BorderPx = 0
+                    }
+                };
+            }
+
+            List<CompositeLayerConfig> targetCopy;
+            lock (_compositeLock)
+                targetCopy = CompositeFlyAnimator.CloneLayers(toLayers);
+
+            CompositeFlyAnimator.Start(fromLayers, fromBgHex, targetCopy, toBgHex, MixDurationSeconds);
+            BeginAudioCrossfadeOnly();
+            return true;
+        }
+
         private void BtnComposite_Click(object? sender, RoutedEventArgs? e)
         {
             if (HandlePvwCueIfEnabled(9, "Multi-Box", compositeSceneId: null)) return;
-            if (_activeSourceType != 9 || _activeCompositeSceneId != null) BeginMixIfEnabled();
+            if (_activeSourceType != 9 || _activeCompositeSceneId != null)
+            {
+                if (!TryBeginCompositeFlyTransition(CompositeLayers, CompositeBackgroundHex))
+                    BeginMixIfEnabled();
+            }
             _activeCompositeSceneId = null;
             _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = "Multi-Box";
             _activeScreen = null; _activeWebcam = null; _activeInput = null;
@@ -627,6 +718,17 @@ namespace DecklinkSwitcher
                     else
                         RefreshCompositeScene(layers, getBgHex(), previewBmp, false, false);
                     SaveCurrentSettings();
+                },
+                beforeLayers =>
+                {
+                    if (_activeSourceType == 9 && sceneId == _activeCompositeSceneId)
+                    {
+                        List<CompositeLayerConfig> afterCopy;
+                        lock (_compositeLock)
+                            afterCopy = CompositeFlyAnimator.CloneLayers(layers);
+                        double dur = Math.Max(0.45, MixDurationSeconds);
+                        CompositeFlyAnimator.Start(beforeLayers, getBgHex(), afterCopy, getBgHex(), dur);
+                    }
                 })
             {
                 Owner = this,
@@ -792,7 +894,11 @@ namespace DecklinkSwitcher
             Action activateScene = () =>
             {
                 if (HandlePvwCueIfEnabled(9, scene.Config.Name, compositeSceneId: scene.Config.Id)) return;
-                if (_activeSourceType != 9 || _activeCompositeSceneId != scene.Config.Id) BeginMixIfEnabled();
+                if (_activeSourceType != 9 || _activeCompositeSceneId != scene.Config.Id)
+                {
+                    if (!TryBeginCompositeFlyTransition(scene.Config.Layers, scene.Config.BackgroundHex))
+                        BeginMixIfEnabled();
+                }
                 _activeCompositeSceneId = scene.Config.Id;
                 _activeSourceType = 9; ActiveSourceType = 9; ActiveInputName = scene.Config.Name;
                 _activeScreen = null; _activeWebcam = null; _activeInput = null;

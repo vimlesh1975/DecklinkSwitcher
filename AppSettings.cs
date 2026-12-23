@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace DecklinkSwitcher
 {
     public enum AudioState { AFV, ON, OFF }
-    public enum TransitionType { Cut, Mix, WipeLR, WipeRL, WipeTB, WipeBT, BoxOut, Stinger }
+    public enum TransitionType { Cut, Mix, WipeLR, WipeRL, WipeTB, WipeBT, BoxOut, Stinger, Merge }
 
     public class AppSettings
     {

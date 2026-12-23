@@ -1032,6 +1032,17 @@ namespace DecklinkSwitcher
             }
         }
 
+        public static void BeginAudioCrossfadeOnly()
+        {
+            if (!IsMixEnabled || ActiveTransitionType == TransitionType.Cut) return;
+            lock (_mixLock)
+            {
+                _prevAudioSourceType = ActiveSourceType;
+                _prevAudioInputName = ActiveInputName ?? "";
+                _audioMixStartTicks = Stopwatch.GetTimestamp();
+            }
+        }
+
         public static void BeginMixIfEnabled()
         {
             if (!IsMixEnabled || ActiveTransitionType == TransitionType.Cut) return;

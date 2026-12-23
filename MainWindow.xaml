@@ -697,7 +697,7 @@
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
                                     <CheckBox Name="ChkSystemAudioOut" Content="System Audio" Foreground="{DynamicResource TextDim}" Margin="0,0,10,0" VerticalAlignment="Center" Checked="ChkSystemAudioOut_Checked" Unchecked="ChkSystemAudioOut_Unchecked"/>
                                     <CheckBox Name="ChkInvertDeckLinkR" Content="Invert R" ToolTip="Flips polarity of the right channel of DeckLink inputs. Use if audio is good in stereo but noisy/low on mono phone speakers." Foreground="{DynamicResource TextDim}" Margin="0,0,10,0" VerticalAlignment="Center" Checked="ChkInvertDeckLinkR_Changed" Unchecked="ChkInvertDeckLinkR_Changed"/>
-                                    <ComboBox Name="CmbTransitionType" Width="92" Height="24" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="CmbTransitionType_SelectionChanged" ToolTip="Select transition effect when switching sources (Cut = instant)">
+                                    <ComboBox Name="CmbTransitionType" Width="104" Height="24" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="CmbTransitionType_SelectionChanged" ToolTip="Select transition effect when switching sources (Cut = instant, Merge = animated Multi-Box fly)">
                                         <ComboBoxItem Content="Cut" Tag="Cut"/>
                                         <ComboBoxItem Content="Mix" Tag="Mix"/>
                                         <ComboBoxItem Content="Wipe L→R" Tag="WipeLR"/>
@@ -706,6 +706,7 @@
                                         <ComboBoxItem Content="Wipe B→T" Tag="WipeBT"/>
                                         <ComboBoxItem Content="Box Out" Tag="BoxOut"/>
                                         <ComboBoxItem Content="Stinger" Tag="Stinger"/>
+                                        <ComboBoxItem Content="Merge (Fly)" Tag="Merge"/>
                                     </ComboBox>
                                     <StackPanel Name="PnlStingerControls" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed">
                                         <Button Name="BtnStingerFolder" Content="📁" Width="24" Height="24" Padding="0" Margin="0,0,4,0" FontSize="11" VerticalAlignment="Center" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" Click="BtnStingerFolder_Click" ToolTip="Load Stinger Video (.mov/.webm/.gif), PNG Folder, or Audio Whoosh" Cursor="Hand">

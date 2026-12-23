@@ -102,8 +102,8 @@ namespace DecklinkSwitcher
                     double cropT = Math.Clamp(layer.CropTopPct, 0, 98);
                     double cropB = Math.Clamp(layer.CropBottomPct, 0, Math.Max(0, 98 - cropT));
 
-                    int dstX = ((int)Math.Round(Width * (Math.Clamp(layer.DestXPct, -95, 100) / 100.0))) & ~1;
-                    int dstY = (int)Math.Round(Height * (Math.Clamp(layer.DestYPct, -95, 100) / 100.0));
+                    int dstX = ((int)Math.Round(Width * (Math.Clamp(layer.DestXPct, -200, 200) / 100.0))) & ~1;
+                    int dstY = (int)Math.Round(Height * (Math.Clamp(layer.DestYPct, -200, 200) / 100.0));
                     int dstW = ((int)Math.Round(Width * (Math.Clamp(layer.DestWPct, 1, 200) / 100.0))) & ~1;
                     int dstH = (int)Math.Round(Height * (Math.Clamp(layer.DestHPct, 1, 200) / 100.0));
                     if (dstW < 2 || dstH < 2) continue;
@@ -113,6 +113,8 @@ namespace DecklinkSwitcher
                     int rawVisEndX = dstX + (((int)Math.Round(dstW * (1.0 - cropR / 100.0))) & ~1);
                     int rawVisY = dstY + (int)Math.Round(dstH * (cropT / 100.0));
                     int rawVisEndY = dstY + (int)Math.Round(dstH * (1.0 - cropB / 100.0));
+
+                    if (rawVisEndX <= 0 || rawVisX >= Width || rawVisEndY <= 0 || rawVisY >= Height) continue;
 
                     int visX = Math.Clamp(rawVisX, 0, Width - 2) & ~1;
                     int visEndX = Math.Clamp(rawVisEndX, visX + 2, Width) & ~1;
@@ -390,6 +392,238 @@ namespace DecklinkSwitcher
                     dRow[dOff + 2] = (byte)curV;
                     dRow[dOff + 3] = (byte)curY1;
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Smoothly animates Multi-Box / Composite layers between layouts (ATEM SuperSource Fly / vMix Merge style).
+    /// Matching sources glide, resize, and morph crops in place; entering/exiting boxes fly cleanly from/to screen edges.
+    /// </summary>
+    internal static class CompositeFlyAnimator
+    {
+        private sealed class AnimatedPair
+        {
+            public CompositeLayerConfig From = null!;
+            public CompositeLayerConfig To = null!;
+            public bool IsExiting;
+        }
+
+        private static readonly object _lock = new();
+        private static List<AnimatedPair>? _pairs;
+        private static string _fromBg = "#000000";
+        private static string _toBg = "#000000";
+        private static long _startTicks;
+        private static double _durationSec = 0.6;
+        private static volatile bool _active;
+
+        public static bool IsActive => _active;
+
+        public static CompositeLayerConfig CloneLayer(CompositeLayerConfig l) => new()
+        {
+            Enabled = l.Enabled,
+            SourceKey = l.SourceKey,
+            DestXPct = l.DestXPct,
+            DestYPct = l.DestYPct,
+            DestWPct = l.DestWPct,
+            DestHPct = l.DestHPct,
+            CropLeftPct = l.CropLeftPct,
+            CropTopPct = l.CropTopPct,
+            CropRightPct = l.CropRightPct,
+            CropBottomPct = l.CropBottomPct,
+            BorderPx = l.BorderPx,
+            Label = l.Label
+        };
+
+        public static List<CompositeLayerConfig> CloneLayers(IReadOnlyList<CompositeLayerConfig> src)
+        {
+            var list = new List<CompositeLayerConfig>(src.Count);
+            for (int i = 0; i < src.Count; i++) list.Add(CloneLayer(src[i]));
+            return list;
+        }
+
+        public static void Stop()
+        {
+            lock (_lock)
+            {
+                _active = false;
+                _pairs = null;
+            }
+        }
+
+        public static void Start(
+            IReadOnlyList<CompositeLayerConfig> fromLayers,
+            string? fromBgHex,
+            IReadOnlyList<CompositeLayerConfig> toLayers,
+            string? toBgHex,
+            double durationSeconds)
+        {
+            double dur = Math.Clamp(durationSeconds, 0.15, 10.0);
+
+            var activeFrom = new List<CompositeLayerConfig>();
+            for (int i = 0; i < fromLayers.Count; i++)
+                if (fromLayers[i].Enabled && !string.IsNullOrWhiteSpace(fromLayers[i].SourceKey))
+                    activeFrom.Add(CloneLayer(fromLayers[i]));
+
+            var activeTo = new List<CompositeLayerConfig>();
+            for (int i = 0; i < toLayers.Count; i++)
+                if (toLayers[i].Enabled && !string.IsNullOrWhiteSpace(toLayers[i].SourceKey))
+                    activeTo.Add(CloneLayer(toLayers[i]));
+
+            if (activeFrom.Count == 0 && activeTo.Count == 0)
+            {
+                Stop();
+                return;
+            }
+
+            var usedFrom = new bool[activeFrom.Count];
+            var exiting = new List<AnimatedPair>();
+            var enteringOrMoving = new List<AnimatedPair>();
+
+            for (int ti = 0; ti < activeTo.Count; ti++)
+            {
+                var to = activeTo[ti];
+                int matchIdx = -1;
+                for (int fi = 0; fi < activeFrom.Count; fi++)
+                {
+                    if (!usedFrom[fi] && string.Equals(activeFrom[fi].SourceKey.Trim(), to.SourceKey.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchIdx = fi;
+                        break;
+                    }
+                }
+
+                if (matchIdx >= 0)
+                {
+                    usedFrom[matchIdx] = true;
+                    enteringOrMoving.Add(new AnimatedPair { From = activeFrom[matchIdx], To = to, IsExiting = false });
+                }
+                else
+                {
+                    var offStart = MakeOffscreenTwin(to);
+                    enteringOrMoving.Add(new AnimatedPair { From = offStart, To = to, IsExiting = false });
+                }
+            }
+
+            for (int fi = 0; fi < activeFrom.Count; fi++)
+            {
+                if (usedFrom[fi]) continue;
+                var from = activeFrom[fi];
+                exiting.Add(new AnimatedPair { From = from, To = MakeOffscreenTwin(from), IsExiting = true });
+            }
+
+            // Draw exiting boxes underneath incoming/moving boxes
+            var pairs = new List<AnimatedPair>(exiting.Count + enteringOrMoving.Count);
+            pairs.AddRange(exiting);
+            pairs.AddRange(enteringOrMoving);
+
+            lock (_lock)
+            {
+                _pairs = pairs;
+                _fromBg = string.IsNullOrWhiteSpace(fromBgHex) ? "#000000" : fromBgHex;
+                _toBg = string.IsNullOrWhiteSpace(toBgHex) ? "#000000" : toBgHex;
+                _durationSec = dur;
+                _startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                _active = true;
+            }
+        }
+
+        private static CompositeLayerConfig MakeOffscreenTwin(CompositeLayerConfig layer)
+        {
+            var twin = CloneLayer(layer);
+            double cx = layer.DestXPct + layer.DestWPct * 0.5;
+            double cy = layer.DestYPct + layer.DestHPct * 0.5;
+            double distLeft = cx;
+            double distRight = 100.0 - cx;
+            double distTop = cy;
+            double distBottom = 100.0 - cy;
+            double minDist = Math.Min(Math.Min(distLeft, distRight), Math.Min(distTop, distBottom));
+
+            if (minDist == distLeft)
+                twin.DestXPct = -layer.DestWPct - 2.0;
+            else if (minDist == distRight)
+                twin.DestXPct = 102.0;
+            else if (minDist == distTop)
+                twin.DestYPct = -layer.DestHPct - 2.0;
+            else
+                twin.DestYPct = 102.0;
+
+            return twin;
+        }
+
+        private static double EaseInOutCubic(double t)
+            => t < 0.5 ? 4.0 * t * t * t : 1.0 - Math.Pow(-2.0 * t + 2.0, 3.0) / 2.0;
+
+        private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+        private static string LerpHex(string hexA, string hexB, double t)
+        {
+            ParseHex(hexA, out byte r1, out byte g1, out byte b1);
+            ParseHex(hexB, out byte r2, out byte g2, out byte b2);
+            byte r = (byte)Math.Clamp((int)Math.Round(Lerp(r1, r2, t)), 0, 255);
+            byte g = (byte)Math.Clamp((int)Math.Round(Lerp(g1, g2, t)), 0, 255);
+            byte b = (byte)Math.Clamp((int)Math.Round(Lerp(b1, b2, t)), 0, 255);
+            return $"#{r:X2}{g:X2}{b:X2}";
+        }
+
+        private static void ParseHex(string? hex, out byte r, out byte g, out byte b)
+        {
+            r = g = b = 0;
+            if (string.IsNullOrWhiteSpace(hex)) return;
+            string h = hex.Trim().TrimStart('#');
+            if (h.Length == 6 &&
+                byte.TryParse(h.AsSpan(0, 2), System.Globalization.NumberStyles.HexNumber, null, out byte pr) &&
+                byte.TryParse(h.AsSpan(2, 2), System.Globalization.NumberStyles.HexNumber, null, out byte pg) &&
+                byte.TryParse(h.AsSpan(4, 2), System.Globalization.NumberStyles.HexNumber, null, out byte pb))
+            {
+                r = pr; g = pg; b = pb;
+            }
+        }
+
+        public static bool TryBuildFrame(out CompositeLayerConfig[] animatedLayers, out string animatedBgHex)
+        {
+            lock (_lock)
+            {
+                if (!_active || _pairs == null)
+                {
+                    animatedLayers = Array.Empty<CompositeLayerConfig>();
+                    animatedBgHex = "#000000";
+                    return false;
+                }
+
+                double elapsed = (System.Diagnostics.Stopwatch.GetTimestamp() - _startTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+                if (elapsed >= _durationSec)
+                {
+                    _active = false;
+                    _pairs = null;
+                    animatedLayers = Array.Empty<CompositeLayerConfig>();
+                    animatedBgHex = _toBg;
+                    return false;
+                }
+
+                double t = EaseInOutCubic(Math.Clamp(elapsed / _durationSec, 0.0, 1.0));
+                animatedLayers = new CompositeLayerConfig[_pairs.Count];
+                for (int i = 0; i < _pairs.Count; i++)
+                {
+                    var p = _pairs[i];
+                    animatedLayers[i] = new CompositeLayerConfig
+                    {
+                        Enabled = true,
+                        SourceKey = p.To.SourceKey,
+                        DestXPct = Lerp(p.From.DestXPct, p.To.DestXPct, t),
+                        DestYPct = Lerp(p.From.DestYPct, p.To.DestYPct, t),
+                        DestWPct = Lerp(p.From.DestWPct, p.To.DestWPct, t),
+                        DestHPct = Lerp(p.From.DestHPct, p.To.DestHPct, t),
+                        CropLeftPct = Lerp(p.From.CropLeftPct, p.To.CropLeftPct, t),
+                        CropTopPct = Lerp(p.From.CropTopPct, p.To.CropTopPct, t),
+                        CropRightPct = Lerp(p.From.CropRightPct, p.To.CropRightPct, t),
+                        CropBottomPct = Lerp(p.From.CropBottomPct, p.To.CropBottomPct, t),
+                        BorderPx = (int)Math.Round(Lerp(p.From.BorderPx, p.To.BorderPx, t)),
+                        Label = p.IsExiting ? p.From.Label : p.To.Label
+                    };
+                }
+                animatedBgHex = LerpHex(_fromBg, _toBg, t);
+                return true;
             }
         }
     }

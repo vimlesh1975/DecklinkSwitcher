@@ -34,6 +34,8 @@ namespace DecklinkSwitcher
         private readonly Func<string> _getBgHex;
         private readonly Action<string> _setBgHex;
         private readonly Action _onChanged;
+        private readonly Action<List<CompositeLayerConfig>>? _onAnimateFrom;
+        private CheckBox? _chkAnimatePresets;
 
         private readonly List<LayerRowControls> _rows = new();
         private readonly Canvas _visualCanvas = new() { Width = CanvasW, Height = CanvasH, ClipToBounds = true, Background = Brushes.Black };
@@ -68,7 +70,8 @@ namespace DecklinkSwitcher
             WriteableBitmap? livePreviewBmp,
             Func<string> getBgHex,
             Action<string> setBgHex,
-            Action onChanged)
+            Action onChanged,
+            Action<List<CompositeLayerConfig>>? onAnimateFrom = null)
         {
             _layers = layers;
             _availableSources = availableSources;
@@ -76,6 +79,7 @@ namespace DecklinkSwitcher
             _getBgHex = getBgHex;
             _setBgHex = setBgHex;
             _onChanged = onChanged;
+            _onAnimateFrom = onAnimateFrom;
 
             Title = "Multi-Box / Composite Layout Editor";
             Width = 1055;
@@ -110,7 +114,7 @@ namespace DecklinkSwitcher
             presetRow.Children.Add(MakePresetButton("PiP (Main + Corner)", ApplyPresetPip));
             presetRow.Children.Add(MakePresetButton("3-Box (1 + 2 Side)", ApplyPreset3Box));
             presetRow.Children.Add(MakePresetButton("2×2 Quad", ApplyPreset4Quad));
-            var btnAddBox = MakePresetButton("+ Add Box", AddNewBox);
+            var btnAddBox = MakePresetButton("+ Add Box", AddNewBox, animate: false);
             btnAddBox.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x65, 0xc0));
             btnAddBox.FontWeight = FontWeights.Bold;
             presetRow.Children.Add(btnAddBox);
@@ -192,6 +196,18 @@ namespace DecklinkSwitcher
             _rbModeCrop.Checked += (_, _) => UpdateHandleVisibility();
             modeRow.Children.Add(_rbModeMove);
             modeRow.Children.Add(_rbModeCrop);
+            _chkAnimatePresets = new CheckBox
+            {
+                Content = "✨ Animate Presets (Fly)",
+                IsChecked = true,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x7d, 0xd3, 0xfc)),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(18, 0, 0, 0),
+                ToolTip = "Smoothly fly/morph boxes on PGM when clicking any layout or crop preset."
+            };
+            modeRow.Children.Add(_chkAnimatePresets);
             root.Children.Add(modeRow);
 
             // Interactive 480x270 visual canvas
@@ -743,7 +759,7 @@ namespace DecklinkSwitcher
             return b;
         }
 
-        private Button MakePresetButton(string text, Action onClick)
+        private Button MakePresetButton(string text, Action onClick, bool animate = true)
         {
             var b = new Button
             {
@@ -755,7 +771,15 @@ namespace DecklinkSwitcher
                 Foreground = Brushes.White,
                 FontSize = 11
             };
-            b.Click += (_, _) => onClick();
+            b.Click += (_, _) =>
+            {
+                List<CompositeLayerConfig>? before = (animate && _chkAnimatePresets?.IsChecked == true && _onAnimateFrom != null)
+                    ? CompositeFlyAnimator.CloneLayers(_layers)
+                    : null;
+                onClick();
+                if (before != null)
+                    _onAnimateFrom?.Invoke(before);
+            };
             return b;
         }
 
