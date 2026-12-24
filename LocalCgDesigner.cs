@@ -51,6 +51,24 @@ namespace DecklinkSwitcher
         // Image
         public string ImagePath { get; set; } = "";
 
+        // Per-element animation & loop
+        public static readonly string[] ElementAnimationTypes =
+        {
+            "Page", "None", "Fade", "SlideLeft", "SlideRight", "SlideUp", "SlideDown", "WipeLeft", "WipeRight", "ZoomIn"
+        };
+        public string AnimationType { get; set; } = "Page"; // "Page" = inherit page animation
+        public int AnimationDurationMs { get; set; } = 450;
+        public double LoopIntervalSec { get; set; } = 0; // 0 = no loop, >0 = animate out & back in every N seconds
+
+        public string[] GetTextSlides()
+        {
+            if (string.IsNullOrEmpty(Text)) return new[] { "" };
+            var parts = Text.Split(new[] { "\r\n---\r\n", "\n---\n", "\r\n---", "\n---", "---\r\n", "---\n" }, StringSplitOptions.None);
+            if (parts.Length <= 1) return new[] { Text };
+            var cleaned = parts.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
+            return cleaned.Length > 0 ? cleaned : new[] { Text };
+        }
+
         public CgElement Clone()
         {
             var c = (CgElement)MemberwiseClone();
@@ -73,6 +91,9 @@ namespace DecklinkSwitcher
         public List<CgElement> Elements { get; set; } = new();
 
         public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
+        public bool HasPerElementAnimation => Elements.Any(e => e.Visible && (
+            (!string.IsNullOrWhiteSpace(e.AnimationType) && !string.Equals(e.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
+            || e.LoopIntervalSec > 0.1));
 
         public CgPage Clone(string? newName = null) => new()
         {
@@ -187,107 +208,136 @@ namespace DecklinkSwitcher
             foreach (var el in page.Elements)
             {
                 if (!el.Visible) continue;
-                float x = (float)el.X;
-                float y = (float)el.Y;
-                float w = Math.Max(8f, (float)el.W);
-                float h = Math.Max(8f, (float)el.H);
-                int alpha = Math.Clamp((int)Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0) * 255.0), 0, 255);
-                if (alpha <= 0) continue;
+                string? firstSlide = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                    ? el.GetTextSlides()[0]
+                    : null;
+                DrawElement(g, el, 0f, 0f, firstSlide);
+            }
 
-                var rect = new RectangleF(x, y, w, h);
+            return bmp;
+        }
 
-                if (string.Equals(el.Kind, "Rect", StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrWhiteSpace(el.FillHex) && (el.Kind == "Text" || el.Kind == "Clock")))
+        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null)
+        {
+            int pad = Math.Max(12, (int)Math.Ceiling(el.BorderWidth) + 6);
+            int ox = Math.Clamp((int)Math.Floor(el.X) - pad, 0, 1916);
+            int oy = Math.Clamp((int)Math.Floor(el.Y) - pad, 0, 1076);
+            ox &= ~1; // keep even for UYVY chroma alignment
+            int right = Math.Clamp((int)Math.Ceiling(el.X + Math.Max(8.0, el.W)) + pad, ox + 4, 1920);
+            int bottom = Math.Clamp((int)Math.Ceiling(el.Y + Math.Max(8.0, el.H)) + pad, oy + 4, 1080);
+            int bw = Math.Max(4, (right - ox) & ~1);
+            int bh = Math.Max(4, bottom - oy);
+
+            var bmp = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(System.Drawing.Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            DrawElement(g, el, -ox, -oy, overrideText);
+            return (bmp, ox, oy);
+        }
+
+        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText)
+        {
+            float x = (float)el.X + offsetX;
+            float y = (float)el.Y + offsetY;
+            float w = Math.Max(8f, (float)el.W);
+            float h = Math.Max(8f, (float)el.H);
+            int alpha = Math.Clamp((int)Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0) * 255.0), 0, 255);
+            if (alpha <= 0) return;
+
+            var rect = new RectangleF(x, y, w, h);
+
+            if (string.Equals(el.Kind, "Rect", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(el.FillHex) && (el.Kind == "Text" || el.Kind == "Clock")))
+            {
+                if (!string.IsNullOrWhiteSpace(el.FillHex))
                 {
-                    if (!string.IsNullOrWhiteSpace(el.FillHex))
+                    var c1 = ParseColor(el.FillHex, System.Drawing.Color.FromArgb(15, 23, 42), alpha);
+                    using var path = BuildRoundedRectPath(rect, (float)Math.Clamp(el.CornerRadius, 0, Math.Min(w, h) / 2f));
+                    if (!string.IsNullOrWhiteSpace(el.GradientHex))
                     {
-                        var c1 = ParseColor(el.FillHex, System.Drawing.Color.FromArgb(15, 23, 42), alpha);
-                        using var path = BuildRoundedRectPath(rect, (float)Math.Clamp(el.CornerRadius, 0, Math.Min(w, h) / 2f));
-                        if (!string.IsNullOrWhiteSpace(el.GradientHex))
-                        {
-                            var c2 = ParseColor(el.GradientHex, c1, alpha);
-                            using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
-                            g.FillPath(brush, path);
-                        }
-                        else
-                        {
-                            using var brush = new SolidBrush(c1);
-                            g.FillPath(brush, path);
-                        }
-                        if (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(el.BorderHex))
-                        {
-                            var bc = ParseColor(el.BorderHex, System.Drawing.Color.White, alpha);
-                            using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20));
-                            g.DrawPath(pen, path);
-                        }
+                        var c2 = ParseColor(el.GradientHex, c1, alpha);
+                        using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
+                        g.FillPath(brush, path);
                     }
-                }
-
-                if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!string.IsNullOrWhiteSpace(el.ImagePath) && File.Exists(el.ImagePath))
+                    else
                     {
-                        try
-                        {
-                            using var img = new Bitmap(el.ImagePath);
-                            using var attrs = new ImageAttributes();
-                            var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
-                            attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                            g.DrawImage(img,
-                                new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
-                                0, 0, img.Width, img.Height,
-                                GraphicsUnit.Pixel, attrs);
-                        }
-                        catch { }
+                        using var brush = new SolidBrush(c1);
+                        g.FillPath(brush, path);
                     }
-                }
-                else if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase))
-                {
-                    string content = string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)
-                        ? FormatClock(el.ClockFormat)
-                        : (el.Text ?? "");
-
-                    if (!string.IsNullOrWhiteSpace(content))
+                    if (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(el.BorderHex))
                     {
-                        var style = System.Drawing.FontStyle.Regular;
-                        if (el.Bold) style |= System.Drawing.FontStyle.Bold;
-                        if (el.Italic) style |= System.Drawing.FontStyle.Italic;
-                        float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
-                        string fam = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
-
-                        using var font = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
-                        using var sf = new StringFormat
-                        {
-                            Alignment = el.TextAlign switch
-                            {
-                                "Center" => StringAlignment.Center,
-                                "Right" => StringAlignment.Far,
-                                _ => StringAlignment.Near
-                            },
-                            LineAlignment = el.VerticalAlign switch
-                            {
-                                "Top" => StringAlignment.Near,
-                                "Bottom" => StringAlignment.Far,
-                                _ => StringAlignment.Center
-                            },
-                            Trimming = StringTrimming.EllipsisCharacter
-                        };
-
-                        if (el.DropShadow)
-                        {
-                            using var sh = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
-                            g.DrawString(content, font, sh, new RectangleF(x + 3, y + 3, w, h), sf);
-                        }
-
-                        var tc = ParseColor(el.TextColorHex, System.Drawing.Color.White, alpha);
-                        using var tb = new SolidBrush(tc);
-                        g.DrawString(content, font, tb, rect, sf);
+                        var bc = ParseColor(el.BorderHex, System.Drawing.Color.White, alpha);
+                        using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20));
+                        g.DrawPath(pen, path);
                     }
                 }
             }
 
-            return bmp;
+            if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrWhiteSpace(el.ImagePath) && File.Exists(el.ImagePath))
+                {
+                    try
+                    {
+                        using var img = new Bitmap(el.ImagePath);
+                        using var attrs = new ImageAttributes();
+                        var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
+                        attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                        g.DrawImage(img,
+                            new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
+                            0, 0, img.Width, img.Height,
+                            GraphicsUnit.Pixel, attrs);
+                    }
+                    catch { }
+                }
+            }
+            else if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase))
+            {
+                string content = string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)
+                    ? FormatClock(el.ClockFormat)
+                    : (overrideText ?? el.Text ?? "");
+
+                if (!string.IsNullOrWhiteSpace(content))
+                {
+                    var style = System.Drawing.FontStyle.Regular;
+                    if (el.Bold) style |= System.Drawing.FontStyle.Bold;
+                    if (el.Italic) style |= System.Drawing.FontStyle.Italic;
+                    float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
+                    string fam = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
+
+                    using var font = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
+                    using var sf = new StringFormat
+                    {
+                        Alignment = el.TextAlign switch
+                        {
+                            "Center" => StringAlignment.Center,
+                            "Right" => StringAlignment.Far,
+                            _ => StringAlignment.Near
+                        },
+                        LineAlignment = el.VerticalAlign switch
+                        {
+                            "Top" => StringAlignment.Near,
+                            "Bottom" => StringAlignment.Far,
+                            _ => StringAlignment.Center
+                        },
+                        Trimming = StringTrimming.EllipsisCharacter
+                    };
+
+                    if (el.DropShadow)
+                    {
+                        using var sh = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
+                        g.DrawString(content, font, sh, new RectangleF(x + 3, y + 3, w, h), sf);
+                    }
+
+                    var tc = ParseColor(el.TextColorHex, System.Drawing.Color.White, alpha);
+                    using var tb = new SolidBrush(tc);
+                    g.DrawString(content, font, tb, rect, sf);
+                }
+            }
         }
 
         public static BitmapSource ToWpfBitmapSource(Bitmap bmp)
@@ -1578,7 +1628,7 @@ namespace DecklinkSwitcher
             {
                 _inspectorPanel.Children.Add(new TextBlock
                 {
-                    Text = "Text (Enter for new line):",
+                    Text = "Text (Enter = new line, --- = next loop):",
                     FontSize = 10.5,
                     Foreground = System.Windows.Media.Brushes.LightGray,
                     Margin = new Thickness(0, 0, 0, 3)
@@ -1733,6 +1783,33 @@ namespace DecklinkSwitcher
             AddNumericRow("Y:", el.Y, -1080, 1080, 5, d => el.Y = d);
             AddNumericRow("Width:", el.W, 16, 1920, 10, d => el.W = Math.Max(16, d));
             AddNumericRow("Height:", el.H, 16, 1080, 10, d => el.H = Math.Max(16, d));
+
+            AddHeader("ANIMATION (PER ELEMENT)");
+            var animRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            animRow.Children.Add(new TextBlock { Text = "Anim:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+            var cmbElAnim = new ComboBox { Height = 24, FontSize = 11, ToolTip = "'Page' follows page animation, 'None' stays steady, or choose an independent animation for this element" };
+            foreach (var at in CgElement.ElementAnimationTypes) cmbElAnim.Items.Add(at);
+            string curElAnim = string.IsNullOrWhiteSpace(el.AnimationType) ? "Page" : el.AnimationType;
+            cmbElAnim.SelectedItem = cmbElAnim.Items.Contains(curElAnim) ? curElAnim : "Page";
+            cmbElAnim.SelectionChanged += (_, __) =>
+            {
+                el.AnimationType = cmbElAnim.SelectedItem?.ToString() ?? "Page";
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            };
+            animRow.Children.Add(cmbElAnim);
+            _inspectorPanel.Children.Add(animRow);
+
+            AddNumericRow("Dur ms:", el.AnimationDurationMs > 0 ? el.AnimationDurationMs : 450, 150, 2000, 50, d => el.AnimationDurationMs = Math.Clamp((int)Math.Round(d), 150, 2000));
+            AddNumericRow("Loop (s):", el.LoopIntervalSec, 0, 60, 1, d => el.LoopIntervalSec = Math.Clamp(d, 0, 60));
+            _inspectorPanel.Children.Add(new TextBlock
+            {
+                Text = "Loop = 0: steady. Loop = 5: re-animates every 5s (use --- in Text to cycle lines).",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 9.5,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
         }
 
         private void AddElement(string kind)

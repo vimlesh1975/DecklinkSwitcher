@@ -64,13 +64,104 @@ namespace DecklinkSwitcher
             }
         }
 
-        // ==================== LOCAL CG DESIGNER OVERLAY (MULTI-PAGE) ====================
+        // ==================== LOCAL CG DESIGNER OVERLAY (MULTI-PAGE + PER-ELEMENT ANIM) ====================
+        internal sealed class LocalCgElementLayer
+        {
+            public string ElementId = "";
+            public int OriginX;
+            public int OriginY;
+            public int Width;
+            public int Height;
+            public PreparedLogoOverlay[] SlideOverlays = Array.Empty<PreparedLogoOverlay>();
+            public System.Windows.Media.Imaging.BitmapSource[] SlidePreviews = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
+            public string AnimationType = "Page"; // resolved ("None", "Fade", "SlideLeft", ...)
+            public int AnimationDurationMs = 450;
+            public double LoopIntervalSec = 0;
+
+            public (double Progress, int SlideIndex) Evaluate(LocalCgLiveLayer parent, long nowTicks)
+            {
+                int slideCount = Math.Max(1, SlideOverlays.Length);
+                string anim = AnimationType ?? "None";
+                int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
+                double durSec = durMs / 1000.0;
+                bool targetOn = parent.TargetOn;
+                long start = Interlocked.Read(ref parent.AnimStartTicks);
+
+                // If page is OFF or animating OFF
+                if (!targetOn)
+                {
+                    if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase) || start == 0)
+                        return (0.0, 0);
+                    double elapsedMs = (nowTicks - start) * 1000.0 / Stopwatch.Frequency;
+                    double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    double p = parent.AnimFromProgress * (1.0 - eased);
+                    return (p, 0);
+                }
+
+                // Page is ON
+                if (start == 0)
+                    return (1.0, 0);
+
+                double elapsedSec = (nowTicks - start) / (double)Stopwatch.Frequency;
+                bool hasLoop = LoopIntervalSec >= 1.0;
+
+                if (!hasLoop)
+                {
+                    if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                        return (1.0, 0);
+                    double t = Math.Clamp(elapsedSec / durSec, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    return (parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0);
+                }
+
+                // Initial entrance
+                double effectiveDur = Math.Clamp(durSec, 0.15, Math.Min(2.0, LoopIntervalSec * 0.4));
+                if (elapsedSec < effectiveDur)
+                {
+                    if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                        return (1.0, 0);
+                    double t = Math.Clamp(elapsedSec / effectiveDur, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    return (parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0);
+                }
+
+                // Looping phase: hold steady, then animate OUT at end of cycle, then animate IN at start of next cycle
+                double tAfterIn = elapsedSec - effectiveDur;
+                double cycleSec = Math.Max(1.0, LoopIntervalSec);
+                int cycleNum = (int)Math.Floor(tAfterIn / cycleSec);
+                double inCycle = tAfterIn - cycleNum * cycleSec;
+                int slideIdx = cycleNum % slideCount;
+
+                // Cycle 1+ begins with animate-IN of the new cycle
+                if (cycleNum > 0 && inCycle < effectiveDur)
+                {
+                    double t = Math.Clamp(inCycle / effectiveDur, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    return (eased, slideIdx);
+                }
+
+                // Last effectiveDur of every cycle animates OUT
+                double outStart = cycleSec - effectiveDur;
+                if (inCycle >= outStart)
+                {
+                    double t = Math.Clamp((inCycle - outStart) / effectiveDur, 0.0, 1.0);
+                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    return (1.0 - eased, slideIdx);
+                }
+
+                return (1.0, slideIdx);
+            }
+        }
+
         internal sealed class LocalCgLiveLayer
         {
             public string PageId = "";
             public string PageName = "";
             public volatile PreparedLogoOverlay? Overlay;
             public System.Windows.Media.Imaging.BitmapSource? PreviewSource;
+            public volatile LocalCgElementLayer[]? Elements; // non-null when page uses per-element animation or loop
+            public volatile bool HasAnyLoop;
             public volatile bool TargetOn;
             public volatile string AnimationType = "SlideLeft";
             public volatile int AnimationDurationMs = 450;
@@ -97,6 +188,19 @@ namespace DecklinkSwitcher
                 double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
                 return from + (target - from) * eased;
             }
+
+            public bool IsVisibleOrAnimating(long nowTicks)
+            {
+                if (TargetOn) return Overlay != null || (Elements != null && Elements.Length > 0);
+                var els = Elements;
+                if (els != null && els.Length > 0)
+                {
+                    for (int i = 0; i < els.Length; i++)
+                        if (els[i].Evaluate(this, nowTicks).Progress > 0.001) return true;
+                    return false;
+                }
+                return Overlay != null && GetProgress() > 0.001;
+            }
         }
 
         public static volatile bool IsLocalCgOverlayEnabled = false;
@@ -106,7 +210,7 @@ namespace DecklinkSwitcher
         internal static volatile int LocalCgAnimationDurationMs = 450;
         private readonly Dictionary<string, LocalCgLiveLayer> _localCgLayersById = new();
         private readonly List<string> _localCgLayerOrder = new();
-        private readonly Dictionary<string, System.Windows.Controls.Image> _localCgPreviewImages = new();
+        private readonly Dictionary<string, System.Windows.FrameworkElement> _localCgPreviewVisuals = new();
         private System.Windows.Threading.DispatcherTimer? _localCgPreviewAnimTimer;
         private List<CgPage> _localCgPages = new();
         private int _activeLocalCgPageIndex = 0;
@@ -117,10 +221,11 @@ namespace DecklinkSwitcher
         internal static bool IsLocalCgActiveOrAnimating()
         {
             var layers = ActiveLocalCgLayers;
+            if (layers.Length == 0) return false;
+            long now = Stopwatch.GetTimestamp();
             for (int i = 0; i < layers.Length; i++)
             {
-                var l = layers[i];
-                if (l.Overlay != null && (l.TargetOn || l.GetProgress() > 0.001))
+                if (layers[i].IsVisibleOrAnimating(now))
                     return true;
             }
             return false;
@@ -143,11 +248,12 @@ namespace DecklinkSwitcher
         {
             var list = new List<LocalCgLiveLayer>(_localCgLayerOrder.Count);
             bool anyOn = false;
+            long now = Stopwatch.GetTimestamp();
             foreach (string id in _localCgLayerOrder)
             {
-                if (_localCgLayersById.TryGetValue(id, out var l) && l.Overlay != null)
+                if (_localCgLayersById.TryGetValue(id, out var l))
                 {
-                    if (l.TargetOn || l.GetProgress() > 0.001)
+                    if (l.IsVisibleOrAnimating(now))
                         list.Add(l);
                     if (l.TargetOn) anyOn = true;
                 }
@@ -254,12 +360,91 @@ namespace DecklinkSwitcher
                 layer = new LocalCgLiveLayer { PageId = page.Id };
                 _localCgLayersById[page.Id] = layer;
             }
+            string pageAnim = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
+            int pageDurMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
+
             layer.PageName = page.Name;
             layer.Overlay = overlay;
             layer.PreviewSource = wpfSrc;
-            layer.AnimationType = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
-            layer.AnimationDurationMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
+            layer.AnimationType = pageAnim;
+            layer.AnimationDurationMs = pageDurMs;
             layer.HasLiveClock = page.HasLiveClock;
+
+            if (page.HasPerElementAnimation)
+            {
+                var elemLayers = new List<LocalCgElementLayer>();
+                bool anyLoop = false;
+                foreach (var el in page.Elements)
+                {
+                    if (!el.Visible) continue;
+                    string resolvedAnim = (string.IsNullOrWhiteSpace(el.AnimationType) || string.Equals(el.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
+                        ? pageAnim
+                        : el.AnimationType;
+                    int resolvedDur = (string.IsNullOrWhiteSpace(el.AnimationType) || string.Equals(el.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
+                        ? pageDurMs
+                        : Math.Clamp(el.AnimationDurationMs > 0 ? el.AnimationDurationMs : 450, 150, 2000);
+                    double loopSec = Math.Clamp(el.LoopIntervalSec, 0, 60);
+                    if (loopSec >= 1.0)
+                    {
+                        anyLoop = true;
+                        // If user set Loop > 0 but left Anim = None, default loop animation to Fade so looping is visible
+                        if (string.Equals(resolvedAnim, "None", StringComparison.OrdinalIgnoreCase))
+                            resolvedAnim = "Fade";
+                    }
+
+                    string[] slides = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                        ? el.GetTextSlides()
+                        : new[] { "" };
+
+                    var slideOverlays = new PreparedLogoOverlay[slides.Length];
+                    var slidePreviews = new System.Windows.Media.Imaging.BitmapSource[slides.Length];
+                    int ox = 0, oy = 0, bw = 0, bh = 0;
+
+                    for (int si = 0; si < slides.Length; si++)
+                    {
+                        string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
+                        var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride);
+                        using (ebmp)
+                        {
+                            ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
+                            slideOverlays[si] = BakePreparedLogoOverlay(ebmp, bw, bh);
+                            slidePreviews[si] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                        }
+                    }
+
+                    elemLayers.Add(new LocalCgElementLayer
+                    {
+                        ElementId = el.Id,
+                        OriginX = ox,
+                        OriginY = oy,
+                        Width = bw,
+                        Height = bh,
+                        SlideOverlays = slideOverlays,
+                        SlidePreviews = slidePreviews,
+                        AnimationType = resolvedAnim,
+                        AnimationDurationMs = resolvedDur,
+                        LoopIntervalSec = loopSec
+                    });
+                }
+                layer.Elements = elemLayers.ToArray();
+                layer.HasAnyLoop = anyLoop;
+                // Force preview container rebuild when switching between whole-page and per-element mode
+                if (_localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
+                {
+                    PreviewLocalCgContainer.Children.Remove(oldVis);
+                    _localCgPreviewVisuals.Remove(page.Id);
+                }
+            }
+            else
+            {
+                if (layer.Elements != null && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
+                {
+                    PreviewLocalCgContainer.Children.Remove(oldVis);
+                    _localCgPreviewVisuals.Remove(page.Id);
+                }
+                layer.Elements = null;
+                layer.HasAnyLoop = false;
+            }
             return layer;
         }
 
@@ -285,7 +470,10 @@ namespace DecklinkSwitcher
             }
 
             PublishActiveLocalCgLayers();
-            UpdateLocalCgPreviewVisual();
+            if (layer.TargetOn && layer.HasAnyLoop)
+                StartLocalCgPreviewAnimTimer();
+            else
+                UpdateLocalCgPreviewVisual();
             RefreshLocalCgOnAirUi();
             SyncLocalCgClockTimer();
         }
@@ -302,90 +490,140 @@ namespace DecklinkSwitcher
             UpdateLocalCgPreviewVisual();
         }
 
+        private static void ApplyWpfElementAnim(System.Windows.Controls.Image img, string anim, double p, double baseOp, double wPx, double hPx, double slideX, double slideY)
+        {
+            img.Opacity = baseOp;
+            img.RenderTransform = System.Windows.Media.Transform.Identity;
+            img.Clip = null;
+            if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            switch (anim)
+            {
+                case "Fade":
+                    img.Opacity = baseOp * p;
+                    break;
+                case "SlideLeft":
+                    img.Opacity = baseOp * p;
+                    img.RenderTransform = new System.Windows.Media.TranslateTransform(-(1.0 - p) * slideX, 0);
+                    break;
+                case "SlideRight":
+                    img.Opacity = baseOp * p;
+                    img.RenderTransform = new System.Windows.Media.TranslateTransform((1.0 - p) * slideX, 0);
+                    break;
+                case "SlideUp":
+                    img.Opacity = baseOp * p;
+                    img.RenderTransform = new System.Windows.Media.TranslateTransform(0, (1.0 - p) * slideY);
+                    break;
+                case "SlideDown":
+                    img.Opacity = baseOp * p;
+                    img.RenderTransform = new System.Windows.Media.TranslateTransform(0, -(1.0 - p) * slideY);
+                    break;
+                case "WipeLeft":
+                    img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, wPx * p, hPx));
+                    break;
+                case "WipeRight":
+                    double rw = wPx * p;
+                    img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(wPx - rw, 0, rw, hPx));
+                    break;
+                case "ZoomIn":
+                    double sc = 0.82 + 0.18 * p;
+                    img.Opacity = baseOp * p;
+                    img.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                    img.RenderTransform = new System.Windows.Media.ScaleTransform(sc, sc);
+                    break;
+            }
+        }
+
         private void UpdateLocalCgPreviewVisual()
         {
             if (PreviewLocalCgContainer == null) return;
             double baseOp = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
             bool anyAnimating = false;
+            long now = Stopwatch.GetTimestamp();
 
             var activeIds = new HashSet<string>();
-            // Ensure visual z-order matches _localCgLayerOrder
             foreach (string id in _localCgLayerOrder)
             {
                 if (!_localCgLayersById.TryGetValue(id, out var layer)) continue;
-                double p = layer.GetProgress();
-                if (p <= 0.001 && !layer.TargetOn) continue;
+                if (!layer.IsVisibleOrAnimating(now)) continue;
 
                 activeIds.Add(id);
-                if (!_localCgPreviewImages.TryGetValue(id, out var img))
+                var elems = layer.Elements;
+                if (elems != null && elems.Length > 0)
                 {
-                    img = new System.Windows.Controls.Image
+                    // Per-element animated canvas
+                    if (!_localCgPreviewVisuals.TryGetValue(id, out var vis) || vis is not System.Windows.Controls.Canvas canvas || canvas.Children.Count != elems.Length)
                     {
-                        Width = 480,
-                        Height = 270,
-                        Stretch = System.Windows.Media.Stretch.Fill,
-                        IsHitTestVisible = false
-                    };
-                    _localCgPreviewImages[id] = img;
-                    PreviewLocalCgContainer.Children.Add(img);
-                }
+                        if (vis != null) PreviewLocalCgContainer.Children.Remove(vis);
+                        canvas = new System.Windows.Controls.Canvas { Width = 480, Height = 270, IsHitTestVisible = false, ClipToBounds = true };
+                        for (int i = 0; i < elems.Length; i++)
+                        {
+                            var eImg = new System.Windows.Controls.Image { Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
+                            canvas.Children.Add(eImg);
+                        }
+                        _localCgPreviewVisuals[id] = canvas;
+                        PreviewLocalCgContainer.Children.Add(canvas);
+                    }
 
-                img.Source = layer.PreviewSource;
-                img.Visibility = Visibility.Visible;
-                img.Opacity = baseOp;
-                img.RenderTransform = System.Windows.Media.Transform.Identity;
-                img.Clip = null;
-
-                string anim = layer.AnimationType ?? "None";
-                if (p < 0.999 && !string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
-                {
-                    switch (anim)
+                    for (int i = 0; i < elems.Length; i++)
                     {
-                        case "Fade":
-                            img.Opacity = baseOp * p;
-                            break;
-                        case "SlideLeft":
-                            img.Opacity = baseOp * p;
-                            img.RenderTransform = new System.Windows.Media.TranslateTransform(-(1.0 - p) * 110.0, 0);
-                            break;
-                        case "SlideRight":
-                            img.Opacity = baseOp * p;
-                            img.RenderTransform = new System.Windows.Media.TranslateTransform((1.0 - p) * 110.0, 0);
-                            break;
-                        case "SlideUp":
-                            img.Opacity = baseOp * p;
-                            img.RenderTransform = new System.Windows.Media.TranslateTransform(0, (1.0 - p) * 70.0);
-                            break;
-                        case "SlideDown":
-                            img.Opacity = baseOp * p;
-                            img.RenderTransform = new System.Windows.Media.TranslateTransform(0, -(1.0 - p) * 70.0);
-                            break;
-                        case "WipeLeft":
-                            img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, 480.0 * p, 270.0));
-                            break;
-                        case "WipeRight":
-                            double w = 480.0 * p;
-                            img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(480.0 - w, 0, w, 270.0));
-                            break;
-                        case "ZoomIn":
-                            double sc = 0.82 + 0.18 * p;
-                            img.Opacity = baseOp * p;
-                            img.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-                            img.RenderTransform = new System.Windows.Media.ScaleTransform(sc, sc);
-                            break;
+                        var el = elems[i];
+                        var eImg = (System.Windows.Controls.Image)canvas.Children[i];
+                        var (p, slideIdx) = el.Evaluate(layer, now);
+                        if (p <= 0.001)
+                        {
+                            eImg.Visibility = Visibility.Collapsed;
+                            continue;
+                        }
+                        double cw = el.Width * 0.25;
+                        double ch = el.Height * 0.25;
+                        System.Windows.Controls.Canvas.SetLeft(eImg, el.OriginX * 0.25);
+                        System.Windows.Controls.Canvas.SetTop(eImg, el.OriginY * 0.25);
+                        eImg.Width = cw;
+                        eImg.Height = ch;
+                        eImg.Source = el.SlidePreviews[Math.Clamp(slideIdx, 0, el.SlidePreviews.Length - 1)];
+                        eImg.Visibility = Visibility.Visible;
+                        double sx = Math.Min(110.0, cw * 0.6 + 20.0);
+                        double sy = Math.Min(70.0, ch * 0.6 + 16.0);
+                        ApplyWpfElementAnim(eImg, el.AnimationType ?? "None", p, baseOp, cw, ch, sx, sy);
+
+                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0)) || (!layer.TargetOn && p > 0.001))
+                            anyAnimating = true;
                     }
                 }
+                else
+                {
+                    double p = layer.GetProgress();
+                    if (!_localCgPreviewVisuals.TryGetValue(id, out var vis) || vis is not System.Windows.Controls.Image img)
+                    {
+                        if (vis != null) PreviewLocalCgContainer.Children.Remove(vis);
+                        img = new System.Windows.Controls.Image
+                        {
+                            Width = 480,
+                            Height = 270,
+                            Stretch = System.Windows.Media.Stretch.Fill,
+                            IsHitTestVisible = false
+                        };
+                        _localCgPreviewVisuals[id] = img;
+                        PreviewLocalCgContainer.Children.Add(img);
+                    }
 
-                if ((layer.TargetOn && p < 0.999) || (!layer.TargetOn && p > 0.001))
-                    anyAnimating = true;
+                    img.Source = layer.PreviewSource;
+                    img.Visibility = Visibility.Visible;
+                    ApplyWpfElementAnim(img, layer.AnimationType ?? "None", p, baseOp, 480.0, 270.0, 110.0, 70.0);
+
+                    if ((layer.TargetOn && p < 0.999) || (!layer.TargetOn && p > 0.001))
+                        anyAnimating = true;
+                }
             }
 
-            // Remove finished/inactive preview images
-            var toRemove = _localCgPreviewImages.Keys.Where(id => !activeIds.Contains(id)).ToList();
+            // Remove finished/inactive preview visuals
+            var toRemove = _localCgPreviewVisuals.Keys.Where(id => !activeIds.Contains(id)).ToList();
             foreach (string id in toRemove)
             {
-                PreviewLocalCgContainer.Children.Remove(_localCgPreviewImages[id]);
-                _localCgPreviewImages.Remove(id);
+                PreviewLocalCgContainer.Children.Remove(_localCgPreviewVisuals[id]);
+                _localCgPreviewVisuals.Remove(id);
             }
 
             if (!anyAnimating)
@@ -395,7 +633,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        private static unsafe void BlendShiftedRegionUyvy(byte* uyvyBuffer, int offsetX, int offsetY, int w, int h, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        private static unsafe void BlendShiftedRegionUyvy(byte* uyvyBuffer, int offsetX, int offsetY, int w, int h, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent, int clipXMin = 0, int clipXMax = 1920)
         {
             int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
             if (opScale <= 0) return;
@@ -403,8 +641,8 @@ namespace DecklinkSwitcher
             offsetX &= ~1;
             int dstY0 = Math.Max(0, offsetY);
             int dstY1 = Math.Min(1080, offsetY + h);
-            int dstX0 = Math.Max(0, offsetX) & ~1;
-            int dstX1 = Math.Min(1920, offsetX + w) & ~1;
+            int dstX0 = Math.Max(Math.Max(0, offsetX), clipXMin) & ~1;
+            int dstX1 = Math.Min(Math.Min(1920, offsetX + w), clipXMax) & ~1;
             if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
 
             fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
@@ -490,102 +728,93 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerUyvy(byte* uyvyBuffer, LocalCgLiveLayer layer)
         {
-            var cg = layer.Overlay;
-            if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
-            double p = layer.GetProgress();
-            if (p <= 0.001) return;
-
-            string anim = layer.AnimationType ?? "None";
-            double op = LocalCgOpacityPercent;
-            int offsetX = 0, offsetY = 0;
-
-            if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+            var elems = layer.Elements;
+            if (elems != null && elems.Length > 0)
             {
-                BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+                long now = Stopwatch.GetTimestamp();
+                double op = LocalCgOpacityPercent;
+                for (int i = 0; i < elems.Length; i++)
+                {
+                    var el = elems[i];
+                    var (p, slideIdx) = el.Evaluate(layer, now);
+                    if (p <= 0.001) continue;
+                    var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
+                    if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
+                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.AnimationType ?? "None", p, op);
+                }
                 return;
             }
+
+            var pageCg = layer.Overlay;
+            if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
+            double pageP = layer.GetProgress();
+            if (pageP <= 0.001) return;
+            BlendRegionAnimatedUyvy(uyvyBuffer, pageCg, 0, 0, layer.AnimationType ?? "None", pageP, LocalCgOpacityPercent);
+        }
+
+        private static unsafe void BlendRegionAnimatedUyvy(byte* uyvyBuffer, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
+        {
+            if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+                return;
+            }
+
+            double slideX = Math.Min(440.0, cg.Width * 0.6 + 80.0);
+            double slideY = Math.Min(280.0, cg.Height * 0.6 + 64.0);
 
             switch (anim)
             {
                 case "Fade":
-                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideLeft":
-                    offsetX = -(int)Math.Round((1.0 - p) * 440.0);
-                    BlendShiftedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX - (int)Math.Round((1.0 - p) * slideX), baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideRight":
-                    offsetX = (int)Math.Round((1.0 - p) * 440.0);
-                    BlendShiftedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX + (int)Math.Round((1.0 - p) * slideX), baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideUp":
-                    offsetY = (int)Math.Round((1.0 - p) * 280.0);
-                    BlendShiftedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY + (int)Math.Round((1.0 - p) * slideY), cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideDown":
-                    offsetY = -(int)Math.Round((1.0 - p) * 280.0);
-                    BlendShiftedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY - (int)Math.Round((1.0 - p) * slideY), cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "WipeLeft":
-                case "WipeRight":
-                {
-                    int w = cg.Width, h = cg.Height;
-                    int xMin = anim == "WipeLeft" ? 0 : Math.Clamp((int)Math.Round(w * (1.0 - p)), 0, w);
-                    int xMax = anim == "WipeLeft" ? Math.Clamp((int)Math.Round(w * p), 0, w) : w;
-                    int opScale = (int)Math.Round(Math.Clamp(op, 0.0, 100.0) * 2.55);
-                    fixed (byte* pY = cg.Y, pU = cg.U, pV = cg.V, pA = cg.A)
-                    {
-                        for (int y = 0; y < h && y < 1080; y++)
-                        {
-                            byte* dstRow = uyvyBuffer + y * 1920 * 2;
-                            int rowOff = y * w;
-                            for (int x = xMin & ~1; x + 1 < xMax && x + 1 < 1920; x += 2)
-                            {
-                                int i0 = rowOff + x;
-                                int a0 = (pA[i0] * opScale) >> 8;
-                                int a1 = (pA[i0 + 1] * opScale) >> 8;
-                                if (a0 == 0 && a1 == 0) continue;
-                                int di = x * 2;
-                                int aAvg = (a0 + a1) >> 1;
-                                if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
-                                if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i0 + 1] * a1) / 255);
-                                if (aAvg > 0)
-                                {
-                                    int uSrc = (pU[i0] + pU[i0 + 1]) >> 1;
-                                    int vSrc = (pV[i0] + pV[i0 + 1]) >> 1;
-                                    dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
-                                    dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
-                                }
-                            }
-                        }
-                    }
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
                     return;
-                }
+                case "WipeRight":
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
+                    return;
                 case "ZoomIn":
                 {
                     double sc = 0.82 + 0.18 * p;
                     double invSc = 1.0 / sc;
                     int opScale = (int)Math.Round(Math.Clamp(op * p, 0.0, 100.0) * 2.55);
                     int w = cg.Width, h = cg.Height;
-                    double cx = w * 0.5, cy = h * 0.5;
+                    double cx = baseX + w * 0.5, cy = baseY + h * 0.5;
+                    int y0 = Math.Max(0, baseY);
+                    int y1 = Math.Min(1080, baseY + h);
+                    int x0 = Math.Max(0, baseX) & ~1;
+                    int x1 = Math.Min(1920, baseX + w) & ~1;
                     fixed (byte* pY = cg.Y, pU = cg.U, pV = cg.V, pA = cg.A)
                     {
-                        for (int y = 0; y < 1080; y++)
+                        for (int y = y0; y < y1; y++)
                         {
-                            int sy = (int)((y - cy) * invSc + cy);
+                            int sy = (int)((y - cy) * invSc + h * 0.5);
                             if (sy < 0 || sy >= h) continue;
                             byte* dstRow = uyvyBuffer + y * 1920 * 2;
                             int rowOff = sy * w;
-                            for (int x = 0; x < 1920; x += 2)
+                            for (int x = x0; x + 1 < x1; x += 2)
                             {
-                                int sx0 = (int)((x - cx) * invSc + cx);
-                                int sx1 = (int)((x + 1 - cx) * invSc + cx);
+                                int sx0 = (int)((x - cx) * invSc + w * 0.5);
+                                int sx1 = (int)((x + 1 - cx) * invSc + w * 0.5);
                                 if (sx0 < 0 || sx0 >= w || sx1 < 0 || sx1 >= w) continue;
                                 int i0 = rowOff + sx0;
                                 int i1 = rowOff + sx1;
                                 int a0 = (pA[i0] * opScale) >> 8;
                                 int a1 = (pA[i1] * opScale) >> 8;
-                                if (a0 == 0 && a1 == 0) continue;
+                                if ((a0 | a1) == 0) continue;
                                 int di = x * 2;
                                 int aAvg = (a0 + a1) >> 1;
                                 if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
@@ -603,7 +832,7 @@ namespace DecklinkSwitcher
                     return;
                 }
                 default:
-                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
             }
         }
@@ -617,36 +846,57 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerBgra(byte* bgraPtr, LocalCgLiveLayer layer)
         {
-            var cg = layer.Overlay;
-            if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
-            double p = layer.GetProgress();
-            if (p <= 0.001) return;
+            var elems = layer.Elements;
+            if (elems != null && elems.Length > 0)
+            {
+                long now = Stopwatch.GetTimestamp();
+                double op = LocalCgOpacityPercent;
+                for (int i = 0; i < elems.Length; i++)
+                {
+                    var el = elems[i];
+                    var (p, slideIdx) = el.Evaluate(layer, now);
+                    if (p <= 0.001) continue;
+                    var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
+                    if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
+                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.AnimationType ?? "None", p, op);
+                }
+                return;
+            }
 
-            string anim = layer.AnimationType ?? "None";
-            double op = LocalCgOpacityPercent;
+            var pageCg = layer.Overlay;
+            if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
+            double pageP = layer.GetProgress();
+            if (pageP <= 0.001) return;
+            BlendRegionAnimatedBgra(bgraPtr, pageCg, 0, 0, layer.AnimationType ?? "None", pageP, LocalCgOpacityPercent);
+        }
+
+        private static unsafe void BlendRegionAnimatedBgra(byte* bgraPtr, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
+        {
             if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
             {
-                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+                BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
                 return;
             }
 
             if (anim == "WipeLeft")
             {
-                BlendShiftedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, 0, (int)Math.Round(cg.Width * p));
+                BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
                 return;
             }
             if (anim == "WipeRight")
             {
-                BlendShiftedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, (int)Math.Round(cg.Width * (1.0 - p)), cg.Width);
+                BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
                 return;
             }
 
+            double slideX = Math.Min(440.0, cg.Width * 0.6 + 80.0);
+            double slideY = Math.Min(280.0, cg.Height * 0.6 + 64.0);
             int ox = 0, oy = 0;
-            if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * 440.0);
-            else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * 440.0);
-            else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * 280.0);
-            else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * 280.0);
-            BlendShiftedRegionBgra(bgraPtr, ox, oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+            if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * slideX);
+            else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * slideX);
+            else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * slideY);
+            else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * slideY);
+            BlendShiftedRegionBgra(bgraPtr, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
         }
 
         private void SyncLocalCgClockTimer()
@@ -769,10 +1019,10 @@ namespace DecklinkSwitcher
                     _localCgLayerOrder.Remove(pageId);
                     _localCgLayerOrder.Add(pageId);
                     // Also re-order WPF preview child so z-order matches PGM output
-                    if (_localCgPreviewImages.TryGetValue(pageId, out var existingImg) && PreviewLocalCgContainer != null)
+                    if (_localCgPreviewVisuals.TryGetValue(pageId, out var existingVis) && PreviewLocalCgContainer != null)
                     {
-                        PreviewLocalCgContainer.Children.Remove(existingImg);
-                        PreviewLocalCgContainer.Children.Add(existingImg);
+                        PreviewLocalCgContainer.Children.Remove(existingVis);
+                        PreviewLocalCgContainer.Children.Add(existingVis);
                     }
                 }
                 AsRunLogger.RecordEvent("DSK", $"LOCAL_CG:{page.Name}", enabled ? "ON" : "OFF");
