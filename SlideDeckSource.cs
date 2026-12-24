@@ -208,7 +208,7 @@ namespace DecklinkSwitcher
 
             string hashInput = $"{fullPath}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}";
             string hashHex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hashInput)))[..16];
-            string slideDir = Path.Combine(cacheRoot, $"ppt2x_{hashHex}");
+            string slideDir = Path.Combine(cacheRoot, $"ppt3k_{hashHex}");
 
             if (Directory.Exists(slideDir))
             {
@@ -274,7 +274,20 @@ namespace DecklinkSwitcher
                         int count = RetryCom(() => (int)slides.Count, ct);
                         if (count <= 0) return;
 
-                        string tmpDir = Path.Combine(cacheRoot, $"ppt2x_{hashHex}_tmp");
+                        // PowerPoint 2007 (v12) crops exports wider than 3072px; clamp to 3072x1728 on v12 or older for full-slide supersampling
+                        int exportW = 3072, exportH = 1728;
+                        try
+                        {
+                            string verStr = RetryCom(() => (string)ppApp.Version, ct);
+                            if (double.TryParse(verStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double ver) && ver >= 14.0)
+                            {
+                                exportW = 3840;
+                                exportH = 2160;
+                            }
+                        }
+                        catch { }
+
+                        string tmpDir = Path.Combine(cacheRoot, $"ppt3k_{hashHex}_tmp");
                         if (Directory.Exists(tmpDir)) try { Directory.Delete(tmpDir, true); } catch { }
                         Directory.CreateDirectory(tmpDir);
 
@@ -291,7 +304,7 @@ namespace DecklinkSwitcher
                             {
                                 slideObj = RetryCom(() => (object)slides[slideIndex], ct);
                                 string outPng = Path.Combine(tmpDir, $"slide_{slideIndex:D4}.png");
-                                RetryCom(() => { ((dynamic)slideObj).Export(outPng, "PNG", 3840, 2160); return 0; }, ct);
+                                RetryCom(() => { ((dynamic)slideObj).Export(outPng, "PNG", exportW, exportH); return 0; }, ct);
                                 if (File.Exists(outPng))
                                     list.Add(outPng);
                             }
@@ -790,7 +803,7 @@ namespace DecklinkSwitcher
                 }
             }
 
-            g.DrawImage(src, x, y, w, h);
+            g.DrawImage(src, new Rectangle(x, y, w, h), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
         }
 
         private static unsafe byte[] ConvertBitmap1080ToUyvy(Bitmap bmp)
