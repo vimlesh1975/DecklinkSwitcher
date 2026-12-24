@@ -38,6 +38,8 @@ namespace DecklinkSwitcher
         public string TextAlign { get; set; } = "Left"; // "Left", "Center", "Right"
         public string VerticalAlign { get; set; } = "Middle"; // "Top", "Middle", "Bottom"
         public string TextColorHex { get; set; } = "#FFFFFF";
+        public string OutlineColorHex { get; set; } = "#000000";
+        public double OutlineWidth { get; set; } = 0; // 0 = no outline
         public bool DropShadow { get; set; } = true;
 
         // Fill / Border / Shape
@@ -88,6 +90,8 @@ namespace DecklinkSwitcher
         public string Name { get; set; } = "Untitled CG";
         public string AnimationType { get; set; } = "SlideLeft";
         public int AnimationDurationMs { get; set; } = 450;
+        public string DataSourcePathOrUrl { get; set; } = ""; // optional CSV file path or Google Sheet URL
+        public int DataRowIndex { get; set; } = 0;
         public List<CgElement> Elements { get; set; } = new();
 
         public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
@@ -101,8 +105,170 @@ namespace DecklinkSwitcher
             Name = newName ?? (Name + " Copy"),
             AnimationType = AnimationType,
             AnimationDurationMs = AnimationDurationMs,
+            DataSourcePathOrUrl = DataSourcePathOrUrl,
+            DataRowIndex = DataRowIndex,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
+    }
+
+    public sealed class CgDataTable
+    {
+        public string Source { get; init; } = "";
+        public List<string> Headers { get; init; } = new();
+        public List<Dictionary<string, string>> Rows { get; init; } = new();
+    }
+
+    public static class LocalCgDataBinder
+    {
+        private static readonly object _cacheLock = new();
+        private static readonly Dictionary<string, CgDataTable> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Net.Http.HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(12) };
+
+        public static string NormalizeGoogleSheetCsvUrl(string input)
+        {
+            string s = (input ?? "").Trim();
+            if (s.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
+                s.Contains("docs.google.com/spreadsheets/d/", StringComparison.OrdinalIgnoreCase) &&
+                !s.Contains("output=csv", StringComparison.OrdinalIgnoreCase) &&
+                !s.Contains("format=csv", StringComparison.OrdinalIgnoreCase))
+            {
+                int idx = s.IndexOf("/d/", StringComparison.OrdinalIgnoreCase);
+                if (idx > 0)
+                {
+                    int start = idx + 3;
+                    int end = s.IndexOf('/', start);
+                    string id = end > start ? s.Substring(start, end - start) : s.Substring(start);
+                    string gid = "";
+                    int gidIdx = s.IndexOf("gid=", StringComparison.OrdinalIgnoreCase);
+                    if (gidIdx > 0)
+                    {
+                        string tail = s.Substring(gidIdx + 4);
+                        gid = "&gid=" + new string(tail.TakeWhile(char.IsDigit).ToArray());
+                    }
+                    return $"https://docs.google.com/spreadsheets/d/{id}/export?format=csv{gid}";
+                }
+            }
+            return s;
+        }
+
+        public static CgDataTable? GetOrLoad(string? source, bool forceReload = false)
+        {
+            if (string.IsNullOrWhiteSpace(source)) return null;
+            string key = source.Trim();
+            if (!forceReload)
+            {
+                lock (_cacheLock)
+                {
+                    if (_cache.TryGetValue(key, out var cached)) return cached;
+                }
+            }
+            try
+            {
+                string csvText;
+                if (key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    string url = NormalizeGoogleSheetCsvUrl(key);
+                    csvText = _http.GetStringAsync(url).GetAwaiter().GetResult();
+                }
+                else if (File.Exists(key))
+                {
+                    csvText = File.ReadAllText(key);
+                }
+                else
+                {
+                    return null;
+                }
+
+                var table = ParseCsv(key, csvText);
+                lock (_cacheLock) _cache[key] = table;
+                return table;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static CgDataTable? GetCached(string? source)
+        {
+            if (string.IsNullOrWhiteSpace(source)) return null;
+            lock (_cacheLock)
+            {
+                return _cache.TryGetValue(source.Trim(), out var cached) ? cached : null;
+            }
+        }
+
+        public static string ResolveText(CgPage? page, string text)
+        {
+            if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) || string.IsNullOrEmpty(text) || !text.Contains("{{"))
+                return text;
+
+            var table = GetCached(page.DataSourcePathOrUrl) ?? GetOrLoad(page.DataSourcePathOrUrl);
+            if (table == null || table.Rows.Count == 0) return text;
+
+            int rowIdx = Math.Clamp(page.DataRowIndex, 0, table.Rows.Count - 1);
+            var row = table.Rows[rowIdx];
+            string result = text;
+            foreach (var kv in row)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                result = result.Replace("{{" + kv.Key + "}}", kv.Value ?? "", StringComparison.OrdinalIgnoreCase);
+            }
+            return result;
+        }
+
+        private static CgDataTable ParseCsv(string source, string csv)
+        {
+            var rowsRaw = new List<List<string>>();
+            var curRow = new List<string>();
+            var sb = new System.Text.StringBuilder();
+            bool inQuotes = false;
+
+            for (int i = 0; i < csv.Length; i++)
+            {
+                char ch = csv[i];
+                if (inQuotes)
+                {
+                    if (ch == '"')
+                    {
+                        if (i + 1 < csv.Length && csv[i + 1] == '"') { sb.Append('"'); i++; }
+                        else inQuotes = false;
+                    }
+                    else sb.Append(ch);
+                }
+                else
+                {
+                    if (ch == '"') inQuotes = true;
+                    else if (ch == ',') { curRow.Add(sb.ToString()); sb.Clear(); }
+                    else if (ch == '\r') { }
+                    else if (ch == '\n')
+                    {
+                        curRow.Add(sb.ToString()); sb.Clear();
+                        if (curRow.Any(c => !string.IsNullOrWhiteSpace(c))) rowsRaw.Add(curRow);
+                        curRow = new List<string>();
+                    }
+                    else sb.Append(ch);
+                }
+            }
+            curRow.Add(sb.ToString());
+            if (curRow.Any(c => !string.IsNullOrWhiteSpace(c))) rowsRaw.Add(curRow);
+
+            var headers = new List<string>();
+            var dictRows = new List<Dictionary<string, string>>();
+            if (rowsRaw.Count > 0)
+            {
+                foreach (var h in rowsRaw[0]) headers.Add(h.Trim().TrimStart('\uFEFF'));
+                for (int r = 1; r < rowsRaw.Count; r++)
+                {
+                    var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    for (int c = 0; c < headers.Count; c++)
+                        d[headers[c]] = c < rowsRaw[r].Count ? rowsRaw[r][c].Trim() : "";
+                    dictRows.Add(d);
+                }
+            }
+            return new CgDataTable { Source = source, Headers = headers, Rows = dictRows };
+        }
     }
 
     public static class LocalCgStore
@@ -196,6 +362,30 @@ namespace DecklinkSwitcher
 
     public static class LocalCgRenderer
     {
+        private static string[]? _installedFontNames;
+        public static string[] InstalledFontNames
+        {
+            get
+            {
+                if (_installedFontNames != null) return _installedFontNames;
+                try
+                {
+                    using var ifc = new System.Drawing.Text.InstalledFontCollection();
+                    _installedFontNames = ifc.Families
+                        .Select(f => f.Name)
+                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                }
+                catch
+                {
+                    _installedFontNames = new[] { "Segoe UI", "Nirmala UI", "Arial", "Impact", "Consolas", "Georgia", "Verdana" };
+                }
+                return _installedFontNames;
+            }
+        }
+
         public static Bitmap RenderPage1080(CgPage page)
         {
             var bmp = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -209,7 +399,7 @@ namespace DecklinkSwitcher
             {
                 if (!el.Visible) continue;
                 string? firstSlide = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
-                    ? el.GetTextSlides()[0]
+                    ? LocalCgDataBinder.ResolveText(page, el.GetTextSlides()[0])
                     : null;
                 DrawElement(g, el, 0f, 0f, firstSlide);
             }
@@ -217,9 +407,9 @@ namespace DecklinkSwitcher
             return bmp;
         }
 
-        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null)
+        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null)
         {
-            int pad = Math.Max(12, (int)Math.Ceiling(el.BorderWidth) + 6);
+            int pad = Math.Max(14, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + 8);
             int ox = Math.Clamp((int)Math.Floor(el.X) - pad, 0, 1916);
             int oy = Math.Clamp((int)Math.Floor(el.Y) - pad, 0, 1076);
             ox &= ~1; // keep even for UYVY chroma alignment
@@ -234,7 +424,8 @@ namespace DecklinkSwitcher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            DrawElement(g, el, -ox, -oy, overrideText);
+            string? resolved = overrideText != null && page != null ? LocalCgDataBinder.ResolveText(page, overrideText) : overrideText;
+            DrawElement(g, el, -ox, -oy, resolved);
             return (bmp, ox, oy);
         }
 
@@ -327,15 +518,41 @@ namespace DecklinkSwitcher
                         Trimming = StringTrimming.EllipsisCharacter
                     };
 
-                    if (el.DropShadow)
+                    if (el.OutlineWidth > 0.2)
                     {
-                        using var sh = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
-                        g.DrawString(content, font, sh, new RectangleF(x + 3, y + 3, w, h), sf);
+                        using var ff = new System.Drawing.FontFamily(fam);
+                        using var path = new GraphicsPath();
+                        path.AddString(content, ff, (int)style, fontSize, rect, sf);
+                        if (el.DropShadow)
+                        {
+                            using var shPath = (GraphicsPath)path.Clone();
+                            using var m = new System.Drawing.Drawing2D.Matrix();
+                            m.Translate(3f, 3f);
+                            shPath.Transform(m);
+                            using var shPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0), (float)Math.Clamp(el.OutlineWidth * 2.0, 1.0, 24.0)) { LineJoin = LineJoin.Round };
+                            g.DrawPath(shPen, shPath);
+                            using var shBrush = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
+                            g.FillPath(shBrush, shPath);
+                        }
+                        var oc = ParseColor(el.OutlineColorHex, System.Drawing.Color.Black, alpha);
+                        using var outPen = new System.Drawing.Pen(oc, (float)Math.Clamp(el.OutlineWidth * 2.0, 1.0, 24.0)) { LineJoin = LineJoin.Round };
+                        g.DrawPath(outPen, path);
+                        var tc = ParseColor(el.TextColorHex, System.Drawing.Color.White, alpha);
+                        using var tb = new SolidBrush(tc);
+                        g.FillPath(tb, path);
                     }
+                    else
+                    {
+                        if (el.DropShadow)
+                        {
+                            using var sh = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
+                            g.DrawString(content, font, sh, new RectangleF(x + 3, y + 3, w, h), sf);
+                        }
 
-                    var tc = ParseColor(el.TextColorHex, System.Drawing.Color.White, alpha);
-                    using var tb = new SolidBrush(tc);
-                    g.DrawString(content, font, tb, rect, sf);
+                        var tc = ParseColor(el.TextColorHex, System.Drawing.Color.White, alpha);
+                        using var tb = new SolidBrush(tc);
+                        g.DrawString(content, font, tb, rect, sf);
+                    }
                 }
             }
         }
@@ -354,7 +571,7 @@ namespace DecklinkSwitcher
             {
                 if (!el.Visible) continue;
                 string? firstSlide = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
-                    ? el.GetTextSlides()[0]
+                    ? LocalCgDataBinder.ResolveText(page, el.GetTextSlides()[0])
                     : null;
                 DrawElement(g, el, 0f, 0f, firstSlide);
             }
@@ -443,20 +660,36 @@ namespace DecklinkSwitcher
         private readonly Action<string, bool> _setPageOnAir;
         private readonly Action _clearAllOnAir;
         private readonly Action<CgPage, int> _onPageChanged;
+        private readonly Func<BitmapSource?>? _getLivePgmPreview;
 
         private readonly ComboBox _cmbPages;
         private readonly ComboBox _cmbAnimType;
         private readonly TextBox _txtAnimMs;
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private System.Windows.Threading.DispatcherTimer? _liveCommitTimer;
+        private System.Windows.Threading.DispatcherTimer? _livePgmTimer;
         private bool _previewRenderQueued;
         private readonly Button _btnOnAir;
         private readonly Button _btnAllOff;
+        private readonly Button _btnUndo;
+        private readonly Button _btnRedo;
         private readonly CheckBox _chkSafeGuides;
+        private readonly CheckBox _chkLivePgm;
         private readonly ListBox _lstLayers;
+        private readonly System.Windows.Controls.Image _imgLiveBg;
         private readonly System.Windows.Controls.Image _imgRender;
         private readonly Canvas _overlayCanvas;
         private readonly StackPanel _inspectorPanel;
+
+        // Undo / Redo & Clipboard
+        private readonly Stack<string> _undoStack = new();
+        private readonly Stack<string> _redoStack = new();
+        private string _lastSavedUndoState = "";
+        private static List<CgElement> _elementClipboard = new();
+
+        // Smart snap guides (1920x1080 coords, null when inactive)
+        private double? _snapGuideX;
+        private double? _snapGuideY;
 
         // Drag / resize / marquee state
         private bool _isDragging;
@@ -481,7 +714,8 @@ namespace DecklinkSwitcher
             Func<int> getOnAirCount,
             Action<string, bool> setPageOnAir,
             Action clearAllOnAir,
-            Action<CgPage, int> onPageChanged)
+            Action<CgPage, int> onPageChanged,
+            Func<BitmapSource?>? getLivePgmPreview = null)
         {
             _pages = pages;
             _pageIndex = Math.Clamp(activePageIndex, 0, Math.Max(0, pages.Count - 1));
@@ -490,6 +724,7 @@ namespace DecklinkSwitcher
             _setPageOnAir = setPageOnAir;
             _clearAllOnAir = clearAllOnAir;
             _onPageChanged = onPageChanged;
+            _getLivePgmPreview = getLivePgmPreview;
 
             Title = "🎨 Local CG Designer (1920×1080 Alpha Overlay)";
             Width = 1360;
@@ -540,6 +775,15 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile()));
             topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs()));
             topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng()));
+            topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog()));
+
+            _btnUndo = Btn("↶ Undo", 51, 65, 85, (_, __) => PerformUndo());
+            _btnUndo.ToolTip = "Undo (Ctrl+Z)";
+            topBar.Children.Add(_btnUndo);
+
+            _btnRedo = Btn("↷ Redo", 51, 65, 85, (_, __) => PerformRedo());
+            _btnRedo.ToolTip = "Redo (Ctrl+Y)";
+            topBar.Children.Add(_btnRedo);
 
             topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
             _cmbAnimType = new ComboBox { Width = 100, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
@@ -568,11 +812,21 @@ namespace DecklinkSwitcher
             _chkSafeGuides = new CheckBox
             {
                 Content = "Safe Guides", IsChecked = true, Foreground = System.Windows.Media.Brushes.LightGray,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 4), FontSize = 11
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 4), FontSize = 11
             };
             _chkSafeGuides.Checked += (_, __) => RedrawSelectionOverlay();
             _chkSafeGuides.Unchecked += (_, __) => RedrawSelectionOverlay();
             topBar.Children.Add(_chkSafeGuides);
+
+            _chkLivePgm = new CheckBox
+            {
+                Content = "📺 Live PGM", IsChecked = false, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 4), FontSize = 11,
+                ToolTip = "Show live PGM video behind the CG canvas for exact positioning"
+            };
+            _chkLivePgm.Checked += (_, __) => SetLivePgmBackgroundEnabled(true);
+            _chkLivePgm.Unchecked += (_, __) => SetLivePgmBackgroundEnabled(false);
+            topBar.Children.Add(_chkLivePgm);
 
             _btnOnAir = Btn("PAGE: OFF", 66, 66, 66, (_, __) =>
             {
@@ -662,12 +916,14 @@ namespace DecklinkSwitcher
             };
             var viewbox = new Viewbox { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
             var stage = new Grid { Width = CanvasW, Height = CanvasH, ClipToBounds = true, Background = BuildCheckerBrush() };
+            _imgLiveBg = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             _imgRender = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false };
             _overlayCanvas = new Canvas { Width = CanvasW, Height = CanvasH, Background = System.Windows.Media.Brushes.Transparent };
             _overlayCanvas.MouseLeftButtonDown += Canvas_MouseDown;
             _overlayCanvas.MouseMove += Canvas_MouseMove;
             _overlayCanvas.MouseLeftButtonUp += Canvas_MouseUp;
             _overlayCanvas.MouseRightButtonUp += Canvas_MouseRightButtonUp;
+            stage.Children.Add(_imgLiveBg);
             stage.Children.Add(_imgRender);
             stage.Children.Add(_overlayCanvas);
             viewbox.Child = stage;
@@ -688,10 +944,123 @@ namespace DecklinkSwitcher
             Content = root;
 
             PreviewKeyDown += OnDesignerKeyDown;
+            Closed += (_, __) => { _livePgmTimer?.Stop(); _testAnimTimer?.Stop(); _liveCommitTimer?.Stop(); };
+            _lastSavedUndoState = CaptureUndoStateJson();
+            UpdateUndoRedoButtons();
             RefreshPageDropdown();
             _selectedElementIdx = CurrentPage.Elements.Count > 0 ? CurrentPage.Elements.Count - 1 : -1;
             UpdateOnAirButton();
             RefreshAll(false);
+        }
+
+        private string CaptureUndoStateJson()
+        {
+            return JsonSerializer.Serialize(_pages);
+        }
+
+        private void PushUndoSnapshot()
+        {
+            try
+            {
+                string snap = CaptureUndoStateJson();
+                if (snap == _lastSavedUndoState) return;
+                if (!string.IsNullOrEmpty(_lastSavedUndoState))
+                {
+                    _undoStack.Push(_lastSavedUndoState);
+                    if (_undoStack.Count > 50)
+                    {
+                        var trimmed = _undoStack.Take(50).Reverse().ToList();
+                        _undoStack.Clear();
+                        foreach (var s in trimmed) _undoStack.Push(s);
+                    }
+                }
+                _lastSavedUndoState = snap;
+                _redoStack.Clear();
+                UpdateUndoRedoButtons();
+            }
+            catch { }
+        }
+
+        private void PerformUndo()
+        {
+            if (_undoStack.Count == 0) return;
+            try
+            {
+                string cur = CaptureUndoStateJson();
+                _redoStack.Push(cur);
+                string prev = _undoStack.Pop();
+                RestoreFromSnapshot(prev);
+                _lastSavedUndoState = prev;
+                UpdateUndoRedoButtons();
+            }
+            catch { }
+        }
+
+        private void PerformRedo()
+        {
+            if (_redoStack.Count == 0) return;
+            try
+            {
+                string cur = CaptureUndoStateJson();
+                _undoStack.Push(cur);
+                string next = _redoStack.Pop();
+                RestoreFromSnapshot(next);
+                _lastSavedUndoState = next;
+                UpdateUndoRedoButtons();
+            }
+            catch { }
+        }
+
+        private void RestoreFromSnapshot(string json)
+        {
+            var restored = JsonSerializer.Deserialize<List<CgPage>>(json);
+            if (restored == null || restored.Count == 0) return;
+            _pages.Clear();
+            _pages.AddRange(restored);
+            _pageIndex = Math.Clamp(_pageIndex, 0, _pages.Count - 1);
+            _selectedIndices.Clear();
+            _selectedElementIdx = CurrentPage.Elements.Count > 0 ? Math.Min(Math.Max(0, _selectedElementIdx), CurrentPage.Elements.Count - 1) : -1;
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+            RefreshPageDropdown();
+            RefreshAll(true, recordUndo: false);
+        }
+
+        private void UpdateUndoRedoButtons()
+        {
+            if (_btnUndo != null) _btnUndo.Opacity = _undoStack.Count > 0 ? 1.0 : 0.45;
+            if (_btnRedo != null) _btnRedo.Opacity = _redoStack.Count > 0 ? 1.0 : 0.45;
+        }
+
+        private void SetLivePgmBackgroundEnabled(bool enabled)
+        {
+            if (!enabled)
+            {
+                _livePgmTimer?.Stop();
+                _imgLiveBg.Visibility = Visibility.Collapsed;
+                _imgLiveBg.Source = null;
+                return;
+            }
+            _imgLiveBg.Visibility = Visibility.Visible;
+            if (_livePgmTimer == null)
+            {
+                _livePgmTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(66) };
+                _livePgmTimer.Tick += (_, __) =>
+                {
+                    try
+                    {
+                        var src = _getLivePgmPreview?.Invoke();
+                        if (src != null) _imgLiveBg.Source = src;
+                    }
+                    catch { }
+                };
+            }
+            try
+            {
+                var src = _getLivePgmPreview?.Invoke();
+                if (src != null) _imgLiveBg.Source = src;
+            }
+            catch { }
+            _livePgmTimer.Start();
         }
 
         private static DrawingBrush BuildCheckerBrush()
@@ -734,7 +1103,7 @@ namespace DecklinkSwitcher
             _updatingUi = false;
         }
 
-        private void RefreshAll(bool notifyLive)
+        private void RefreshAll(bool notifyLive, bool recordUndo = true)
         {
             _updatingUi = true;
             _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
@@ -765,6 +1134,7 @@ namespace DecklinkSwitcher
 
             if (notifyLive)
             {
+                if (recordUndo) PushUndoSnapshot();
                 LocalCgStore.SavePages(_pages);
                 _onPageChanged(CurrentPage, _pageIndex);
             }
@@ -802,6 +1172,7 @@ namespace DecklinkSwitcher
         {
             if (_liveCommitTimer != null && _liveCommitTimer.IsEnabled)
                 _liveCommitTimer.Stop();
+            PushUndoSnapshot();
             LocalCgStore.SavePages(_pages);
             _onPageChanged(CurrentPage, _pageIndex);
         }
@@ -967,6 +1338,33 @@ namespace DecklinkSwitcher
                 _overlayCanvas.Children.Add(handle);
             }
 
+            if (_snapGuideX.HasValue)
+            {
+                var lineX = new System.Windows.Shapes.Line
+                {
+                    X1 = _snapGuideX.Value * Scale, Y1 = 0,
+                    X2 = _snapGuideX.Value * Scale, Y2 = CanvasH,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineX);
+            }
+            if (_snapGuideY.HasValue)
+            {
+                var lineY = new System.Windows.Shapes.Line
+                {
+                    X1 = 0, Y1 = _snapGuideY.Value * Scale,
+                    X2 = CanvasW, Y2 = _snapGuideY.Value * Scale,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineY);
+            }
+
             if (_isMarqueeSelecting)
             {
                 double mx = Math.Min(_marqueeStart.X, _marqueeCurrent.X);
@@ -1127,6 +1525,33 @@ namespace DecklinkSwitcher
 
             var pt = e.GetPosition(_overlayCanvas);
 
+            if (_snapGuideX.HasValue)
+            {
+                var lineX = new System.Windows.Shapes.Line
+                {
+                    X1 = _snapGuideX.Value * Scale, Y1 = 0,
+                    X2 = _snapGuideX.Value * Scale, Y2 = CanvasH,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineX);
+            }
+            if (_snapGuideY.HasValue)
+            {
+                var lineY = new System.Windows.Shapes.Line
+                {
+                    X1 = 0, Y1 = _snapGuideY.Value * Scale,
+                    X2 = CanvasW, Y2 = _snapGuideY.Value * Scale,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineY);
+            }
+
             if (_isMarqueeSelecting)
             {
                 _marqueeCurrent = pt;
@@ -1154,12 +1579,86 @@ namespace DecklinkSwitcher
 
             if (_isDragging)
             {
+                _snapGuideX = null;
+                _snapGuideY = null;
+                bool bypassSnap = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+
+                double snapDx = dx;
+                double snapDy = dy;
+
+                if (!bypassSnap && _dragOrigins.Count > 0)
+                {
+                    // Compute dragged group bounding box at raw (dx, dy)
+                    double gMinX = double.MaxValue, gMinY = double.MaxValue, gMaxX = double.MinValue, gMaxY = double.MinValue;
+                    var draggedSet = new HashSet<int>();
+                    foreach (var (idx, ox, oy) in _dragOrigins)
+                    {
+                        if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
+                        draggedSet.Add(idx);
+                        var el = CurrentPage.Elements[idx];
+                        double nx = ox + dx, ny = oy + dy;
+                        if (nx < gMinX) gMinX = nx;
+                        if (ny < gMinY) gMinY = ny;
+                        if (nx + el.W > gMaxX) gMaxX = nx + el.W;
+                        if (ny + el.H > gMaxY) gMaxY = ny + el.H;
+                    }
+                    double gMidX = (gMinX + gMaxX) * 0.5;
+                    double gMidY = (gMinY + gMaxY) * 0.5;
+
+                    // Collect snap targets (canvas center, safe guides, and unselected elements' edges & centers)
+                    var xTargets = new List<double> { 960.0, 96.0, 1824.0, 192.0, 1728.0 };
+                    var yTargets = new List<double> { 540.0, 54.0, 1026.0, 108.0, 972.0 };
+                    for (int i = 0; i < CurrentPage.Elements.Count; i++)
+                    {
+                        if (draggedSet.Contains(i)) continue;
+                        var other = CurrentPage.Elements[i];
+                        if (!other.Visible) continue;
+                        xTargets.Add(other.X);
+                        xTargets.Add(other.X + other.W * 0.5);
+                        xTargets.Add(other.X + other.W);
+                        yTargets.Add(other.Y);
+                        yTargets.Add(other.Y + other.H * 0.5);
+                        yTargets.Add(other.Y + other.H);
+                    }
+
+                    const double snapThreshold = 10.0;
+                    double bestXDist = snapThreshold + 1;
+                    foreach (double tx in xTargets)
+                    {
+                        foreach (double edge in new[] { gMinX, gMidX, gMaxX })
+                        {
+                            double dist = Math.Abs(tx - edge);
+                            if (dist < bestXDist)
+                            {
+                                bestXDist = dist;
+                                snapDx = dx + (tx - edge);
+                                _snapGuideX = tx;
+                            }
+                        }
+                    }
+
+                    double bestYDist = snapThreshold + 1;
+                    foreach (double ty in yTargets)
+                    {
+                        foreach (double edge in new[] { gMinY, gMidY, gMaxY })
+                        {
+                            double dist = Math.Abs(ty - edge);
+                            if (dist < bestYDist)
+                            {
+                                bestYDist = dist;
+                                snapDy = dy + (ty - edge);
+                                _snapGuideY = ty;
+                            }
+                        }
+                    }
+                }
+
                 foreach (var (idx, ox, oy) in _dragOrigins)
                 {
                     if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
                     var el = CurrentPage.Elements[idx];
-                    el.X = Math.Round(Math.Clamp(ox + dx, -el.W + 20, 1920 - 20));
-                    el.Y = Math.Round(Math.Clamp(oy + dy, -el.H + 20, 1080 - 20));
+                    el.X = Math.Round(Math.Clamp(ox + snapDx, -el.W + 20, 1920 - 20));
+                    el.Y = Math.Round(Math.Clamp(oy + snapDy, -el.H + 20, 1080 - 20));
                 }
             }
             else if (_isResizing && SelectedElement is CgElement el)
@@ -1174,6 +1673,33 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (_snapGuideX.HasValue)
+            {
+                var lineX = new System.Windows.Shapes.Line
+                {
+                    X1 = _snapGuideX.Value * Scale, Y1 = 0,
+                    X2 = _snapGuideX.Value * Scale, Y2 = CanvasH,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineX);
+            }
+            if (_snapGuideY.HasValue)
+            {
+                var lineY = new System.Windows.Shapes.Line
+                {
+                    X1 = 0, Y1 = _snapGuideY.Value * Scale,
+                    X2 = CanvasW, Y2 = _snapGuideY.Value * Scale,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _overlayCanvas.Children.Add(lineY);
+            }
+
             if (_isMarqueeSelecting)
             {
                 _isMarqueeSelecting = false;
@@ -1185,6 +1711,8 @@ namespace DecklinkSwitcher
             if (!_isDragging && !_isResizing) return;
             _isDragging = false;
             _isResizing = false;
+            _snapGuideX = null;
+            _snapGuideY = null;
             _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
             RefreshAll(true);
@@ -1299,6 +1827,9 @@ namespace DecklinkSwitcher
                 int selCount = Math.Max(_selectedIndices.Count, _selectedElementIdx >= 0 ? 1 : 0);
                 string suffix = selCount > 1 ? $" ({selCount} items)" : "";
 
+                AddMi($"📋  Copy{suffix} (Ctrl+C)", CopySelectedElements);
+                if (_elementClipboard.Count > 0)
+                    AddMi($"📌  Paste ({_elementClipboard.Count}) (Ctrl+V)", PasteElements);
                 AddMi($"⧉  Duplicate{suffix}", DuplicateLayer);
                 string visLabel = (SelectedElement != null && !SelectedElement.Visible) ? "👁  Show" : "👁  Hide";
                 AddMi(selCount > 1 ? $"👁  Toggle Visibility{suffix}" : visLabel, ToggleLayerVisibility);
@@ -1316,12 +1847,33 @@ namespace DecklinkSwitcher
                 AddMi($"⇔  Center Horizontally{suffix}", CenterSelectionHorizontally);
                 AddMi($"⇕  Center Vertically{suffix}", CenterSelectionVertically);
 
+                if (selCount >= 2)
+                {
+                    AddSep();
+                    AddMi("⫷  Align Left Edges", () => AlignSelection("Left"));
+                    AddMi("⫿  Align Horizontal Centers", () => AlignSelection("CenterH"));
+                    AddMi("⫸  Align Right Edges", () => AlignSelection("Right"));
+                    AddMi("⤒  Align Top Edges", () => AlignSelection("Top"));
+                    AddMi("═  Align Vertical Middles", () => AlignSelection("MiddleV"));
+                    AddMi("⤓  Align Bottom Edges", () => AlignSelection("Bottom"));
+                    if (selCount >= 3)
+                    {
+                        AddMi("↔  Distribute Horizontally", () => DistributeSelection(horizontal: true));
+                        AddMi("↕  Distribute Vertically", () => DistributeSelection(horizontal: false));
+                    }
+                }
+
                 AddSep();
                 AddMi("☑  Select All (Ctrl+A)", SelectAllElements);
                 AddMi($"✕  Delete{suffix}", DeleteLayer, redFg);
             }
             else
             {
+                if (_elementClipboard.Count > 0)
+                {
+                    AddMi($"📌  Paste ({_elementClipboard.Count}) (Ctrl+V)", PasteElements);
+                    AddSep();
+                }
                 AddMi("+  Add Text", () => AddElement("Text"));
                 AddMi("+  Add Box", () => AddElement("Rect"));
                 AddMi("+  Add Image...", AddImageElement);
@@ -1391,17 +1943,232 @@ namespace DecklinkSwitcher
             return _selectedIndices.OrderBy(i => i).ToList();
         }
 
+        private void CopySelectedElements()
+        {
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            _elementClipboard = indices.Select(i => CurrentPage.Elements[i].Clone()).ToList();
+        }
+
+        private void PasteElements()
+        {
+            if (_elementClipboard.Count == 0) return;
+            _selectedIndices.Clear();
+            foreach (var src in _elementClipboard)
+            {
+                var copy = src.Clone();
+                copy.X = Math.Clamp(copy.X + 24, 0, 1900);
+                copy.Y = Math.Clamp(copy.Y + 24, 0, 1060);
+                CurrentPage.Elements.Add(copy);
+                _selectedIndices.Add(CurrentPage.Elements.Count - 1);
+            }
+            _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            RefreshAll(true);
+        }
+
+        private void AlignSelection(string mode)
+        {
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count < 2) return;
+            double minX = indices.Min(i => CurrentPage.Elements[i].X);
+            double maxX = indices.Max(i => CurrentPage.Elements[i].X + CurrentPage.Elements[i].W);
+            double midX = (minX + maxX) * 0.5;
+            double minY = indices.Min(i => CurrentPage.Elements[i].Y);
+            double maxY = indices.Max(i => CurrentPage.Elements[i].Y + CurrentPage.Elements[i].H);
+            double midY = (minY + maxY) * 0.5;
+
+            foreach (int i in indices)
+            {
+                var el = CurrentPage.Elements[i];
+                switch (mode)
+                {
+                    case "Left": el.X = Math.Round(minX); break;
+                    case "CenterH": el.X = Math.Round(midX - el.W * 0.5); break;
+                    case "Right": el.X = Math.Round(maxX - el.W); break;
+                    case "Top": el.Y = Math.Round(minY); break;
+                    case "MiddleV": el.Y = Math.Round(midY - el.H * 0.5); break;
+                    case "Bottom": el.Y = Math.Round(maxY - el.H); break;
+                }
+            }
+            RefreshAll(true);
+        }
+
+        private void DistributeSelection(bool horizontal)
+        {
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count < 3) return;
+            if (horizontal)
+            {
+                var sorted = indices.OrderBy(i => CurrentPage.Elements[i].X).ToList();
+                double first = CurrentPage.Elements[sorted[0]].X;
+                double last = CurrentPage.Elements[sorted[^1]].X;
+                double step = (last - first) / (sorted.Count - 1);
+                for (int k = 1; k < sorted.Count - 1; k++)
+                    CurrentPage.Elements[sorted[k]].X = Math.Round(first + step * k);
+            }
+            else
+            {
+                var sorted = indices.OrderBy(i => CurrentPage.Elements[i].Y).ToList();
+                double first = CurrentPage.Elements[sorted[0]].Y;
+                double last = CurrentPage.Elements[sorted[^1]].Y;
+                double step = (last - first) / (sorted.Count - 1);
+                for (int k = 1; k < sorted.Count - 1; k++)
+                    CurrentPage.Elements[sorted[k]].Y = Math.Round(first + step * k);
+            }
+            RefreshAll(true);
+        }
+
+        private void OpenDataBindingDialog()
+        {
+            var dlg = new Window
+            {
+                Title = $"📊 Data Binding (CSV / Google Sheet) — {CurrentPage.Name}",
+                Width = 540,
+                Height = 310,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 29, 44)),
+                Foreground = System.Windows.Media.Brushes.White
+            };
+
+            var sp = new StackPanel { Margin = new Thickness(14) };
+            sp.Children.Add(new TextBlock
+            {
+                Text = "CSV File Path or Published Google Sheet URL:",
+                FontSize = 11.5, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 0, 5)
+            });
+
+            var pathRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var btnBrowse = new Button
+            {
+                Content = "Browse CSV...", Width = 96, Height = 26, Margin = new Thickness(6, 0, 0, 0),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+            };
+            DockPanel.SetDock(btnBrowse, Dock.Right);
+            var tbSource = new TextBox
+            {
+                Text = CurrentPage.DataSourcePathOrUrl ?? "", Height = 26, FontSize = 11.5, Padding = new Thickness(6, 3, 6, 3),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248))
+            };
+            btnBrowse.Click += (_, __) =>
+            {
+                var ofd = new Microsoft.Win32.OpenFileDialog { Filter = "CSV Files (*.csv)|*.csv|All Files (*.*)|*.*" };
+                if (ofd.ShowDialog(dlg) == true) tbSource.Text = ofd.FileName;
+            };
+            pathRow.Children.Add(btnBrowse);
+            pathRow.Children.Add(tbSource);
+            sp.Children.Add(pathRow);
+
+            var txtStatus = new TextBlock
+            {
+                Text = "Use {{ColumnName}} inside any Text element (e.g., {{Name}}, {{Title}}).",
+                FontSize = 10.5, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8)
+            };
+            sp.Children.Add(txtStatus);
+
+            var rowNav = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var lblRow = new TextBlock { Text = "Row: 0 / 0", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), FontSize = 11.5, FontWeight = FontWeights.Bold };
+            Button NavBtn(string txt, Action act)
+            {
+                var b = new Button
+                {
+                    Content = txt, Height = 26, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 0),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)),
+                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                };
+                b.Click += (_, __) => act();
+                return b;
+            }
+
+            void ReloadTable(bool force)
+            {
+                CurrentPage.DataSourcePathOrUrl = tbSource.Text.Trim();
+                var tbl = LocalCgDataBinder.GetOrLoad(CurrentPage.DataSourcePathOrUrl, forceReload: force);
+                if (tbl == null || tbl.Rows.Count == 0)
+                {
+                    lblRow.Text = "Row: 0 / 0";
+                    txtStatus.Text = string.IsNullOrWhiteSpace(CurrentPage.DataSourcePathOrUrl)
+                        ? "Data source cleared. Use {{ColumnName}} placeholders after linking a CSV or Google Sheet."
+                        : "Could not load CSV/Sheet (check file path or make sure Google Sheet is shared as 'Anyone with link can view').";
+                }
+                else
+                {
+                    CurrentPage.DataRowIndex = Math.Clamp(CurrentPage.DataRowIndex, 0, tbl.Rows.Count - 1);
+                    lblRow.Text = $"Row: {CurrentPage.DataRowIndex + 1} / {tbl.Rows.Count}";
+                    string cols = string.Join("  ", tbl.Headers.Select(h => $"{{{{{h}}}}}"));
+                    txtStatus.Text = $"Loaded {tbl.Rows.Count} row(s). Available placeholders:\n{cols}";
+                }
+                RefreshAll(true);
+            }
+
+            rowNav.Children.Add(NavBtn("⟳ Load / Refresh", () => ReloadTable(true)));
+            rowNav.Children.Add(NavBtn("◀ Prev Row", () =>
+            {
+                var tbl = LocalCgDataBinder.GetCached(CurrentPage.DataSourcePathOrUrl);
+                if (tbl == null || tbl.Rows.Count == 0) return;
+                CurrentPage.DataRowIndex = (CurrentPage.DataRowIndex - 1 + tbl.Rows.Count) % tbl.Rows.Count;
+                lblRow.Text = $"Row: {CurrentPage.DataRowIndex + 1} / {tbl.Rows.Count}";
+                RefreshAll(true);
+            }));
+            rowNav.Children.Add(lblRow);
+            rowNav.Children.Add(NavBtn("Next Row ▶", () =>
+            {
+                var tbl = LocalCgDataBinder.GetCached(CurrentPage.DataSourcePathOrUrl);
+                if (tbl == null || tbl.Rows.Count == 0) return;
+                CurrentPage.DataRowIndex = (CurrentPage.DataRowIndex + 1) % tbl.Rows.Count;
+                lblRow.Text = $"Row: {CurrentPage.DataRowIndex + 1} / {tbl.Rows.Count}";
+                RefreshAll(true);
+            }));
+            sp.Children.Add(rowNav);
+
+            var bottomRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var btnClear = new Button
+            {
+                Content = "Unlink Sheet", Width = 94, Height = 28, Margin = new Thickness(0, 0, 8, 0),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(127, 29, 29)),
+                Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+            };
+            btnClear.Click += (_, __) => { tbSource.Text = ""; CurrentPage.DataRowIndex = 0; ReloadTable(false); };
+            var btnClose = new Button
+            {
+                Content = "Done", Width = 80, Height = 28,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 101, 52)),
+                Foreground = System.Windows.Media.Brushes.White, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                IsDefault = true
+            };
+            btnClose.Click += (_, __) => dlg.Close();
+            bottomRow.Children.Add(btnClear);
+            bottomRow.Children.Add(btnClose);
+            sp.Children.Add(bottomRow);
+            dlg.Content = sp;
+
+            if (!string.IsNullOrWhiteSpace(CurrentPage.DataSourcePathOrUrl))
+                ReloadTable(false);
+
+            dlg.ShowDialog();
+        }
+
         private void OnDesignerKeyDown(object sender, KeyEventArgs e)
         {
             if (Keyboard.FocusedElement is TextBox) return;
 
-            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.A)
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            if (ctrl && e.Key == Key.Z) { PerformUndo(); e.Handled = true; return; }
+            if (ctrl && e.Key == Key.Y) { PerformRedo(); e.Handled = true; return; }
+            if (ctrl && e.Key == Key.C) { CopySelectedElements(); e.Handled = true; return; }
+            if (ctrl && e.Key == Key.V) { PasteElements(); e.Handled = true; return; }
+            if (ctrl && e.Key == Key.A)
             {
                 SelectAllElements();
                 e.Handled = true;
                 return;
             }
-            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.S)
+            if (ctrl && e.Key == Key.S)
             {
                 if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) SaveShowFileAs();
                 else SaveShowFile();
@@ -1778,13 +2545,62 @@ namespace DecklinkSwitcher
                 _inspectorPanel.Children.Add(btnImg);
             }
 
+            if (_selectedIndices.Count >= 2)
+            {
+                AddHeader($"ALIGN / DISTRIBUTE ({_selectedIndices.Count} ITEMS)");
+                var alignGrid1 = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+                void AddAlignBtn(string label, string tip, Action act)
+                {
+                    var ab = new Button
+                    {
+                        Content = label, Height = 22, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 3, 3),
+                        FontSize = 10, Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                        Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = tip
+                    };
+                    ab.Click += (_, __) => act();
+                    alignGrid1.Children.Add(ab);
+                }
+                AddAlignBtn("⫷ L", "Align Left Edges", () => AlignSelection("Left"));
+                AddAlignBtn("⫿ C", "Align Horizontal Centers", () => AlignSelection("CenterH"));
+                AddAlignBtn("⫸ R", "Align Right Edges", () => AlignSelection("Right"));
+                AddAlignBtn("⤒ T", "Align Top Edges", () => AlignSelection("Top"));
+                AddAlignBtn("═ M", "Align Vertical Middles", () => AlignSelection("MiddleV"));
+                AddAlignBtn("⤓ B", "Align Bottom Edges", () => AlignSelection("Bottom"));
+                if (_selectedIndices.Count >= 3)
+                {
+                    AddAlignBtn("↔ Dist H", "Distribute Horizontally", () => DistributeSelection(true));
+                    AddAlignBtn("↕ Dist V", "Distribute Vertically", () => DistributeSelection(false));
+                }
+                _inspectorPanel.Children.Add(alignGrid1);
+            }
+
             if (el.Kind == "Text" || el.Kind == "Clock")
             {
                 AddHeader("TYPOGRAPHY");
-                var cmbFont = new ComboBox { Height = 24, FontSize = 11, Margin = new Thickness(0, 0, 0, 5) };
-                foreach (var f in new[] { "Segoe UI", "Arial", "Impact", "Consolas", "Georgia", "Verdana" }) cmbFont.Items.Add(f);
-                cmbFont.SelectedItem = cmbFont.Items.Contains(el.FontFamily) ? el.FontFamily : "Segoe UI";
-                cmbFont.SelectionChanged += (_, __) => { el.FontFamily = cmbFont.SelectedItem?.ToString() ?? "Segoe UI"; RefreshAll(true); };
+                var cmbFont = new ComboBox
+                {
+                    Height = 24, FontSize = 11, Margin = new Thickness(0, 0, 0, 5),
+                    IsEditable = true, IsTextSearchEnabled = true,
+                    ToolTip = "All installed Windows fonts (type to search, e.g., Nirmala UI, Mangal, Arial)"
+                };
+                foreach (var f in LocalCgRenderer.InstalledFontNames) cmbFont.Items.Add(f);
+                cmbFont.Text = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
+                cmbFont.SelectionChanged += (_, __) =>
+                {
+                    if (cmbFont.SelectedItem is string chosen && !string.IsNullOrWhiteSpace(chosen))
+                    {
+                        el.FontFamily = chosen;
+                        RefreshAll(true);
+                    }
+                };
+                cmbFont.LostFocus += (_, __) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(cmbFont.Text) && cmbFont.Text != el.FontFamily)
+                    {
+                        el.FontFamily = cmbFont.Text.Trim();
+                        RefreshAll(true);
+                    }
+                };
                 _inspectorPanel.Children.Add(cmbFont);
 
                 bool syncingFontSize = false;
@@ -1835,6 +2651,8 @@ namespace DecklinkSwitcher
                 sldFontSize.LostMouseCapture += (_, __) => FlushLiveCommit();
                 _inspectorPanel.Children.Add(sldFontSize);
                 AddColorRow("Text Color:", el.TextColorHex, h => el.TextColorHex = h);
+                AddColorRow("Outline:", el.OutlineColorHex, h => el.OutlineColorHex = h);
+                AddNumericRow("Outline px:", el.OutlineWidth, 0, 12, 1, d => el.OutlineWidth = Math.Clamp(d, 0, 12));
 
                 var alignRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
                 foreach (var al in new[] { "Left", "Center", "Right" })

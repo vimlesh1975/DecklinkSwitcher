@@ -403,7 +403,7 @@ namespace DecklinkSwitcher
                     for (int si = 0; si < slides.Length; si++)
                     {
                         string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
-                        var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride);
+                        var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page);
                         using (ebmp)
                         {
                             ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
@@ -998,7 +998,113 @@ namespace DecklinkSwitcher
 
             if (_localCgDesignerWindow != null && _localCgDesignerWindow.IsLoaded)
                 _localCgDesignerWindow.SyncExternalOnAirState();
+
+            RefreshLocalCgQuickTextAndDataUi(selectedPage);
         }
+
+        private string _quickTextBuiltForPageId = "";
+        private int _quickTextBuiltElemCount = -1;
+        private bool _updatingQuickText = false;
+
+        private void RefreshLocalCgQuickTextAndDataUi(CgPage? page)
+        {
+            // Data row stepper
+            if (BdrLocalCgDataRow != null && TxtLocalCgDataRowPos != null)
+            {
+                if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl))
+                {
+                    BdrLocalCgDataRow.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    var tbl = LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl) ?? LocalCgDataBinder.GetOrLoad(page.DataSourcePathOrUrl);
+                    BdrLocalCgDataRow.Visibility = Visibility.Visible;
+                    int total = tbl?.Rows.Count ?? 0;
+                    TxtLocalCgDataRowPos.Text = total > 0 ? $"{Math.Clamp(page.DataRowIndex, 0, total - 1) + 1} / {total}" : "0 / 0";
+                }
+            }
+
+            // Quick Live Text Editor (skip rebuild if user is actively typing inside it for the same page)
+            if (PnlLocalCgQuickText == null || _updatingQuickText) return;
+            if (page == null)
+            {
+                PnlLocalCgQuickText.Children.Clear();
+                _quickTextBuiltForPageId = "";
+                _quickTextBuiltElemCount = -1;
+                return;
+            }
+
+            var textElems = page.Elements.Where(e => string.Equals(e.Kind, "Text", StringComparison.OrdinalIgnoreCase)).ToList();
+            bool sameStructure = _quickTextBuiltForPageId == page.Id && _quickTextBuiltElemCount == textElems.Count;
+            if (sameStructure && PnlLocalCgQuickText.IsKeyboardFocusWithin) return;
+
+            _quickTextBuiltForPageId = page.Id;
+            _quickTextBuiltElemCount = textElems.Count;
+            PnlLocalCgQuickText.Children.Clear();
+
+            if (textElems.Count == 0)
+            {
+                PnlLocalCgQuickText.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = "No text elements on this page.",
+                    FontSize = 10,
+                    Foreground = System.Windows.Media.Brushes.Gray
+                });
+                return;
+            }
+
+            foreach (var tel in textElems)
+            {
+                var captured = tel;
+                PnlLocalCgQuickText.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(captured.Name) ? "Text" : captured.Name,
+                    FontSize = 9.5,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                    Margin = new Thickness(0, 2, 0, 1)
+                });
+                var tb = new System.Windows.Controls.TextBox
+                {
+                    Text = captured.Text ?? "",
+                    Height = 24,
+                    FontSize = 11,
+                    Padding = new Thickness(4, 2, 4, 2),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85))
+                };
+                tb.TextChanged += (_, __) =>
+                {
+                    if (_updatingQuickText) return;
+                    _updatingQuickText = true;
+                    try
+                    {
+                        captured.Text = tb.Text;
+                        LocalCgStore.SavePages(_localCgPages);
+                        RebuildLocalCgOverlay();
+                    }
+                    finally { _updatingQuickText = false; }
+                };
+                PnlLocalCgQuickText.Children.Add(tb);
+            }
+        }
+
+        private void StepLocalCgDataRow(int delta, bool forceReload = false)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
+            var tbl = LocalCgDataBinder.GetOrLoad(page.DataSourcePathOrUrl, forceReload: forceReload);
+            if (tbl == null || tbl.Rows.Count == 0) return;
+            page.DataRowIndex = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
+            LocalCgStore.SavePages(_localCgPages);
+            RebuildLocalCgOverlay();
+        }
+
+        private void BtnLocalCgDataPrev_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(-1);
+        private void BtnLocalCgDataNext_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(1);
+        private void BtnLocalCgDataReload_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(0, forceReload: true);
 
         internal void SetLocalCgPageActiveState(string pageId, bool enabled)
         {
@@ -1114,7 +1220,8 @@ namespace DecklinkSwitcher
                     _activeLocalCgPageIndex = idx;
                     RefreshLocalCgDropdown();
                     RebuildLocalCgOverlay();
-                })
+                },
+                () => PreviewOutput?.Source as System.Windows.Media.Imaging.BitmapSource)
             { Owner = this };
             _localCgDesignerWindow.Closed += (_, __) => _localCgDesignerWindow = null;
             _localCgDesignerWindow.Show();
