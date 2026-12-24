@@ -1315,7 +1315,52 @@ namespace DecklinkSwitcher
                 cmbFont.SelectionChanged += (_, __) => { el.FontFamily = cmbFont.SelectedItem?.ToString() ?? "Segoe UI"; RefreshAll(true); };
                 _inspectorPanel.Children.Add(cmbFont);
 
-                AddNumericRow("Font Size:", el.FontSize, 10, 260, 2, d => el.FontSize = d);
+                bool syncingFontSize = false;
+                Slider? sldFontSize = null;
+                TextBox? tbFontSize = null;
+
+                var fontSizeRow = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
+                fontSizeRow.Children.Add(new TextBlock { Text = "Font Size:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var fontSizeNum = CreateNumericBox(el.FontSize, 10, 260, 2, d =>
+                {
+                    if (syncingFontSize) return;
+                    syncingFontSize = true;
+                    el.FontSize = d;
+                    if (sldFontSize != null) sldFontSize.Value = Math.Clamp(d, 10, 260);
+                    RenderCanvasPreview();
+                    RedrawSelectionOverlay();
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                    syncingFontSize = false;
+                }, out tbFontSize, height: 24);
+                fontSizeRow.Children.Add(fontSizeNum);
+                _inspectorPanel.Children.Add(fontSizeRow);
+
+                sldFontSize = new Slider
+                {
+                    Minimum = 10,
+                    Maximum = 260,
+                    Value = Math.Clamp(el.FontSize, 10, 260),
+                    SmallChange = 1,
+                    LargeChange = 8,
+                    TickFrequency = 1,
+                    IsSnapToTickEnabled = true,
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                sldFontSize.ValueChanged += (_, e) =>
+                {
+                    if (syncingFontSize) return;
+                    syncingFontSize = true;
+                    double v = Math.Round(e.NewValue);
+                    el.FontSize = v;
+                    if (tbFontSize != null) tbFontSize.Text = ((int)v).ToString();
+                    RenderCanvasPreview();
+                    RedrawSelectionOverlay();
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                    syncingFontSize = false;
+                };
+                _inspectorPanel.Children.Add(sldFontSize);
                 AddColorRow("Text Color:", el.TextColorHex, h => el.TextColorHex = h);
 
                 var alignRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
