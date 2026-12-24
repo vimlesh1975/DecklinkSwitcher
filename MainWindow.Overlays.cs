@@ -168,6 +168,17 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void StepLocalCgAnimMs(int delta)
+        {
+            if (_localCgPages.Count == 0 || TxtLocalCgAnimMs == null) return;
+            int cur = int.TryParse(TxtLocalCgAnimMs.Text.Trim(), out int parsed) ? parsed : LocalCgAnimationDurationMs;
+            int next = Math.Clamp(cur + delta, 150, 2000);
+            TxtLocalCgAnimMs.Text = next.ToString();
+        }
+
+        private void BtnLocalCgAnimMsUp_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(50);
+        private void BtnLocalCgAnimMsDown_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(-50);
+
         private void RebuildLocalCgOverlay()
         {
             if (_localCgPages.Count == 0) return;

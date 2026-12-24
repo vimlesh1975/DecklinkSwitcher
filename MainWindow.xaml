@@ -618,12 +618,28 @@
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="4"/>
-                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="58"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="Anim:" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                             <ComboBox Name="CmbLocalCgAnim" Grid.Column="1" Height="22" FontSize="10.5" SelectionChanged="CmbLocalCgAnim_SelectionChanged" ToolTip="In/Out animation for active Local CG page"/>
-                                            <TextBox Name="TxtLocalCgAnimMs" Grid.Column="3" Text="450" Height="22" FontSize="10.5" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="3,1" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" TextChanged="TxtLocalCgAnimMs_TextChanged" ToolTip="Animation duration (ms)"/>
+                                            <Border Grid.Column="3" Height="22" Background="{DynamicResource TextBoxBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="3" ToolTip="Animation duration (150 - 2000 ms)">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="15"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox Name="TxtLocalCgAnimMs" Grid.Column="0" Text="450" FontSize="10.5" Background="Transparent" Foreground="{DynamicResource TextPrimary}" BorderThickness="0" Padding="3,0,2,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Right" TextChanged="TxtLocalCgAnimMs_TextChanged"/>
+                                                    <Grid Grid.Column="1">
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="*"/>
+                                                            <RowDefinition Height="*"/>
+                                                        </Grid.RowDefinitions>
+                                                        <Button Grid.Row="0" Content="▲" FontSize="5.5" Padding="0" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderThickness="0" Click="BtnLocalCgAnimMsUp_Click" Cursor="Hand" Focusable="False"/>
+                                                        <Button Grid.Row="1" Content="▼" FontSize="5.5" Padding="0" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderThickness="0" Click="BtnLocalCgAnimMsDown_Click" Cursor="Hand" Focusable="False"/>
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
                                             <TextBlock Grid.Column="4" Text="ms" Foreground="{DynamicResource TextDim}" FontSize="10" VerticalAlignment="Center" Margin="3,0,0,0"/>
                                         </Grid>
                                         <DockPanel>

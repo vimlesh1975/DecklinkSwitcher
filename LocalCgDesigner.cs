@@ -446,26 +446,15 @@ namespace DecklinkSwitcher
             };
             topBar.Children.Add(_cmbAnimType);
 
-            _txtAnimMs = new TextBox
-            {
-                Width = 48, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11,
-                VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
-                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
-                Foreground = System.Windows.Media.Brushes.White,
-                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
-                ToolTip = "Animation duration in milliseconds (150 - 2000)"
-            };
-            _txtAnimMs.TextChanged += (_, __) =>
+            var animMsBox = CreateNumericBox(450, 150, 2000, 50, v =>
             {
                 if (_updatingUi) return;
-                if (int.TryParse(_txtAnimMs.Text.Trim(), out int ms))
-                {
-                    CurrentPage.AnimationDurationMs = Math.Clamp(ms, 150, 2000);
-                    LocalCgStore.SavePages(_pages);
-                    _onPageChanged(CurrentPage, _pageIndex);
-                }
-            };
-            topBar.Children.Add(_txtAnimMs);
+                CurrentPage.AnimationDurationMs = Math.Clamp((int)Math.Round(v), 150, 2000);
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            }, out _txtAnimMs, width: 66, height: 28, tooltip: "Animation duration in milliseconds (150 - 2000)");
+            animMsBox.Margin = new Thickness(0, 0, 4, 4);
+            topBar.Children.Add(animMsBox);
             topBar.Children.Add(new TextBlock { Text = "ms", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
             topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation()));
 
@@ -1001,6 +990,124 @@ namespace DecklinkSwitcher
             }
         }
 
+        private Border CreateNumericBox(double initialVal, double min, double max, double step, Action<double> onChange, out TextBox textBox, double width = 0, double height = 24, string? tooltip = null)
+        {
+            var border = new Border
+            {
+                Height = height,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                ToolTip = tooltip
+            };
+            if (width > 0) border.Width = width;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+
+            bool internalUpdate = false;
+            var tb = new TextBox
+            {
+                Text = ((int)Math.Round(initialVal)).ToString(),
+                FontSize = 11,
+                Padding = new Thickness(4, 0, 2, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = System.Windows.HorizontalAlignment.Right,
+                Background = System.Windows.Media.Brushes.Transparent,
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderThickness = new Thickness(0)
+            };
+            textBox = tb;
+
+            void applyDelta(double delta)
+            {
+                double cur = double.TryParse(tb.Text.Trim(), out double parsed) ? parsed : initialVal;
+                double next = Math.Clamp(Math.Round(cur + delta), min, max);
+                internalUpdate = true;
+                tb.Text = ((int)next).ToString();
+                internalUpdate = false;
+                onChange(next);
+            }
+
+            tb.PreviewTextInput += (_, e) =>
+            {
+                foreach (char ch in e.Text)
+                {
+                    if (!char.IsDigit(ch) && !(ch == '-' && min < 0))
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            };
+            tb.TextChanged += (_, __) =>
+            {
+                if (internalUpdate) return;
+                if (double.TryParse(tb.Text.Trim(), out double parsed))
+                {
+                    onChange(Math.Clamp(parsed, min, max));
+                }
+            };
+            tb.PreviewKeyDown += (_, e) =>
+            {
+                double mult = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5.0 : 1.0;
+                if (e.Key == Key.Up) { applyDelta(step * mult); e.Handled = true; }
+                else if (e.Key == Key.Down) { applyDelta(-step * mult); e.Handled = true; }
+            };
+            border.PreviewMouseWheel += (_, e) =>
+            {
+                double mult = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5.0 : 1.0;
+                applyDelta(e.Delta > 0 ? step * mult : -step * mult);
+                e.Handled = true;
+            };
+
+            var btnGrid = new Grid();
+            btnGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            btnGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            var btnUp = new Button
+            {
+                Content = "▲",
+                FontSize = 6.5,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59)),
+                Foreground = System.Windows.Media.Brushes.LightGray,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                BorderThickness = new Thickness(1, 0, 0, 0.5),
+                Cursor = Cursors.Hand,
+                Focusable = false
+            };
+            btnUp.Click += (_, __) => applyDelta(step * ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5.0 : 1.0));
+
+            var btnDown = new Button
+            {
+                Content = "▼",
+                FontSize = 6.5,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59)),
+                Foreground = System.Windows.Media.Brushes.LightGray,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                BorderThickness = new Thickness(1, 0.5, 0, 0),
+                Cursor = Cursors.Hand,
+                Focusable = false
+            };
+            btnDown.Click += (_, __) => applyDelta(-step * ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5.0 : 1.0));
+
+            Grid.SetRow(btnUp, 0);
+            Grid.SetRow(btnDown, 1);
+            btnGrid.Children.Add(btnUp);
+            btnGrid.Children.Add(btnDown);
+
+            Grid.SetColumn(tb, 0);
+            Grid.SetColumn(btnGrid, 1);
+            grid.Children.Add(tb);
+            grid.Children.Add(btnGrid);
+            border.Child = grid;
+            return border;
+        }
+
         private void BuildInspector()
         {
             _inspectorPanel.Children.Clear();
@@ -1039,6 +1146,22 @@ namespace DecklinkSwitcher
                 dp.Children.Add(tb);
                 _inspectorPanel.Children.Add(dp);
                 return tb;
+            }
+
+            void AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange)
+            {
+                var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+                dp.Children.Add(new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var numBox = CreateNumericBox(val, min, max, step, d =>
+                {
+                    onChange(d);
+                    RenderCanvasPreview();
+                    RedrawSelectionOverlay();
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                }, out _, height: 24);
+                dp.Children.Add(numBox);
+                _inspectorPanel.Children.Add(dp);
             }
 
             void AddColorRow(string lbl, string curHex, Action<string> onPick, bool allowClear = false)
@@ -1113,7 +1236,7 @@ namespace DecklinkSwitcher
                 cmbFont.SelectionChanged += (_, __) => { el.FontFamily = cmbFont.SelectedItem?.ToString() ?? "Segoe UI"; RefreshAll(true); };
                 _inspectorPanel.Children.Add(cmbFont);
 
-                AddTextRow("Font Size:", ((int)el.FontSize).ToString(), v => { if (double.TryParse(v, out double d)) el.FontSize = Math.Clamp(d, 10, 260); });
+                AddNumericRow("Font Size:", el.FontSize, 10, 260, 2, d => el.FontSize = d);
                 AddColorRow("Text Color:", el.TextColorHex, h => el.TextColorHex = h);
 
                 var alignRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
@@ -1141,8 +1264,8 @@ namespace DecklinkSwitcher
             AddColorRow("Fill:", el.FillHex, h => el.FillHex = h, allowClear: true);
             AddColorRow("Gradient:", el.GradientHex, h => el.GradientHex = h, allowClear: true);
             AddColorRow("Border:", el.BorderHex, h => el.BorderHex = h, allowClear: true);
-            AddTextRow("Border px:", ((int)el.BorderWidth).ToString(), v => { if (double.TryParse(v, out double d)) el.BorderWidth = Math.Clamp(d, 0, 20); });
-            AddTextRow("Radius px:", ((int)el.CornerRadius).ToString(), v => { if (double.TryParse(v, out double d)) el.CornerRadius = Math.Clamp(d, 0, 80); });
+            AddNumericRow("Border px:", el.BorderWidth, 0, 20, 1, d => el.BorderWidth = d);
+            AddNumericRow("Radius px:", el.CornerRadius, 0, 80, 2, d => el.CornerRadius = d);
 
             var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, Margin = new Thickness(0, 2, 0, 6) };
             sldOp.ValueChanged += (_, e) => { el.Opacity = e.NewValue; RenderCanvasPreview(); LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
@@ -1150,10 +1273,10 @@ namespace DecklinkSwitcher
             _inspectorPanel.Children.Add(sldOp);
 
             AddHeader("GEOMETRY (1920×1080)");
-            AddTextRow("X:", ((int)el.X).ToString(), v => { if (double.TryParse(v, out double d)) el.X = d; });
-            AddTextRow("Y:", ((int)el.Y).ToString(), v => { if (double.TryParse(v, out double d)) el.Y = d; });
-            AddTextRow("Width:", ((int)el.W).ToString(), v => { if (double.TryParse(v, out double d)) el.W = Math.Max(16, d); });
-            AddTextRow("Height:", ((int)el.H).ToString(), v => { if (double.TryParse(v, out double d)) el.H = Math.Max(16, d); });
+            AddNumericRow("X:", el.X, -1920, 1920, 5, d => el.X = d);
+            AddNumericRow("Y:", el.Y, -1080, 1080, 5, d => el.Y = d);
+            AddNumericRow("Width:", el.W, 16, 1920, 10, d => el.W = Math.Max(16, d));
+            AddNumericRow("Height:", el.H, 16, 1080, 10, d => el.H = Math.Max(16, d));
         }
 
         private void AddElement(string kind)
