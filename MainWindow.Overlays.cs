@@ -64,14 +64,49 @@ namespace DecklinkSwitcher
             }
         }
 
-        // ==================== LOCAL CG DESIGNER OVERLAY ====================
+        // ==================== LOCAL CG DESIGNER OVERLAY (MULTI-PAGE) ====================
+        internal sealed class LocalCgLiveLayer
+        {
+            public string PageId = "";
+            public string PageName = "";
+            public volatile PreparedLogoOverlay? Overlay;
+            public System.Windows.Media.Imaging.BitmapSource? PreviewSource;
+            public volatile bool TargetOn;
+            public volatile string AnimationType = "SlideLeft";
+            public volatile int AnimationDurationMs = 450;
+            public long AnimStartTicks;
+            public double AnimFromProgress;
+            public bool HasLiveClock;
+
+            public double GetProgress()
+            {
+                string anim = AnimationType ?? "None";
+                int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
+                bool targetOn = TargetOn;
+                if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                    return targetOn ? 1.0 : 0.0;
+
+                long start = Interlocked.Read(ref AnimStartTicks);
+                if (start == 0) return targetOn ? 1.0 : 0.0;
+
+                double elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
+                double from = AnimFromProgress;
+                double target = targetOn ? 1.0 : 0.0;
+                // Snappy cubic ease-out on both IN and OUT so CG: OFF starts moving immediately
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                return from + (target - from) * eased;
+            }
+        }
+
         public static volatile bool IsLocalCgOverlayEnabled = false;
         public static double LocalCgOpacityPercent = 100.0;
-        internal static volatile PreparedLogoOverlay? CurrentLocalCgOverlay = null;
+        internal static volatile LocalCgLiveLayer[] ActiveLocalCgLayers = Array.Empty<LocalCgLiveLayer>();
         internal static volatile string LocalCgAnimationType = "SlideLeft";
         internal static volatile int LocalCgAnimationDurationMs = 450;
-        private static long _localCgAnimStartTicks = 0;
-        private static double _localCgAnimFromProgress = 0.0;
+        private readonly Dictionary<string, LocalCgLiveLayer> _localCgLayersById = new();
+        private readonly List<string> _localCgLayerOrder = new();
+        private readonly Dictionary<string, System.Windows.Controls.Image> _localCgPreviewImages = new();
         private System.Windows.Threading.DispatcherTimer? _localCgPreviewAnimTimer;
         private List<CgPage> _localCgPages = new();
         private int _activeLocalCgPageIndex = 0;
@@ -79,30 +114,46 @@ namespace DecklinkSwitcher
         private System.Windows.Threading.DispatcherTimer? _localCgClockTimer;
         private bool _updatingLocalCgUi = false;
 
-        internal static double GetLocalCgAnimProgress()
-        {
-            string anim = LocalCgAnimationType ?? "None";
-            int durMs = Math.Clamp(LocalCgAnimationDurationMs, 150, 2000);
-            bool targetOn = IsLocalCgOverlayEnabled;
-            if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
-                return targetOn ? 1.0 : 0.0;
-
-            long start = Interlocked.Read(ref _localCgAnimStartTicks);
-            if (start == 0) return targetOn ? 1.0 : 0.0;
-
-            double elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
-            double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
-            double from = _localCgAnimFromProgress;
-            double target = targetOn ? 1.0 : 0.0;
-            // Snappy cubic ease-out on both IN and OUT so CG: OFF starts moving immediately
-            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-            return from + (target - from) * eased;
-        }
-
         internal static bool IsLocalCgActiveOrAnimating()
         {
-            if (CurrentLocalCgOverlay == null) return false;
-            return IsLocalCgOverlayEnabled || GetLocalCgAnimProgress() > 0.001;
+            var layers = ActiveLocalCgLayers;
+            for (int i = 0; i < layers.Length; i++)
+            {
+                var l = layers[i];
+                if (l.Overlay != null && (l.TargetOn || l.GetProgress() > 0.001))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool IsLocalCgPageOnAir(string pageId)
+        {
+            return _localCgLayersById.TryGetValue(pageId, out var l) && l.TargetOn;
+        }
+
+        private int GetLocalCgOnAirCount()
+        {
+            int count = 0;
+            foreach (var l in _localCgLayersById.Values)
+                if (l.TargetOn) count++;
+            return count;
+        }
+
+        private void PublishActiveLocalCgLayers()
+        {
+            var list = new List<LocalCgLiveLayer>(_localCgLayerOrder.Count);
+            bool anyOn = false;
+            foreach (string id in _localCgLayerOrder)
+            {
+                if (_localCgLayersById.TryGetValue(id, out var l) && l.Overlay != null)
+                {
+                    if (l.TargetOn || l.GetProgress() > 0.001)
+                        list.Add(l);
+                    if (l.TargetOn) anyOn = true;
+                }
+            }
+            ActiveLocalCgLayers = list.ToArray();
+            IsLocalCgOverlayEnabled = anyOn;
         }
 
         internal void InitializeLocalCg()
@@ -117,6 +168,7 @@ namespace DecklinkSwitcher
             }
             RefreshLocalCgDropdown();
             RebuildLocalCgOverlay();
+            RefreshLocalCgOnAirUi();
         }
 
         private void RefreshLocalCgDropdown()
@@ -125,7 +177,10 @@ namespace DecklinkSwitcher
             _updatingLocalCgUi = true;
             CmbLocalCgPages.Items.Clear();
             foreach (var p in _localCgPages)
-                CmbLocalCgPages.Items.Add(p.Name);
+            {
+                bool live = IsLocalCgPageOnAir(p.Id);
+                CmbLocalCgPages.Items.Add(live ? $"● {p.Name}" : p.Name);
+            }
             if (_localCgPages.Count > 0)
             {
                 int idx = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
@@ -141,6 +196,11 @@ namespace DecklinkSwitcher
             int durMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
             LocalCgAnimationType = anim;
             LocalCgAnimationDurationMs = durMs;
+            if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+            {
+                layer.AnimationType = anim;
+                layer.AnimationDurationMs = durMs;
+            }
             if (CmbLocalCgAnim != null)
                 CmbLocalCgAnim.SelectedItem = CgPage.AnimationTypes.Contains(anim) ? anim : "SlideLeft";
             if (TxtLocalCgAnimMs != null)
@@ -153,6 +213,8 @@ namespace DecklinkSwitcher
             var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
             page.AnimationType = CmbLocalCgAnim.SelectedItem.ToString() ?? "SlideLeft";
             LocalCgAnimationType = page.AnimationType;
+            if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+                layer.AnimationType = page.AnimationType;
             LocalCgStore.SavePages(_localCgPages);
         }
 
@@ -164,6 +226,8 @@ namespace DecklinkSwitcher
                 var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
                 page.AnimationDurationMs = Math.Clamp(ms, 150, 2000);
                 LocalCgAnimationDurationMs = page.AnimationDurationMs;
+                if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+                    layer.AnimationDurationMs = page.AnimationDurationMs;
                 LocalCgStore.SavePages(_localCgPages);
             }
         }
@@ -179,6 +243,26 @@ namespace DecklinkSwitcher
         private void BtnLocalCgAnimMsUp_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(50);
         private void BtnLocalCgAnimMsDown_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(-50);
 
+        private LocalCgLiveLayer RenderAndStorePageLayer(CgPage page)
+        {
+            using var bmp = LocalCgRenderer.RenderPage1080(page);
+            var overlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
+            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
+
+            if (!_localCgLayersById.TryGetValue(page.Id, out var layer))
+            {
+                layer = new LocalCgLiveLayer { PageId = page.Id };
+                _localCgLayersById[page.Id] = layer;
+            }
+            layer.PageName = page.Name;
+            layer.Overlay = overlay;
+            layer.PreviewSource = wpfSrc;
+            layer.AnimationType = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
+            layer.AnimationDurationMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
+            layer.HasLiveClock = page.HasLiveClock;
+            return layer;
+        }
+
         private void RebuildLocalCgOverlay()
         {
             if (_localCgPages.Count == 0) return;
@@ -187,18 +271,23 @@ namespace DecklinkSwitcher
             SyncLocalCgAnimUiFromPage(page);
             _updatingLocalCgUi = false;
 
-            using var bmp = LocalCgRenderer.RenderPage1080(page);
-            CurrentLocalCgOverlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
-            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
-
+            var layer = RenderAndStorePageLayer(page);
             if (PreviewLocalCgDedicated != null)
-                PreviewLocalCgDedicated.Source = wpfSrc;
-            if (PreviewLocalCgOverlay != null)
+                PreviewLocalCgDedicated.Source = layer.PreviewSource;
+
+            // Prune deleted pages from live layers
+            var validIds = new HashSet<string>(_localCgPages.Select(p => p.Id));
+            var stale = _localCgLayersById.Keys.Where(id => !validIds.Contains(id)).ToList();
+            foreach (string id in stale)
             {
-                PreviewLocalCgOverlay.Source = wpfSrc;
-                UpdateLocalCgPreviewVisual();
+                _localCgLayersById.Remove(id);
+                _localCgLayerOrder.Remove(id);
             }
-            SyncLocalCgClockTimer(page);
+
+            PublishActiveLocalCgLayers();
+            UpdateLocalCgPreviewVisual();
+            RefreshLocalCgOnAirUi();
+            SyncLocalCgClockTimer();
         }
 
         private void StartLocalCgPreviewAnimTimer()
@@ -215,69 +304,93 @@ namespace DecklinkSwitcher
 
         private void UpdateLocalCgPreviewVisual()
         {
-            if (PreviewLocalCgOverlay == null) return;
-            double p = GetLocalCgAnimProgress();
+            if (PreviewLocalCgContainer == null) return;
             double baseOp = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
-            string anim = LocalCgAnimationType ?? "None";
+            bool anyAnimating = false;
 
-            if (p <= 0.001 && !IsLocalCgOverlayEnabled)
+            var activeIds = new HashSet<string>();
+            // Ensure visual z-order matches _localCgLayerOrder
+            foreach (string id in _localCgLayerOrder)
             {
-                PreviewLocalCgOverlay.Visibility = Visibility.Collapsed;
-                PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
-                PreviewLocalCgOverlay.Clip = null;
-                _localCgPreviewAnimTimer?.Stop();
-                return;
-            }
+                if (!_localCgLayersById.TryGetValue(id, out var layer)) continue;
+                double p = layer.GetProgress();
+                if (p <= 0.001 && !layer.TargetOn) continue;
 
-            PreviewLocalCgOverlay.Visibility = Visibility.Visible;
-            PreviewLocalCgOverlay.Opacity = baseOp;
-            PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
-            PreviewLocalCgOverlay.Clip = null;
-
-            switch (anim)
-            {
-                case "Fade":
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    break;
-                case "SlideLeft":
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(-(1.0 - p) * 110.0, 0);
-                    break;
-                case "SlideRight":
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform((1.0 - p) * 110.0, 0);
-                    break;
-                case "SlideUp":
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(0, (1.0 - p) * 70.0);
-                    break;
-                case "SlideDown":
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(0, -(1.0 - p) * 70.0);
-                    break;
-                case "WipeLeft":
-                    PreviewLocalCgOverlay.Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, 480.0 * p, 270.0));
-                    break;
-                case "WipeRight":
-                    double w = 480.0 * p;
-                    PreviewLocalCgOverlay.Clip = new System.Windows.Media.RectangleGeometry(new Rect(480.0 - w, 0, w, 270.0));
-                    break;
-                case "ZoomIn":
-                    double sc = 0.82 + 0.18 * p;
-                    PreviewLocalCgOverlay.Opacity = baseOp * p;
-                    PreviewLocalCgOverlay.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.ScaleTransform(sc, sc);
-                    break;
-            }
-
-            if ((IsLocalCgOverlayEnabled && p >= 0.999) || (!IsLocalCgOverlayEnabled && p <= 0.001))
-            {
-                if (IsLocalCgOverlayEnabled)
+                activeIds.Add(id);
+                if (!_localCgPreviewImages.TryGetValue(id, out var img))
                 {
-                    PreviewLocalCgOverlay.Opacity = baseOp;
-                    PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
-                    PreviewLocalCgOverlay.Clip = null;
+                    img = new System.Windows.Controls.Image
+                    {
+                        Width = 480,
+                        Height = 270,
+                        Stretch = System.Windows.Media.Stretch.Fill,
+                        IsHitTestVisible = false
+                    };
+                    _localCgPreviewImages[id] = img;
+                    PreviewLocalCgContainer.Children.Add(img);
                 }
+
+                img.Source = layer.PreviewSource;
+                img.Visibility = Visibility.Visible;
+                img.Opacity = baseOp;
+                img.RenderTransform = System.Windows.Media.Transform.Identity;
+                img.Clip = null;
+
+                string anim = layer.AnimationType ?? "None";
+                if (p < 0.999 && !string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                {
+                    switch (anim)
+                    {
+                        case "Fade":
+                            img.Opacity = baseOp * p;
+                            break;
+                        case "SlideLeft":
+                            img.Opacity = baseOp * p;
+                            img.RenderTransform = new System.Windows.Media.TranslateTransform(-(1.0 - p) * 110.0, 0);
+                            break;
+                        case "SlideRight":
+                            img.Opacity = baseOp * p;
+                            img.RenderTransform = new System.Windows.Media.TranslateTransform((1.0 - p) * 110.0, 0);
+                            break;
+                        case "SlideUp":
+                            img.Opacity = baseOp * p;
+                            img.RenderTransform = new System.Windows.Media.TranslateTransform(0, (1.0 - p) * 70.0);
+                            break;
+                        case "SlideDown":
+                            img.Opacity = baseOp * p;
+                            img.RenderTransform = new System.Windows.Media.TranslateTransform(0, -(1.0 - p) * 70.0);
+                            break;
+                        case "WipeLeft":
+                            img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, 480.0 * p, 270.0));
+                            break;
+                        case "WipeRight":
+                            double w = 480.0 * p;
+                            img.Clip = new System.Windows.Media.RectangleGeometry(new Rect(480.0 - w, 0, w, 270.0));
+                            break;
+                        case "ZoomIn":
+                            double sc = 0.82 + 0.18 * p;
+                            img.Opacity = baseOp * p;
+                            img.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                            img.RenderTransform = new System.Windows.Media.ScaleTransform(sc, sc);
+                            break;
+                    }
+                }
+
+                if ((layer.TargetOn && p < 0.999) || (!layer.TargetOn && p > 0.001))
+                    anyAnimating = true;
+            }
+
+            // Remove finished/inactive preview images
+            var toRemove = _localCgPreviewImages.Keys.Where(id => !activeIds.Contains(id)).ToList();
+            foreach (string id in toRemove)
+            {
+                PreviewLocalCgContainer.Children.Remove(_localCgPreviewImages[id]);
+                _localCgPreviewImages.Remove(id);
+            }
+
+            if (!anyAnimating)
+            {
+                PublishActiveLocalCgLayers();
                 _localCgPreviewAnimTimer?.Stop();
             }
         }
@@ -370,12 +483,19 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendLocalCgAnimatedUyvy(byte* uyvyBuffer)
         {
-            var cg = CurrentLocalCgOverlay;
+            var layers = ActiveLocalCgLayers;
+            for (int i = 0; i < layers.Length; i++)
+                BlendSingleLocalCgLayerUyvy(uyvyBuffer, layers[i]);
+        }
+
+        private static unsafe void BlendSingleLocalCgLayerUyvy(byte* uyvyBuffer, LocalCgLiveLayer layer)
+        {
+            var cg = layer.Overlay;
             if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
-            double p = GetLocalCgAnimProgress();
+            double p = layer.GetProgress();
             if (p <= 0.001) return;
 
-            string anim = LocalCgAnimationType ?? "None";
+            string anim = layer.AnimationType ?? "None";
             double op = LocalCgOpacityPercent;
             int offsetX = 0, offsetY = 0;
 
@@ -490,12 +610,19 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendLocalCgAnimatedBgra(byte* bgraPtr)
         {
-            var cg = CurrentLocalCgOverlay;
+            var layers = ActiveLocalCgLayers;
+            for (int i = 0; i < layers.Length; i++)
+                BlendSingleLocalCgLayerBgra(bgraPtr, layers[i]);
+        }
+
+        private static unsafe void BlendSingleLocalCgLayerBgra(byte* bgraPtr, LocalCgLiveLayer layer)
+        {
+            var cg = layer.Overlay;
             if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
-            double p = GetLocalCgAnimProgress();
+            double p = layer.GetProgress();
             if (p <= 0.001) return;
 
-            string anim = LocalCgAnimationType ?? "None";
+            string anim = layer.AnimationType ?? "None";
             double op = LocalCgOpacityPercent;
             if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
             {
@@ -522,16 +649,41 @@ namespace DecklinkSwitcher
             BlendShiftedRegionBgra(bgraPtr, ox, oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
         }
 
-        private void SyncLocalCgClockTimer(CgPage page)
+        private void SyncLocalCgClockTimer()
         {
-            bool needClock = page.HasLiveClock;
+            bool needClock = false;
+            if (_localCgPages.Count > 0 && _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].HasLiveClock)
+                needClock = true;
+            if (!needClock)
+            {
+                foreach (var l in _localCgLayersById.Values)
+                    if (l.TargetOn && l.HasLiveClock) { needClock = true; break; }
+            }
+
             if (needClock && _localCgClockTimer == null)
             {
                 _localCgClockTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
                 _localCgClockTimer.Tick += (_, __) =>
                 {
-                    if (_localCgPages.Count > 0 && _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].HasLiveClock)
-                        RebuildLocalCgOverlay();
+                    if (_localCgPages.Count == 0) return;
+                    var selectedPage = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                    bool updatedAny = false;
+                    foreach (var p in _localCgPages)
+                    {
+                        if (!p.HasLiveClock) continue;
+                        if (p.Id == selectedPage.Id || IsLocalCgPageOnAir(p.Id))
+                        {
+                            var layer = RenderAndStorePageLayer(p);
+                            if (p.Id == selectedPage.Id && PreviewLocalCgDedicated != null)
+                                PreviewLocalCgDedicated.Source = layer.PreviewSource;
+                            updatedAny = true;
+                        }
+                    }
+                    if (updatedAny)
+                    {
+                        PublishActiveLocalCgLayers();
+                        UpdateLocalCgPreviewVisual();
+                    }
                 };
                 _localCgClockTimer.Start();
             }
@@ -542,34 +694,127 @@ namespace DecklinkSwitcher
             }
         }
 
-        internal void SetLocalCgOverlayActiveState(bool enabled)
+        private void RefreshLocalCgOnAirUi()
         {
-            bool changed = IsLocalCgOverlayEnabled != enabled;
-            if (enabled && CurrentLocalCgOverlay == null)
-                RebuildLocalCgOverlay();
-
-            bool nextState = enabled && CurrentLocalCgOverlay != null;
-            if (nextState != IsLocalCgOverlayEnabled)
-            {
-                _localCgAnimFromProgress = GetLocalCgAnimProgress();
-                IsLocalCgOverlayEnabled = nextState;
-                Interlocked.Exchange(ref _localCgAnimStartTicks, Stopwatch.GetTimestamp());
-            }
-            else
-            {
-                IsLocalCgOverlayEnabled = nextState;
-            }
-
-            if (changed) AsRunLogger.RecordEvent("DSK", "LOCAL_CG", IsLocalCgOverlayEnabled ? "ON" : "OFF");
+            var selectedPage = _localCgPages.Count > 0
+                ? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)]
+                : null;
+            bool selectedOn = selectedPage != null && IsLocalCgPageOnAir(selectedPage.Id);
+            int totalOn = GetLocalCgOnAirCount();
 
             if (BtnToggleLocalCg != null)
             {
-                BtnToggleLocalCg.Content = IsLocalCgOverlayEnabled ? "CG: ON" : "CG: OFF";
-                BtnToggleLocalCg.Background = new System.Windows.Media.SolidColorBrush(IsLocalCgOverlayEnabled
+                BtnToggleLocalCg.Content = selectedOn ? "● CG: ON" : "CG: OFF";
+                BtnToggleLocalCg.Background = new System.Windows.Media.SolidColorBrush(selectedOn
                     ? System.Windows.Media.Color.FromRgb(0x2e, 0x7d, 0x32)
                     : System.Windows.Media.Color.FromRgb(0x42, 0x42, 0x42));
             }
+
+            if (BdrLocalCgOnAir != null && PnlLocalCgOnAirList != null && TxtLocalCgOnAirHeader != null)
+            {
+                PnlLocalCgOnAirList.Children.Clear();
+                if (totalOn == 0)
+                {
+                    BdrLocalCgOnAir.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    BdrLocalCgOnAir.Visibility = Visibility.Visible;
+                    TxtLocalCgOnAirHeader.Text = $"● ON AIR ({totalOn})";
+                    foreach (string id in _localCgLayerOrder)
+                    {
+                        if (!_localCgLayersById.TryGetValue(id, out var l) || !l.TargetOn) continue;
+                        string pageId = id;
+                        var pill = new System.Windows.Controls.Button
+                        {
+                            Content = $"● {l.PageName}  ✕",
+                            Height = 20,
+                            Padding = new Thickness(6, 0, 6, 0),
+                            Margin = new Thickness(0, 0, 4, 3),
+                            FontSize = 10,
+                            FontWeight = FontWeights.SemiBold,
+                            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 101, 52)),
+                            Foreground = System.Windows.Media.Brushes.White,
+                            BorderThickness = new Thickness(0),
+                            Cursor = System.Windows.Input.Cursors.Hand,
+                            ToolTip = $"Click to take '{l.PageName}' OFF air"
+                        };
+                        pill.Click += (_, __) => SetLocalCgPageActiveState(pageId, false);
+                        PnlLocalCgOnAirList.Children.Add(pill);
+                    }
+                }
+            }
+
+            if (_localCgDesignerWindow != null && _localCgDesignerWindow.IsLoaded)
+                _localCgDesignerWindow.SyncExternalOnAirState();
+        }
+
+        internal void SetLocalCgPageActiveState(string pageId, bool enabled)
+        {
+            var page = _localCgPages.FirstOrDefault(p => p.Id == pageId);
+            if (page == null) return;
+
+            if (!_localCgLayersById.TryGetValue(pageId, out var layer) || layer.Overlay == null)
+                layer = RenderAndStorePageLayer(page);
+
+            bool changed = layer.TargetOn != enabled;
+            if (changed)
+            {
+                layer.AnimFromProgress = layer.GetProgress();
+                layer.TargetOn = enabled;
+                Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
+                if (enabled)
+                {
+                    // Bring newly triggered page to the top of the CG layer stack
+                    _localCgLayerOrder.Remove(pageId);
+                    _localCgLayerOrder.Add(pageId);
+                    // Also re-order WPF preview child so z-order matches PGM output
+                    if (_localCgPreviewImages.TryGetValue(pageId, out var existingImg) && PreviewLocalCgContainer != null)
+                    {
+                        PreviewLocalCgContainer.Children.Remove(existingImg);
+                        PreviewLocalCgContainer.Children.Add(existingImg);
+                    }
+                }
+                AsRunLogger.RecordEvent("DSK", $"LOCAL_CG:{page.Name}", enabled ? "ON" : "OFF");
+            }
+
+            PublishActiveLocalCgLayers();
+            RefreshLocalCgDropdown();
+            RefreshLocalCgOnAirUi();
+            SyncLocalCgClockTimer();
             StartLocalCgPreviewAnimTimer();
+        }
+
+        internal void ClearAllLocalCgPages()
+        {
+            bool anyChanged = false;
+            foreach (var l in _localCgLayersById.Values)
+            {
+                if (!l.TargetOn) continue;
+                l.AnimFromProgress = l.GetProgress();
+                l.TargetOn = false;
+                Interlocked.Exchange(ref l.AnimStartTicks, Stopwatch.GetTimestamp());
+                anyChanged = true;
+            }
+            if (anyChanged) AsRunLogger.RecordEvent("DSK", "LOCAL_CG", "ALL_OFF");
+            PublishActiveLocalCgLayers();
+            RefreshLocalCgDropdown();
+            RefreshLocalCgOnAirUi();
+            SyncLocalCgClockTimer();
+            StartLocalCgPreviewAnimTimer();
+        }
+
+        internal void SetLocalCgOverlayActiveState(bool enabled)
+        {
+            if (_localCgPages.Count == 0) return;
+            if (!enabled)
+            {
+                var curPage = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                SetLocalCgPageActiveState(curPage.Id, false);
+                return;
+            }
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            SetLocalCgPageActiveState(page.Id, true);
         }
 
         private void CmbLocalCgPages_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -581,14 +826,21 @@ namespace DecklinkSwitcher
 
         private void BtnToggleLocalCg_Click(object sender, RoutedEventArgs e)
         {
-            SetLocalCgOverlayActiveState(!IsLocalCgOverlayEnabled);
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            SetLocalCgPageActiveState(page.Id, !IsLocalCgPageOnAir(page.Id));
+        }
+
+        private void BtnLocalCgClearAll_Click(object sender, RoutedEventArgs e)
+        {
+            ClearAllLocalCgPages();
         }
 
         private void SldLocalCgOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             LocalCgOpacityPercent = e.NewValue;
             if (TxtLocalCgOpacityVal != null) TxtLocalCgOpacityVal.Text = $"{Math.Round(e.NewValue)}%";
-            if (PreviewLocalCgOverlay != null) PreviewLocalCgOverlay.Opacity = Math.Clamp(e.NewValue / 100.0, 0.0, 1.0);
+            UpdateLocalCgPreviewVisual();
         }
 
         private void BtnOpenLocalCgDesigner_Click(object sender, RoutedEventArgs e)
@@ -602,8 +854,10 @@ namespace DecklinkSwitcher
             _localCgDesignerWindow = new LocalCgDesignerWindow(
                 _localCgPages,
                 _activeLocalCgPageIndex,
-                () => IsLocalCgOverlayEnabled,
-                on => SetLocalCgOverlayActiveState(on),
+                pageId => IsLocalCgPageOnAir(pageId),
+                () => GetLocalCgOnAirCount(),
+                (pageId, on) => SetLocalCgPageActiveState(pageId, on),
+                () => ClearAllLocalCgPages(),
                 (page, idx) =>
                 {
                     _activeLocalCgPageIndex = idx;

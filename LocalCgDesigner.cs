@@ -355,8 +355,10 @@ namespace DecklinkSwitcher
         private int _selectedElementIdx = -1;
         private readonly HashSet<int> _selectedIndices = new();
         private readonly List<(int Index, double OrigX, double OrigY)> _dragOrigins = new();
-        private readonly Func<bool> _getOnAir;
-        private readonly Action<bool> _setOnAir;
+        private readonly Func<string, bool> _getPageOnAir;
+        private readonly Func<int> _getOnAirCount;
+        private readonly Action<string, bool> _setPageOnAir;
+        private readonly Action _clearAllOnAir;
         private readonly Action<CgPage, int> _onPageChanged;
 
         private readonly ComboBox _cmbPages;
@@ -364,6 +366,7 @@ namespace DecklinkSwitcher
         private readonly TextBox _txtAnimMs;
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private readonly Button _btnOnAir;
+        private readonly Button _btnAllOff;
         private readonly CheckBox _chkSafeGuides;
         private readonly ListBox _lstLayers;
         private readonly System.Windows.Controls.Image _imgRender;
@@ -389,14 +392,18 @@ namespace DecklinkSwitcher
         public LocalCgDesignerWindow(
             List<CgPage> pages,
             int activePageIndex,
-            Func<bool> getOnAir,
-            Action<bool> setOnAir,
+            Func<string, bool> getPageOnAir,
+            Func<int> getOnAirCount,
+            Action<string, bool> setPageOnAir,
+            Action clearAllOnAir,
             Action<CgPage, int> onPageChanged)
         {
             _pages = pages;
             _pageIndex = Math.Clamp(activePageIndex, 0, Math.Max(0, pages.Count - 1));
-            _getOnAir = getOnAir;
-            _setOnAir = setOnAir;
+            _getPageOnAir = getPageOnAir;
+            _getOnAirCount = getOnAirCount;
+            _setPageOnAir = setPageOnAir;
+            _clearAllOnAir = clearAllOnAir;
             _onPageChanged = onPageChanged;
 
             Title = "🎨 Local CG Designer (1920×1080 Alpha Overlay)";
@@ -434,6 +441,7 @@ namespace DecklinkSwitcher
                 _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
                 _selectedIndices.Clear();
                 if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+                UpdateOnAirButton();
                 RefreshAll(true);
             };
             topBar.Children.Add(_cmbPages);
@@ -481,13 +489,24 @@ namespace DecklinkSwitcher
             _chkSafeGuides.Unchecked += (_, __) => RedrawSelectionOverlay();
             topBar.Children.Add(_chkSafeGuides);
 
-            _btnOnAir = Btn("LOCAL CG: OFF", 66, 66, 66, (_, __) =>
+            _btnOnAir = Btn("PAGE: OFF", 66, 66, 66, (_, __) =>
             {
-                _setOnAir(!_getOnAir());
+                bool cur = _getPageOnAir(CurrentPage.Id);
+                _setPageOnAir(CurrentPage.Id, !cur);
+                RefreshPageDropdown();
                 UpdateOnAirButton();
             });
             _btnOnAir.FontWeight = FontWeights.Black;
             topBar.Children.Add(_btnOnAir);
+
+            _btnAllOff = Btn("✕ All Off", 153, 27, 27, (_, __) =>
+            {
+                _clearAllOnAir();
+                RefreshPageDropdown();
+                UpdateOnAirButton();
+            });
+            _btnAllOff.ToolTip = "Take all ON AIR CG pages off air";
+            topBar.Children.Add(_btnAllOff);
 
             DockPanel.SetDock(topBar, Dock.Top);
             root.Children.Add(topBar);
@@ -599,20 +618,33 @@ namespace DecklinkSwitcher
             return new DrawingBrush(group) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 24, 24), ViewportUnits = BrushMappingMode.Absolute };
         }
 
+        public void SyncExternalOnAirState()
+        {
+            RefreshPageDropdown();
+            UpdateOnAirButton();
+        }
+
         private void UpdateOnAirButton()
         {
-            bool on = _getOnAir();
-            _btnOnAir.Content = on ? "● LOCAL CG: ON AIR" : "LOCAL CG: OFF";
+            bool on = _getPageOnAir(CurrentPage.Id);
+            int total = _getOnAirCount();
+            string extra = total > 1 || (!on && total > 0) ? $" ({total} live)" : "";
+            _btnOnAir.Content = on ? $"● PAGE: ON AIR{extra}" : $"PAGE: OFF{extra}";
             _btnOnAir.Background = new SolidColorBrush(on
                 ? System.Windows.Media.Color.FromRgb(46, 125, 50)
                 : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            _btnAllOff.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void RefreshPageDropdown()
         {
             _updatingUi = true;
             _cmbPages.Items.Clear();
-            foreach (var p in _pages) _cmbPages.Items.Add(p.Name);
+            foreach (var p in _pages)
+            {
+                bool live = _getPageOnAir(p.Id);
+                _cmbPages.Items.Add(live ? $"● {p.Name}" : p.Name);
+            }
             _cmbPages.SelectedIndex = Math.Clamp(_pageIndex, 0, Math.Max(0, _pages.Count - 1));
             _updatingUi = false;
         }
