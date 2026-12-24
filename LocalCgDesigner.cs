@@ -346,6 +346,8 @@ namespace DecklinkSwitcher
         private readonly List<CgPage> _pages;
         private int _pageIndex;
         private int _selectedElementIdx = -1;
+        private readonly HashSet<int> _selectedIndices = new();
+        private readonly List<(int Index, double OrigX, double OrigY)> _dragOrigins = new();
         private readonly Func<bool> _getOnAir;
         private readonly Action<bool> _setOnAir;
         private readonly Action<CgPage, int> _onPageChanged;
@@ -419,6 +421,8 @@ namespace DecklinkSwitcher
                 if (_updatingUi || _cmbPages.SelectedIndex < 0) return;
                 _pageIndex = _cmbPages.SelectedIndex;
                 _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
+                _selectedIndices.Clear();
+                if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
                 RefreshAll(true);
             };
             topBar.Children.Add(_cmbPages);
@@ -505,6 +509,7 @@ namespace DecklinkSwitcher
             leftDock.Children.Add(addStack);
 
             var layerBtns = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            layerBtns.Children.Add(Btn("All", 14, 116, 144, (_, __) => SelectAllElements()));
             layerBtns.Children.Add(Btn("▲", 51, 65, 85, (_, __) => MoveLayer(1)));
             layerBtns.Children.Add(Btn("▼", 51, 65, 85, (_, __) => MoveLayer(-1)));
             layerBtns.Children.Add(Btn("⧉", 51, 65, 85, (_, __) => DuplicateLayer()));
@@ -527,6 +532,8 @@ namespace DecklinkSwitcher
                 {
                     // Layers displayed top-most first
                     _selectedElementIdx = (CurrentPage.Elements.Count - 1) - _lstLayers.SelectedIndex;
+                    _selectedIndices.Clear();
+                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
                     RedrawSelectionOverlay();
                     BuildInspector();
                 }
@@ -712,6 +719,16 @@ namespace DecklinkSwitcher
             _testAnimTimer.Start();
         }
 
+        private void SelectAllElements()
+        {
+            _selectedIndices.Clear();
+            for (int i = 0; i < CurrentPage.Elements.Count; i++)
+                _selectedIndices.Add(i);
+            _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
+            RedrawSelectionOverlay();
+            BuildInspector();
+        }
+
         private void RedrawSelectionOverlay()
         {
             _overlayCanvas.Children.Clear();
@@ -723,37 +740,74 @@ namespace DecklinkSwitcher
                 DrawSafeRect(0.10, System.Windows.Media.Color.FromArgb(95, 56, 189, 248));
             }
 
-            var el = SelectedElement;
-            if (el == null) return;
+            // Ensure _selectedIndices stays in sync with _selectedElementIdx
+            _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
+            if (_selectedIndices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
+                _selectedIndices.Add(_selectedElementIdx);
 
-            double rx = el.X * Scale;
-            double ry = el.Y * Scale;
-            double rw = Math.Max(8, el.W * Scale);
-            double rh = Math.Max(8, el.H * Scale);
+            if (_selectedIndices.Count == 0) return;
 
-            var selRect = new System.Windows.Shapes.Rectangle
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (int idx in _selectedIndices)
             {
-                Width = rw, Height = rh,
-                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
-                StrokeThickness = 1.8,
-                StrokeDashArray = new DoubleCollection { 4, 2 },
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(selRect, rx);
-            Canvas.SetTop(selRect, ry);
-            _overlayCanvas.Children.Add(selRect);
+                var el = CurrentPage.Elements[idx];
+                double rx = el.X * Scale;
+                double ry = el.Y * Scale;
+                double rw = Math.Max(8, el.W * Scale);
+                double rh = Math.Max(8, el.H * Scale);
 
-            var handle = new System.Windows.Shapes.Rectangle
+                if (rx < minX) minX = rx;
+                if (ry < minY) minY = ry;
+                if (rx + rw > maxX) maxX = rx + rw;
+                if (ry + rh > maxY) maxY = ry + rh;
+
+                var selRect = new System.Windows.Shapes.Rectangle
+                {
+                    Width = rw, Height = rh,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                    StrokeThickness = _selectedIndices.Count > 1 ? 1.2 : 1.8,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(selRect, rx);
+                Canvas.SetTop(selRect, ry);
+                _overlayCanvas.Children.Add(selRect);
+            }
+
+            if (_selectedIndices.Count > 1)
             {
-                Width = 10, Height = 10,
-                Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
-                Stroke = System.Windows.Media.Brushes.White,
-                StrokeThickness = 1,
-                IsHitTestVisible = false
-            };
-            Canvas.SetLeft(handle, rx + rw - 5);
-            Canvas.SetTop(handle, ry + rh - 5);
-            _overlayCanvas.Children.Add(handle);
+                // Group bounding box (gold) showing all elements move together
+                var grpRect = new System.Windows.Shapes.Rectangle
+                {
+                    Width = Math.Max(8, maxX - minX + 6),
+                    Height = Math.Max(8, maxY - minY + 6),
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21)),
+                    StrokeThickness = 2.0,
+                    StrokeDashArray = new DoubleCollection { 6, 3 },
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(grpRect, minX - 3);
+                Canvas.SetTop(grpRect, minY - 3);
+                _overlayCanvas.Children.Add(grpRect);
+            }
+            else if (SelectedElement is CgElement single)
+            {
+                double rx = single.X * Scale;
+                double ry = single.Y * Scale;
+                double rw = Math.Max(8, single.W * Scale);
+                double rh = Math.Max(8, single.H * Scale);
+                var handle = new System.Windows.Shapes.Rectangle
+                {
+                    Width = 10, Height = 10,
+                    Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                    Stroke = System.Windows.Media.Brushes.White,
+                    StrokeThickness = 1,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(handle, rx + rw - 5);
+                Canvas.SetTop(handle, ry + rh - 5);
+                _overlayCanvas.Children.Add(handle);
+            }
         }
 
         private void DrawSafeRect(double marginFrac, System.Windows.Media.Color color)
@@ -775,10 +829,10 @@ namespace DecklinkSwitcher
         private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
             var pt = e.GetPosition(_overlayCanvas);
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
 
-            // Check resize handle of currently selected element first
-            var sel = SelectedElement;
-            if (sel != null)
+            // Check resize handle when a single element is selected
+            if (_selectedIndices.Count <= 1 && SelectedElement is CgElement sel)
             {
                 double hx = (sel.X + sel.W) * Scale;
                 double hy = (sel.Y + sel.H) * Scale;
@@ -807,13 +861,58 @@ namespace DecklinkSwitcher
                 }
             }
 
-            _selectedElementIdx = hit;
-            if (hit >= 0)
+            // If multiple elements are already selected and user clicks anywhere inside their group box (without Ctrl), drag all of them!
+            bool clickedInsideGroup = false;
+            if (!ctrl && _selectedIndices.Count > 1)
             {
-                var target = CurrentPage.Elements[hit];
+                double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+                foreach (int idx in _selectedIndices)
+                {
+                    if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
+                    var el = CurrentPage.Elements[idx];
+                    if (el.X < minX) minX = el.X;
+                    if (el.Y < minY) minY = el.Y;
+                    if (el.X + el.W > maxX) maxX = el.X + el.W;
+                    if (el.Y + el.H > maxY) maxY = el.Y + el.H;
+                }
+                if ((hit >= 0 && _selectedIndices.Contains(hit)) ||
+                    (px1080 >= minX && px1080 <= maxX && py1080 >= minY && py1080 <= maxY))
+                {
+                    clickedInsideGroup = true;
+                }
+            }
+
+            if (ctrl && hit >= 0)
+            {
+                if (_selectedIndices.Contains(hit))
+                    _selectedIndices.Remove(hit);
+                else
+                    _selectedIndices.Add(hit);
+                _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.First() : -1;
+                RefreshAll(false);
+                return;
+            }
+
+            if (!clickedInsideGroup)
+            {
+                _selectedIndices.Clear();
+                _selectedElementIdx = hit;
+                if (hit >= 0) _selectedIndices.Add(hit);
+            }
+
+            if (_selectedIndices.Count > 0)
+            {
                 _isDragging = true;
                 _dragStart = pt;
-                _origX = target.X; _origY = target.Y;
+                _dragOrigins.Clear();
+                foreach (int idx in _selectedIndices)
+                {
+                    if (idx >= 0 && idx < CurrentPage.Elements.Count)
+                    {
+                        var el = CurrentPage.Elements[idx];
+                        _dragOrigins.Add((idx, el.X, el.Y));
+                    }
+                }
                 _overlayCanvas.CaptureMouse();
             }
             RefreshAll(false);
@@ -822,8 +921,6 @@ namespace DecklinkSwitcher
         private void Canvas_MouseMove(object sender, MouseEventArgs e)
         {
             if (!_isDragging && !_isResizing) return;
-            var el = SelectedElement;
-            if (el == null) return;
 
             var pt = e.GetPosition(_overlayCanvas);
             double dx = (pt.X - _dragStart.X) / Scale;
@@ -831,10 +928,15 @@ namespace DecklinkSwitcher
 
             if (_isDragging)
             {
-                el.X = Math.Round(Math.Clamp(_origX + dx, -el.W + 20, 1920 - 20));
-                el.Y = Math.Round(Math.Clamp(_origY + dy, -el.H + 20, 1080 - 20));
+                foreach (var (idx, ox, oy) in _dragOrigins)
+                {
+                    if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
+                    var el = CurrentPage.Elements[idx];
+                    el.X = Math.Round(Math.Clamp(ox + dx, -el.W + 20, 1920 - 20));
+                    el.Y = Math.Round(Math.Clamp(oy + dy, -el.H + 20, 1080 - 20));
+                }
             }
-            else if (_isResizing)
+            else if (_isResizing && SelectedElement is CgElement el)
             {
                 el.W = Math.Round(Math.Clamp(_origW + dx, 20, 1920));
                 el.H = Math.Round(Math.Clamp(_origH + dy, 16, 1080));
@@ -849,6 +951,7 @@ namespace DecklinkSwitcher
             if (!_isDragging && !_isResizing) return;
             _isDragging = false;
             _isResizing = false;
+            _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
             RefreshAll(true);
         }
@@ -856,16 +959,45 @@ namespace DecklinkSwitcher
         private void OnDesignerKeyDown(object sender, KeyEventArgs e)
         {
             if (Keyboard.FocusedElement is TextBox) return;
-            var el = SelectedElement;
-            if (el == null) return;
+
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.A)
+            {
+                SelectAllElements();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape)
+            {
+                _selectedIndices.Clear();
+                _selectedElementIdx = -1;
+                RedrawSelectionOverlay();
+                BuildInspector();
+                e.Handled = true;
+                return;
+            }
+
+            _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
+            if (_selectedIndices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
+                _selectedIndices.Add(_selectedElementIdx);
+            if (_selectedIndices.Count == 0) return;
+
             double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 2;
             switch (e.Key)
             {
-                case Key.Left: el.X -= step; RefreshAll(true); e.Handled = true; break;
-                case Key.Right: el.X += step; RefreshAll(true); e.Handled = true; break;
-                case Key.Up: el.Y -= step; RefreshAll(true); e.Handled = true; break;
-                case Key.Down: el.Y += step; RefreshAll(true); e.Handled = true; break;
-                case Key.Delete: DeleteLayer(); e.Handled = true; break;
+                case Key.Left:
+                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].X -= step;
+                    RefreshAll(true); e.Handled = true; break;
+                case Key.Right:
+                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].X += step;
+                    RefreshAll(true); e.Handled = true; break;
+                case Key.Up:
+                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].Y -= step;
+                    RefreshAll(true); e.Handled = true; break;
+                case Key.Down:
+                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].Y += step;
+                    RefreshAll(true); e.Handled = true; break;
+                case Key.Delete:
+                    DeleteLayer(); e.Handled = true; break;
             }
         }
 
