@@ -1588,27 +1588,63 @@ namespace DecklinkSwitcher
                 dp.Children.Add(new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
                 if (allowClear)
                 {
-                    var clr = new Button { Content = "✕", Width = 22, Height = 22, Margin = new Thickness(4, 0, 0, 0), Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+                    var clr = new Button { Content = "✕", Width = 22, Height = 22, Margin = new Thickness(3, 0, 0, 0), Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Clear color" };
                     clr.Click += (_, __) => { onPick(""); RefreshAll(true); };
                     DockPanel.SetDock(clr, Dock.Right);
                     dp.Children.Add(clr);
                 }
+
+                var btnEye = new Button
+                {
+                    Content = "💧",
+                    Width = 24,
+                    Height = 22,
+                    Margin = new Thickness(3, 0, 0, 0),
+                    FontSize = 11,
+                    Padding = new Thickness(0),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 58, 138)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Pick color from anywhere on screen (Eyedropper)"
+                };
+                btnEye.Click += (_, __) =>
+                {
+                    string? picked = PickScreenColor();
+                    if (!string.IsNullOrWhiteSpace(picked))
+                    {
+                        onPick(picked);
+                        RefreshAll(true);
+                    }
+                };
+                DockPanel.SetDock(btnEye, Dock.Right);
+                dp.Children.Add(btnEye);
+
                 var btn = new Button
                 {
                     Content = string.IsNullOrWhiteSpace(curHex) ? "(None)" : curHex,
-                    Height = 22, FontSize = 10, Foreground = System.Windows.Media.Brushes.White,
-                    BorderThickness = new Thickness(1), BorderBrush = System.Windows.Media.Brushes.Gray, Cursor = Cursors.Hand
+                    Height = 22, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(1), BorderBrush = System.Windows.Media.Brushes.Gray, Cursor = Cursors.Hand,
+                    ToolTip = "Click to open full color spectrum picker"
                 };
                 try
                 {
-                    btn.Background = string.IsNullOrWhiteSpace(curHex)
-                        ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59))
-                        : new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(curHex));
+                    if (string.IsNullOrWhiteSpace(curHex))
+                    {
+                        btn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
+                    }
+                    else
+                    {
+                        var mc = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(curHex);
+                        btn.Background = new SolidColorBrush(mc);
+                        double lum = 0.299 * mc.R + 0.587 * mc.G + 0.114 * mc.B;
+                        btn.Foreground = lum > 155 ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
+                    }
                 }
                 catch { btn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59)); }
                 btn.Click += (_, __) =>
                 {
-                    using var cd = new System.Windows.Forms.ColorDialog();
+                    using var cd = new System.Windows.Forms.ColorDialog { FullOpen = true, AnyColor = true };
                     try { if (!string.IsNullOrWhiteSpace(curHex)) cd.Color = ColorTranslator.FromHtml(curHex); } catch { }
                     if (cd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                     {
@@ -1810,6 +1846,116 @@ namespace DecklinkSwitcher
                 Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
                 Margin = new Thickness(0, 0, 0, 6)
             });
+        }
+
+        private string? PickScreenColor()
+        {
+            var bounds = System.Windows.Forms.SystemInformation.VirtualScreen;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+
+            using var screenBmp = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(screenBmp))
+            {
+                g.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+            }
+
+            string? pickedHex = null;
+            var wpfSource = LocalCgRenderer.ToWpfBitmapSource(screenBmp);
+
+            var overlay = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = SystemParameters.VirtualScreenLeft,
+                Top = SystemParameters.VirtualScreenTop,
+                Width = SystemParameters.VirtualScreenWidth,
+                Height = SystemParameters.VirtualScreenHeight,
+                Cursor = Cursors.Cross,
+                Background = System.Windows.Media.Brushes.Black
+            };
+
+            var rootCanvas = new Canvas();
+            var bgImg = new System.Windows.Controls.Image
+            {
+                Source = wpfSource,
+                Width = overlay.Width,
+                Height = overlay.Height,
+                Stretch = Stretch.Fill,
+                IsHitTestVisible = false
+            };
+            rootCanvas.Children.Add(bgImg);
+
+            var swatch = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(3),
+                BorderBrush = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            var lblHex = new TextBlock
+            {
+                Text = "#FFFFFF", Foreground = System.Windows.Media.Brushes.White,
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+                FontSize = 12, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center
+            };
+            var hint = new TextBlock
+            {
+                Text = "  Click to pick • Esc cancel", Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                FontSize = 10, VerticalAlignment = VerticalAlignment.Center
+            };
+            var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+            badgeRow.Children.Add(swatch);
+            badgeRow.Children.Add(lblHex);
+            badgeRow.Children.Add(hint);
+
+            var badge = new Border
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(230, 15, 23, 42)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 5, 8, 5),
+                Child = badgeRow,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+            rootCanvas.Children.Add(badge);
+
+            System.Drawing.Color SampleAt(System.Windows.Point pt)
+            {
+                int px = Math.Clamp((int)Math.Round(pt.X / Math.Max(1.0, overlay.Width) * (screenBmp.Width - 1)), 0, screenBmp.Width - 1);
+                int py = Math.Clamp((int)Math.Round(pt.Y / Math.Max(1.0, overlay.Height) * (screenBmp.Height - 1)), 0, screenBmp.Height - 1);
+                return screenBmp.GetPixel(px, py);
+            }
+
+            overlay.MouseMove += (_, e) =>
+            {
+                var pt = e.GetPosition(rootCanvas);
+                var c = SampleAt(pt);
+                string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+                swatch.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(c.R, c.G, c.B));
+                lblHex.Text = hex;
+                double bx = pt.X + 18;
+                double by = pt.Y + 18;
+                if (bx + 260 > overlay.Width) bx = pt.X - 270;
+                if (by + 44 > overlay.Height) by = pt.Y - 48;
+                Canvas.SetLeft(badge, Math.Max(4, bx));
+                Canvas.SetTop(badge, Math.Max(4, by));
+                badge.Visibility = Visibility.Visible;
+            };
+            overlay.MouseLeftButtonDown += (_, e) =>
+            {
+                var c = SampleAt(e.GetPosition(rootCanvas));
+                pickedHex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+                overlay.DialogResult = true;
+            };
+            overlay.MouseRightButtonDown += (_, __) => overlay.DialogResult = false;
+            overlay.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) overlay.DialogResult = false; };
+
+            overlay.Content = rootCanvas;
+            overlay.ShowDialog();
+            return pickedHex;
         }
 
         private void AddElement(string kind)
