@@ -94,9 +94,8 @@ namespace DecklinkSwitcher
             double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
             double from = _localCgAnimFromProgress;
             double target = targetOn ? 1.0 : 0.0;
-            double eased = targetOn
-                ? 1.0 - Math.Pow(1.0 - t, 3.0)
-                : t * t * t;
+            // Snappy cubic ease-out on both IN and OUT so CG: OFF starts moving immediately
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
             return from + (target - from) * eased;
         }
 
