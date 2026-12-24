@@ -431,8 +431,9 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage()));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
             topBar.Children.Add(Btn("💾 Export PNG", 14, 116, 144, (_, __) => ExportPng()));
-            topBar.Children.Add(Btn("📂 Import JSON", 51, 65, 85, (_, __) => ImportJson()));
-            topBar.Children.Add(Btn("⬇ Save JSON", 51, 65, 85, (_, __) => ExportJson()));
+            topBar.Children.Add(Btn("📂 Load / Import", 51, 65, 85, (_, __) => ImportJson()));
+            topBar.Children.Add(Btn("⬇ Save Page", 51, 65, 85, (_, __) => ExportJson()));
+            topBar.Children.Add(Btn("💾 Save All", 37, 99, 235, (_, __) => ExportAllPagesJson()));
 
             topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
             _cmbAnimType = new ComboBox { Width = 100, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
@@ -1393,28 +1394,84 @@ namespace DecklinkSwitcher
 
         private void ExportJson()
         {
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CG Page (*.cg.json)|*.cg.json", FileName = $"{CurrentPage.Name}.cg.json" };
+            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CG Page (*.cg.json)|*.cg.json|JSON (*.json)|*.json", FileName = $"{CurrentPage.Name}.cg.json" };
             if (dlg.ShowDialog(this) != true) return;
             File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(CurrentPage, new JsonSerializerOptions { WriteIndented = true }));
         }
 
+        private void ExportAllPagesJson()
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save All CG Pages (Show File)",
+                Filter = "CG Show — All Pages (*.cgshow.json)|*.cgshow.json|JSON (*.json)|*.json",
+                FileName = $"LocalCG_Show_{DateTime.Now:yyyyMMdd_HHmm}.cgshow.json"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
+            MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{dlg.FileName}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
         private void ImportJson()
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "CG Page (*.cg.json;*.json)|*.cg.json;*.json" };
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Recall CG Show (All Pages) or Import Single CG Page",
+                Filter = "CG Files (*.cgshow.json;*.cg.json;*.json)|*.cgshow.json;*.cg.json;*.json|All Files (*.*)|*.*"
+            };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                var loaded = JsonSerializer.Deserialize<CgPage>(File.ReadAllText(dlg.FileName));
+                string raw = File.ReadAllText(dlg.FileName).Trim();
+                if (raw.StartsWith("["))
+                {
+                    var loadedList = JsonSerializer.Deserialize<List<CgPage>>(raw);
+                    if (loadedList == null || loadedList.Count == 0)
+                    {
+                        MessageBox.Show(this, "No CG pages found in this file.", "Local CG Designer");
+                        return;
+                    }
+
+                    var choice = MessageBox.Show(
+                        this,
+                        $"Found {loadedList.Count} CG page(s) in file.\n\n• Click YES to replace all current pages with this saved show.\n• Click NO to append these pages to your current list.\n• Click CANCEL to abort.",
+                        "Recall CG Show",
+                        MessageBoxButton.YesNoCancel,
+                        MessageBoxImage.Question);
+
+                    if (choice == MessageBoxResult.Cancel) return;
+                    if (choice == MessageBoxResult.Yes)
+                    {
+                        _pages.Clear();
+                        _pages.AddRange(loadedList);
+                        _pageIndex = 0;
+                    }
+                    else
+                    {
+                        _pages.AddRange(loadedList);
+                        _pageIndex = _pages.Count - loadedList.Count;
+                    }
+                    _selectedIndices.Clear();
+                    _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
+                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+                    RefreshPageDropdown();
+                    RefreshAll(true);
+                    return;
+                }
+
+                var loaded = JsonSerializer.Deserialize<CgPage>(raw);
                 if (loaded != null)
                 {
                     _pages.Add(loaded);
                     _pageIndex = _pages.Count - 1;
+                    _selectedIndices.Clear();
                     _selectedElementIdx = loaded.Elements.Count - 1;
+                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
                     RefreshPageDropdown();
                     RefreshAll(true);
                 }
             }
-            catch (Exception ex) { MessageBox.Show(this, $"Failed to import CG JSON: {ex.Message}", "Local CG Designer"); }
+            catch (Exception ex) { MessageBox.Show(this, $"Failed to load CG JSON: {ex.Message}", "Local CG Designer"); }
         }
     }
 }
