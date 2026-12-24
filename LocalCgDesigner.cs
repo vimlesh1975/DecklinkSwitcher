@@ -340,18 +340,51 @@ namespace DecklinkSwitcher
             }
         }
 
+        public static Bitmap RenderPageScaled(CgPage page, int width, int height)
+        {
+            var bmp = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(System.Drawing.Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(width / 1920f, height / 1080f);
+
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible) continue;
+                string? firstSlide = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                    ? el.GetTextSlides()[0]
+                    : null;
+                DrawElement(g, el, 0f, 0f, firstSlide);
+            }
+
+            return bmp;
+        }
+
         public static BitmapSource ToWpfBitmapSource(Bitmap bmp)
         {
-            using var ms = new MemoryStream();
-            bmp.Save(ms, ImageFormat.Png);
-            ms.Position = 0;
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.StreamSource = ms;
-            bi.EndInit();
-            bi.Freeze();
-            return bi;
+            var rect = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var bs = BitmapSource.Create(
+                    bmp.Width,
+                    bmp.Height,
+                    96,
+                    96,
+                    PixelFormats.Bgra32,
+                    null,
+                    data.Scan0,
+                    data.Stride * bmp.Height,
+                    data.Stride);
+                bs.Freeze();
+                return bs;
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
         }
 
         private static string FormatClock(string fmt)
@@ -415,6 +448,8 @@ namespace DecklinkSwitcher
         private readonly ComboBox _cmbAnimType;
         private readonly TextBox _txtAnimMs;
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
+        private System.Windows.Threading.DispatcherTimer? _liveCommitTimer;
+        private bool _previewRenderQueued;
         private readonly Button _btnOnAir;
         private readonly Button _btnAllOff;
         private readonly CheckBox _chkSafeGuides;
@@ -737,8 +772,38 @@ namespace DecklinkSwitcher
 
         private void RenderCanvasPreview()
         {
-            using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
+            using var bmp = LocalCgRenderer.RenderPageScaled(CurrentPage, (int)CanvasW, (int)CanvasH);
             _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(bmp);
+        }
+
+        private void QueueFastPreviewRender()
+        {
+            if (_previewRenderQueued) return;
+            _previewRenderQueued = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(() =>
+            {
+                _previewRenderQueued = false;
+                RenderCanvasPreview();
+            }));
+        }
+
+        private void ScheduleLiveCommit()
+        {
+            if (_liveCommitTimer == null)
+            {
+                _liveCommitTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+                _liveCommitTimer.Tick += (_, __) => FlushLiveCommit();
+            }
+            _liveCommitTimer.Stop();
+            _liveCommitTimer.Start();
+        }
+
+        private void FlushLiveCommit()
+        {
+            if (_liveCommitTimer != null && _liveCommitTimer.IsEnabled)
+                _liveCommitTimer.Stop();
+            LocalCgStore.SavePages(_pages);
+            _onPageChanged(CurrentPage, _pageIndex);
         }
 
         private void RunTestAnimation()
@@ -1752,6 +1817,7 @@ namespace DecklinkSwitcher
                     LargeChange = 8,
                     TickFrequency = 1,
                     IsSnapToTickEnabled = true,
+                    IsMoveToPointEnabled = true,
                     Margin = new Thickness(0, 0, 0, 6)
                 };
                 sldFontSize.ValueChanged += (_, e) =>
@@ -1761,12 +1827,12 @@ namespace DecklinkSwitcher
                     double v = Math.Round(e.NewValue);
                     el.FontSize = v;
                     if (tbFontSize != null) tbFontSize.Text = ((int)v).ToString();
-                    RenderCanvasPreview();
-                    RedrawSelectionOverlay();
-                    LocalCgStore.SavePages(_pages);
-                    _onPageChanged(CurrentPage, _pageIndex);
+                    QueueFastPreviewRender();
+                    ScheduleLiveCommit();
                     syncingFontSize = false;
                 };
+                sldFontSize.PreviewMouseLeftButtonUp += (_, __) => FlushLiveCommit();
+                sldFontSize.LostMouseCapture += (_, __) => FlushLiveCommit();
                 _inspectorPanel.Children.Add(sldFontSize);
                 AddColorRow("Text Color:", el.TextColorHex, h => el.TextColorHex = h);
 
@@ -1809,9 +1875,18 @@ namespace DecklinkSwitcher
             AddNumericRow("Border px:", el.BorderWidth, 0, 20, 1, d => el.BorderWidth = d);
             AddNumericRow("Radius px:", el.CornerRadius, 0, 80, 2, d => el.CornerRadius = d);
 
-            var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, Margin = new Thickness(0, 2, 0, 6) };
-            sldOp.ValueChanged += (_, e) => { el.Opacity = e.NewValue; RenderCanvasPreview(); LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
-            _inspectorPanel.Children.Add(new TextBlock { Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):", FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+            var txtOpLabel = new TextBlock { Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):", FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
+            var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, IsMoveToPointEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
+            sldOp.ValueChanged += (_, e) =>
+            {
+                el.Opacity = e.NewValue;
+                txtOpLabel.Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):";
+                QueueFastPreviewRender();
+                ScheduleLiveCommit();
+            };
+            sldOp.PreviewMouseLeftButtonUp += (_, __) => FlushLiveCommit();
+            sldOp.LostMouseCapture += (_, __) => FlushLiveCommit();
+            _inspectorPanel.Children.Add(txtOpLabel);
             _inspectorPanel.Children.Add(sldOp);
 
             AddHeader("GEOMETRY (1920×1080)");
