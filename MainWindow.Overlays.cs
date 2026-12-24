@@ -165,6 +165,9 @@ namespace DecklinkSwitcher
             public volatile bool IsRoller;
             public double RollerSpeedPxPerSec = 90.0;
             public volatile bool RollerLoop;
+            public volatile bool RollerPaused;
+            public long RollerPausedAtTicks;
+            public long RollerAccumulatedPausedTicks;
             public int RollerLastOffsetY = 1080;
             public volatile bool TargetOn;
             public volatile string AnimationType = "SlideLeft";
@@ -188,7 +191,9 @@ namespace DecklinkSwitcher
                 }
 
                 double speed = Math.Clamp(RollerSpeedPxPerSec > 0 ? RollerSpeedPxPerSec : 90.0, 20.0, 400.0);
-                double elapsedSec = start == 0 ? 0.0 : Math.Max(0.0, (nowTicks - start) / (double)Stopwatch.Frequency);
+                long effectiveNow = RollerPaused ? Interlocked.Read(ref RollerPausedAtTicks) : nowTicks;
+                long pausedAccum = Interlocked.Read(ref RollerAccumulatedPausedTicks);
+                double elapsedSec = start == 0 ? 0.0 : Math.Max(0.0, (effectiveNow - start - pausedAccum) / (double)Stopwatch.Frequency);
                 double travel = 1080.0 + cg.Height;
                 double dist = elapsedSec * speed;
                 if (dist >= travel)
@@ -1131,6 +1136,24 @@ namespace DecklinkSwitcher
 
         private void RefreshLocalCgQuickTextAndDataUi(CgPage? page)
         {
+            // Roller Pause / Resume / Restart bar
+            if (BdrLocalCgRollerControls != null && BtnLocalCgRollerPause != null)
+            {
+                if (page != null && page.IsRoller)
+                {
+                    BdrLocalCgRollerControls.Visibility = Visibility.Visible;
+                    bool paused = IsLocalCgRollerPaused(page.Id);
+                    BtnLocalCgRollerPause.Content = paused ? "▶ Resume" : "⏸ Pause";
+                    BtnLocalCgRollerPause.Background = new System.Windows.Media.SolidColorBrush(paused
+                        ? System.Windows.Media.Color.FromRgb(22, 163, 74)
+                        : System.Windows.Media.Color.FromRgb(217, 119, 6));
+                }
+                else
+                {
+                    BdrLocalCgRollerControls.Visibility = Visibility.Collapsed;
+                }
+            }
+
             // Data row stepper
             if (BdrLocalCgDataRow != null && TxtLocalCgDataRowPos != null)
             {
@@ -1225,6 +1248,62 @@ namespace DecklinkSwitcher
             RebuildLocalCgOverlay();
         }
 
+        private bool IsLocalCgRollerPaused(string pageId)
+        {
+            return _localCgLayersById.TryGetValue(pageId, out var l) && l.RollerPaused;
+        }
+
+        internal void ToggleLocalCgRollerPause(string pageId)
+        {
+            if (!_localCgLayersById.TryGetValue(pageId, out var l) || !l.IsRoller || !l.TargetOn) return;
+            long now = Stopwatch.GetTimestamp();
+            if (!l.RollerPaused)
+            {
+                Interlocked.Exchange(ref l.RollerPausedAtTicks, now);
+                l.RollerPaused = true;
+                AsRunLogger.RecordEvent("DSK", $"LOCAL_CG:{l.PageName}", "ROLLER_PAUSE");
+            }
+            else
+            {
+                long pausedDur = Math.Max(0, now - Interlocked.Read(ref l.RollerPausedAtTicks));
+                Interlocked.Add(ref l.RollerAccumulatedPausedTicks, pausedDur);
+                l.RollerPaused = false;
+                AsRunLogger.RecordEvent("DSK", $"LOCAL_CG:{l.PageName}", "ROLLER_RESUME");
+                StartLocalCgPreviewAnimTimer();
+            }
+            RefreshLocalCgOnAirUi();
+        }
+
+        internal void RestartLocalCgRoller(string pageId)
+        {
+            if (!_localCgLayersById.TryGetValue(pageId, out var l) || !l.IsRoller) return;
+            l.RollerPaused = false;
+            Interlocked.Exchange(ref l.RollerPausedAtTicks, 0);
+            Interlocked.Exchange(ref l.RollerAccumulatedPausedTicks, 0);
+            Interlocked.Exchange(ref l.AnimStartTicks, Stopwatch.GetTimestamp());
+            if (!l.TargetOn)
+                SetLocalCgPageActiveState(pageId, true);
+            else
+            {
+                RefreshLocalCgOnAirUi();
+                StartLocalCgPreviewAnimTimer();
+            }
+        }
+
+        private void BtnLocalCgRollerPause_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            ToggleLocalCgRollerPause(page.Id);
+        }
+
+        private void BtnLocalCgRollerRestart_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            RestartLocalCgRoller(page.Id);
+        }
+
         private void BtnLocalCgDataPrev_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(-1);
         private void BtnLocalCgDataNext_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(1);
         private void BtnLocalCgDataReload_Click(object sender, RoutedEventArgs e) => StepLocalCgDataRow(0, forceReload: true);
@@ -1245,6 +1324,9 @@ namespace DecklinkSwitcher
                 Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
                 if (enabled)
                 {
+                    layer.RollerPaused = false;
+                    Interlocked.Exchange(ref layer.RollerPausedAtTicks, 0);
+                    Interlocked.Exchange(ref layer.RollerAccumulatedPausedTicks, 0);
                     // Bring newly triggered page to the top of the CG layer stack
                     _localCgLayerOrder.Remove(pageId);
                     _localCgLayerOrder.Add(pageId);
@@ -1344,7 +1426,10 @@ namespace DecklinkSwitcher
                     RefreshLocalCgDropdown();
                     RebuildLocalCgOverlay();
                 },
-                () => PreviewOutput?.Source as System.Windows.Media.Imaging.BitmapSource)
+                () => PreviewOutput?.Source as System.Windows.Media.Imaging.BitmapSource,
+                pageId => IsLocalCgRollerPaused(pageId),
+                pageId => ToggleLocalCgRollerPause(pageId),
+                pageId => RestartLocalCgRoller(pageId))
             { Owner = this };
             _localCgDesignerWindow.Closed += (_, __) => _localCgDesignerWindow = null;
             _localCgDesignerWindow.Show();

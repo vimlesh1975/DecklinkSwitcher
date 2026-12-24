@@ -656,6 +656,19 @@
                                             <TextBlock Text="Opacity:" Width="48" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center"/>
                                             <Slider Name="SldLocalCgOpacity" Minimum="10" Maximum="100" Value="100" ValueChanged="SldLocalCgOpacity_ValueChanged" VerticalAlignment="Center"/>
                                         </DockPanel>
+                                        <Border Name="BdrLocalCgRollerControls" Visibility="Collapsed" Background="#161D2F" BorderBrush="#0E7490" BorderThickness="1" CornerRadius="4" Padding="5" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="4"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="🎞 ROLLER:" FontSize="9.5" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <Button Name="BtnLocalCgRollerPause" Grid.Column="1" Content="⏸ Pause" Height="22" FontSize="10.5" FontWeight="Bold" Background="#D97706" Foreground="White" BorderThickness="0" Click="BtnLocalCgRollerPause_Click" Cursor="Hand" ToolTip="Pause or Resume live End Credits Roller"/>
+                                                <Button Name="BtnLocalCgRollerRestart" Grid.Column="3" Content="↺ Restart" Height="22" Padding="8,0" FontSize="10" FontWeight="SemiBold" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnLocalCgRollerRestart_Click" Cursor="Hand" ToolTip="Restart Roller from bottom"/>
+                                            </Grid>
+                                        </Border>
                                         <Border Name="BdrLocalCgDataRow" Visibility="Collapsed" Background="#161D2F" BorderBrush="#6D28D9" BorderThickness="1" CornerRadius="4" Padding="5" Margin="0,0,0,6">
                                             <StackPanel>
                                                 <TextBlock Text="📊 LINKED SHEET ROW" FontSize="9.5" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,4"/>

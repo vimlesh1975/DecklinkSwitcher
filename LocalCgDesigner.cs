@@ -729,6 +729,9 @@ namespace DecklinkSwitcher
         private readonly Action _clearAllOnAir;
         private readonly Action<CgPage, int> _onPageChanged;
         private readonly Func<BitmapSource?>? _getLivePgmPreview;
+        private readonly Func<string, bool>? _getRollerPaused;
+        private readonly Action<string>? _toggleRollerPause;
+        private readonly Action<string>? _restartRoller;
 
         private readonly ComboBox _cmbPages;
         private readonly ComboBox _cmbPageType;
@@ -738,6 +741,11 @@ namespace DecklinkSwitcher
         private readonly StackPanel _pnlRollerControls;
         private readonly TextBox _txtRollerSpeed;
         private readonly CheckBox _chkRollerLoop;
+        private readonly Button _btnRollerPause;
+        private readonly Button _btnRollerRestart;
+        private bool _testRollerPaused;
+        private long _testRollerPausedAtTicks;
+        private long _testRollerPausedAccumTicks;
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private System.Windows.Threading.DispatcherTimer? _liveCommitTimer;
         private System.Windows.Threading.DispatcherTimer? _livePgmTimer;
@@ -788,7 +796,10 @@ namespace DecklinkSwitcher
             Action<string, bool> setPageOnAir,
             Action clearAllOnAir,
             Action<CgPage, int> onPageChanged,
-            Func<BitmapSource?>? getLivePgmPreview = null)
+            Func<BitmapSource?>? getLivePgmPreview = null,
+            Func<string, bool>? getRollerPaused = null,
+            Action<string>? toggleRollerPause = null,
+            Action<string>? restartRoller = null)
         {
             _pages = pages;
             _pageIndex = Math.Clamp(activePageIndex, 0, Math.Max(0, pages.Count - 1));
@@ -798,6 +809,9 @@ namespace DecklinkSwitcher
             _clearAllOnAir = clearAllOnAir;
             _onPageChanged = onPageChanged;
             _getLivePgmPreview = getLivePgmPreview;
+            _getRollerPaused = getRollerPaused;
+            _toggleRollerPause = toggleRollerPause;
+            _restartRoller = restartRoller;
 
             Title = "🎨 Local CG Designer (1920×1080 Alpha Overlay)";
             Width = 1360;
@@ -918,6 +932,31 @@ namespace DecklinkSwitcher
             _chkRollerLoop.Checked += (_, __) => { if (_updatingUi) return; CurrentPage.RollerLoop = true; LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
             _chkRollerLoop.Unchecked += (_, __) => { if (_updatingUi) return; CurrentPage.RollerLoop = false; LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
             _pnlRollerControls.Children.Add(_chkRollerLoop);
+
+            _btnRollerPause = Btn("⏸ Pause", 217, 119, 6, (_, __) =>
+            {
+                if (_testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsRoller)
+                {
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (!_testRollerPaused) { _testRollerPausedAtTicks = now; _testRollerPaused = true; }
+                    else { _testRollerPausedAccumTicks += Math.Max(0, now - _testRollerPausedAtTicks); _testRollerPaused = false; }
+                    UpdateOnAirButton();
+                    return;
+                }
+                _toggleRollerPause?.Invoke(CurrentPage.Id);
+                UpdateOnAirButton();
+            });
+            _btnRollerPause.ToolTip = "Pause or Resume Roller (live on-air or test preview)";
+            _pnlRollerControls.Children.Add(_btnRollerPause);
+
+            _btnRollerRestart = Btn("↺ Restart", 51, 65, 85, (_, __) =>
+            {
+                _restartRoller?.Invoke(CurrentPage.Id);
+                UpdateOnAirButton();
+            });
+            _btnRollerRestart.ToolTip = "Restart live Roller from bottom";
+            _pnlRollerControls.Children.Add(_btnRollerRestart);
+
             topBar.Children.Add(_pnlRollerControls);
 
             topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation()));
@@ -1201,6 +1240,15 @@ namespace DecklinkSwitcher
                 ? System.Windows.Media.Color.FromRgb(46, 125, 50)
                 : System.Windows.Media.Color.FromRgb(66, 66, 66));
             _btnAllOff.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_btnRollerPause != null)
+            {
+                bool testRunning = _testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsRoller;
+                bool paused = testRunning ? _testRollerPaused : (_getRollerPaused?.Invoke(CurrentPage.Id) ?? false);
+                _btnRollerPause.Content = paused ? "▶ Resume" : "⏸ Pause";
+                _btnRollerPause.Background = new SolidColorBrush(paused
+                    ? System.Windows.Media.Color.FromRgb(22, 163, 74)
+                    : System.Windows.Media.Color.FromRgb(217, 119, 6));
+            }
         }
 
         private void RefreshPageDropdown()
@@ -1330,11 +1378,16 @@ namespace DecklinkSwitcher
 
                 double speed = Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400);
                 double travel = 1080.0 + stripH;
+                _testRollerPaused = false;
+                _testRollerPausedAtTicks = 0;
+                _testRollerPausedAccumTicks = 0;
                 long rollerStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                 _testAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
                 _testAnimTimer.Tick += (_, __) =>
                 {
-                    double elapsedSec = (System.Diagnostics.Stopwatch.GetTimestamp() - rollerStartTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long effNow = _testRollerPaused ? _testRollerPausedAtTicks : now;
+                    double elapsedSec = Math.Max(0.0, (effNow - rollerStartTicks - _testRollerPausedAccumTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
                     double dist = elapsedSec * speed;
                     if (dist >= travel)
                     {
