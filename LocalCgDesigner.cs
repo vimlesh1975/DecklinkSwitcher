@@ -428,6 +428,7 @@ namespace DecklinkSwitcher
             };
             topBar.Children.Add(_cmbPages);
 
+            topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage()));
             topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage()));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage()));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
@@ -965,6 +966,12 @@ namespace DecklinkSwitcher
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.F2)
+            {
+                RenameCurrentPage();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape)
             {
                 _selectedIndices.Clear();
@@ -1121,6 +1128,37 @@ namespace DecklinkSwitcher
         private void BuildInspector()
         {
             _inspectorPanel.Children.Clear();
+
+            void AddHeader(string t) => _inspectorPanel.Children.Add(new TextBlock
+            {
+                Text = t, FontSize = 10.5, FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                Margin = new Thickness(0, 6, 0, 4)
+            });
+
+            // Always show Page Name editor at the top of the Inspector
+            AddHeader("PAGE");
+            var pageNameRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            pageNameRow.Children.Add(new TextBlock { Text = "Page Name:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+            var tbPageName = new TextBox
+            {
+                Text = CurrentPage.Name, Height = 24, FontSize = 11, Padding = new Thickness(4, 2, 4, 2),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85))
+            };
+            tbPageName.TextChanged += (_, __) =>
+            {
+                string updated = tbPageName.Text;
+                if (string.IsNullOrWhiteSpace(updated)) return;
+                CurrentPage.Name = updated.Trim();
+                RefreshPageDropdown();
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            };
+            pageNameRow.Children.Add(tbPageName);
+            _inspectorPanel.Children.Add(pageNameRow);
+
             var el = SelectedElement;
             if (el == null)
             {
@@ -1133,13 +1171,6 @@ namespace DecklinkSwitcher
                 });
                 return;
             }
-
-            void AddHeader(string t) => _inspectorPanel.Children.Add(new TextBlock
-            {
-                Text = t, FontSize = 10.5, FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
-                Margin = new Thickness(0, 6, 0, 4)
-            });
 
             TextBox AddTextRow(string lbl, string val, Action<string> onChange)
             {
@@ -1363,11 +1394,87 @@ namespace DecklinkSwitcher
             RefreshAll(true);
         }
 
+        private string? PromptForPageName(string dialogTitle, string defaultName)
+        {
+            var dlg = new Window
+            {
+                Title = dialogTitle,
+                Width = 380,
+                Height = 148,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                ResizeMode = ResizeMode.NoResize,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 29, 44)),
+                Foreground = System.Windows.Media.Brushes.White
+            };
+
+            var sp = new StackPanel { Margin = new Thickness(14) };
+            sp.Children.Add(new TextBlock
+            {
+                Text = "Enter CG Page Name:",
+                FontSize = 12,
+                Foreground = System.Windows.Media.Brushes.LightGray,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            var tb = new TextBox
+            {
+                Text = defaultName,
+                Height = 28,
+                FontSize = 12.5,
+                Padding = new Thickness(6, 3, 6, 3),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248))
+            };
+            sp.Children.Add(tb);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var btnCancel = new Button
+            {
+                Content = "Cancel", Width = 78, Height = 28, Margin = new Thickness(0, 0, 8, 0),
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                IsCancel = true
+            };
+            var btnOk = new Button
+            {
+                Content = "OK", Width = 78, Height = 28,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)),
+                Foreground = System.Windows.Media.Brushes.White, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                IsDefault = true
+            };
+            btnOk.Click += (_, __) =>
+            {
+                if (!string.IsNullOrWhiteSpace(tb.Text))
+                    dlg.DialogResult = true;
+            };
+            btnRow.Children.Add(btnCancel);
+            btnRow.Children.Add(btnOk);
+            sp.Children.Add(btnRow);
+            dlg.Content = sp;
+
+            dlg.Loaded += (_, __) => { tb.Focus(); tb.SelectAll(); };
+            return dlg.ShowDialog() == true ? tb.Text.Trim() : null;
+        }
+
+        private void RenameCurrentPage()
+        {
+            string? newName = PromptForPageName("Rename CG Page", CurrentPage.Name);
+            if (string.IsNullOrWhiteSpace(newName)) return;
+            CurrentPage.Name = newName;
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
         private void CreateNewPage()
         {
-            var page = new CgPage { Name = $"CG Page {_pages.Count + 1}" };
+            string? pageName = PromptForPageName("New CG Page", $"CG Page {_pages.Count + 1}");
+            if (string.IsNullOrWhiteSpace(pageName)) return;
+            var page = new CgPage { Name = pageName };
             _pages.Add(page);
             _pageIndex = _pages.Count - 1;
+            _selectedIndices.Clear();
             _selectedElementIdx = -1;
             RefreshPageDropdown();
             RefreshAll(true);
