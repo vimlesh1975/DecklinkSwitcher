@@ -233,14 +233,43 @@ namespace DecklinkSwitcher
                         if (ppAppObj == null) return;
 
                         dynamic ppApp = ppAppObj;
-                        presentationsObj = ppApp.Presentations;
+
+                        static T RetryCom<T>(Func<T> action, CancellationToken token)
+                        {
+                            for (int attempt = 0; attempt < 40; attempt++)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                try
+                                {
+                                    return action();
+                                }
+                                catch (COMException cex) when (cex.HResult == unchecked((int)0x80010001) || cex.HResult == unchecked((int)0x8001010A))
+                                {
+                                    Thread.Sleep(200);
+                                }
+                                catch (System.Reflection.TargetInvocationException tie) when (tie.InnerException is COMException cex &&
+                                    (cex.HResult == unchecked((int)0x80010001) || cex.HResult == unchecked((int)0x8001010A)))
+                                {
+                                    Thread.Sleep(200);
+                                }
+                            }
+                            return action();
+                        }
+
+                        // Suppress Office alert popups (ppAlertsNone = 1)
+                        try { RetryCom(() => { ppApp.DisplayAlerts = 1; return 0; }, ct); } catch { }
+
+                        presentationsObj = RetryCom(() => (object)ppApp.Presentations, ct);
                         dynamic presentations = presentationsObj;
+                        int existingPresCount = 0;
+                        try { existingPresCount = RetryCom(() => (int)presentations.Count, ct); } catch { }
+
                         // Open(FileName, ReadOnly=msoTrue(-1), Untitled=msoFalse(0), WithWindow=msoFalse(0))
-                        presObj = presentations.Open(fullPath, -1, 0, 0);
+                        presObj = RetryCom(() => (object)presentations.Open(fullPath, -1, 0, 0), ct);
                         dynamic pres = presObj;
-                        slidesObj = pres.Slides;
+                        slidesObj = RetryCom(() => (object)pres.Slides, ct);
                         dynamic slides = slidesObj;
-                        int count = (int)slides.Count;
+                        int count = RetryCom(() => (int)slides.Count, ct);
                         if (count <= 0) return;
 
                         string tmpDir = Path.Combine(cacheRoot, $"ppt_{hashHex}_tmp");
@@ -251,12 +280,13 @@ namespace DecklinkSwitcher
                         for (int i = 1; i <= count; i++)
                         {
                             if (ct.IsCancellationRequested) break;
+                            int slideIndex = i;
                             object? slideObj = null;
                             try
                             {
-                                slideObj = slides[i];
-                                string outPng = Path.Combine(tmpDir, $"slide_{i:D4}.png");
-                                ((dynamic)slideObj).Export(outPng, "PNG", 1920, 1080);
+                                slideObj = RetryCom(() => (object)slides[slideIndex], ct);
+                                string outPng = Path.Combine(tmpDir, $"slide_{slideIndex:D4}.png");
+                                RetryCom(() => { ((dynamic)slideObj).Export(outPng, "PNG", 1920, 1080); return 0; }, ct);
                                 if (File.Exists(outPng))
                                     list.Add(outPng);
                             }
@@ -272,6 +302,14 @@ namespace DecklinkSwitcher
                             Directory.Move(tmpDir, slideDir);
                             result = Directory.EnumerateFiles(slideDir, "slide_*.png").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
                         }
+
+                        // Close presentation and only quit PowerPoint if user didn't already have another deck open
+                        try { RetryCom(() => { pres.Close(); return 0; }, CancellationToken.None); } catch { }
+                        presObj = null;
+                        if (existingPresCount == 0)
+                        {
+                            try { RetryCom(() => { ppApp.Quit(); return 0; }, CancellationToken.None); } catch { }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -280,7 +318,6 @@ namespace DecklinkSwitcher
                     finally
                     {
                         try { if (presObj != null) ((dynamic)presObj).Close(); } catch { }
-                        try { if (ppAppObj != null) ((dynamic)ppAppObj).Quit(); } catch { }
                         try { if (slidesObj != null) Marshal.FinalReleaseComObject(slidesObj); } catch { }
                         try { if (presObj != null) Marshal.FinalReleaseComObject(presObj); } catch { }
                         try { if (presentationsObj != null) Marshal.FinalReleaseComObject(presentationsObj); } catch { }
