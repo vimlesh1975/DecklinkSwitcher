@@ -36,7 +36,7 @@ namespace DecklinkSwitcher
         public Action<string, bool, bool>? OnStatusChanged;
         public Action<string>? OnLog;
 
-        public static List<string> FindSources(Action<string>? log = null, bool includeSelf = false)
+        public static List<string> FindSources(Action<string>? log = null, bool includeSelf = true)
         {
             var results = new List<string>();
             try
