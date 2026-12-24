@@ -162,12 +162,46 @@ namespace DecklinkSwitcher
             public System.Windows.Media.Imaging.BitmapSource? PreviewSource;
             public volatile LocalCgElementLayer[]? Elements; // non-null when page uses per-element animation or loop
             public volatile bool HasAnyLoop;
+            public volatile bool IsRoller;
+            public double RollerSpeedPxPerSec = 90.0;
+            public volatile bool RollerLoop;
+            public int RollerLastOffsetY = 1080;
             public volatile bool TargetOn;
             public volatile string AnimationType = "SlideLeft";
             public volatile int AnimationDurationMs = 450;
             public long AnimStartTicks;
             public double AnimFromProgress;
             public bool HasLiveClock;
+
+            public (int OffsetY, double OpacityScale, bool Visible) EvaluateRoller(long nowTicks)
+            {
+                var cg = Overlay;
+                if (cg == null || cg.Height <= 0) return (1080, 0.0, false);
+                long start = Interlocked.Read(ref AnimStartTicks);
+                if (!TargetOn)
+                {
+                    if (start == 0) return (RollerLastOffsetY, 0.0, false);
+                    double offElapsedMs = (nowTicks - start) * 1000.0 / Stopwatch.Frequency;
+                    double t = Math.Clamp(offElapsedMs / 350.0, 0.0, 1.0);
+                    double fade = 1.0 - (1.0 - Math.Pow(1.0 - t, 3.0));
+                    return (RollerLastOffsetY, fade, fade > 0.001);
+                }
+
+                double speed = Math.Clamp(RollerSpeedPxPerSec > 0 ? RollerSpeedPxPerSec : 90.0, 20.0, 400.0);
+                double elapsedSec = start == 0 ? 0.0 : Math.Max(0.0, (nowTicks - start) / (double)Stopwatch.Frequency);
+                double travel = 1080.0 + cg.Height;
+                double dist = elapsedSec * speed;
+                if (dist >= travel)
+                {
+                    if (RollerLoop)
+                        dist %= travel;
+                    else
+                        return (-cg.Height, 0.0, false);
+                }
+                int oy = (int)Math.Round(1080.0 - dist);
+                RollerLastOffsetY = oy;
+                return (oy, 1.0, true);
+            }
 
             public double GetProgress()
             {
@@ -191,6 +225,8 @@ namespace DecklinkSwitcher
 
             public bool IsVisibleOrAnimating(long nowTicks)
             {
+                if (IsRoller)
+                    return Overlay != null && (TargetOn || EvaluateRoller(nowTicks).Visible);
                 if (TargetOn) return Overlay != null || (Elements != null && Elements.Length > 0);
                 var els = Elements;
                 if (els != null && els.Length > 0)
@@ -351,24 +387,50 @@ namespace DecklinkSwitcher
 
         private LocalCgLiveLayer RenderAndStorePageLayer(CgPage page)
         {
-            using var bmp = LocalCgRenderer.RenderPage1080(page);
-            var overlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
-            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
-
             if (!_localCgLayersById.TryGetValue(page.Id, out var layer))
             {
                 layer = new LocalCgLiveLayer { PageId = page.Id };
                 _localCgLayersById[page.Id] = layer;
             }
+
             string pageAnim = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
             int pageDurMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
 
             layer.PageName = page.Name;
-            layer.Overlay = overlay;
-            layer.PreviewSource = wpfSrc;
             layer.AnimationType = pageAnim;
             layer.AnimationDurationMs = pageDurMs;
             layer.HasLiveClock = page.HasLiveClock;
+
+            if (page.IsRoller)
+            {
+                using var stripBmp = LocalCgRenderer.RenderRollerStrip(page);
+                layer.Overlay = BakePreparedLogoOverlay(stripBmp, stripBmp.Width, stripBmp.Height);
+                layer.PreviewSource = LocalCgRenderer.ToWpfBitmapSource(stripBmp);
+                layer.IsRoller = true;
+                layer.RollerSpeedPxPerSec = Math.Clamp(page.RollerSpeedPxPerSec > 0 ? page.RollerSpeedPxPerSec : 90.0, 20.0, 400.0);
+                layer.RollerLoop = page.RollerLoop;
+                layer.Elements = null;
+                layer.HasAnyLoop = true;
+                if (_localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
+                {
+                    PreviewLocalCgContainer.Children.Remove(oldVis);
+                    _localCgPreviewVisuals.Remove(page.Id);
+                }
+                return layer;
+            }
+
+            if (layer.IsRoller && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldRollerVis) && PreviewLocalCgContainer != null)
+            {
+                PreviewLocalCgContainer.Children.Remove(oldRollerVis);
+                _localCgPreviewVisuals.Remove(page.Id);
+            }
+            layer.IsRoller = false;
+
+            using var bmp = LocalCgRenderer.RenderPage1080(page);
+            var overlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
+            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
+            layer.Overlay = overlay;
+            layer.PreviewSource = wpfSrc;
 
             if (page.HasPerElementAnimation)
             {
@@ -458,7 +520,17 @@ namespace DecklinkSwitcher
 
             var layer = RenderAndStorePageLayer(page);
             if (PreviewLocalCgDedicated != null)
-                PreviewLocalCgDedicated.Source = layer.PreviewSource;
+            {
+                if (page.IsRoller)
+                {
+                    using var thumbBmp = LocalCgRenderer.RenderPageScaled(page, 480, 270);
+                    PreviewLocalCgDedicated.Source = LocalCgRenderer.ToWpfBitmapSource(thumbBmp);
+                }
+                else
+                {
+                    PreviewLocalCgDedicated.Source = layer.PreviewSource;
+                }
+            }
 
             // Prune deleted pages from live layers
             var validIds = new HashSet<string>(_localCgPages.Select(p => p.Id));
@@ -551,6 +623,37 @@ namespace DecklinkSwitcher
                 activeIds.Add(id);
                 if (layer.TargetOn && layer.HasAnyLoop)
                     anyAnimating = true;
+
+                if (layer.IsRoller)
+                {
+                    var (oy, fadeOp, visOk) = layer.EvaluateRoller(now);
+                    if (visOk && layer.Overlay != null)
+                    {
+                        anyAnimating = true;
+                        if (!_localCgPreviewVisuals.TryGetValue(id, out var rVis) || rVis is not System.Windows.Controls.Canvas rCanvas || rCanvas.Children.Count != 1)
+                        {
+                            if (rVis != null) PreviewLocalCgContainer.Children.Remove(rVis);
+                            rCanvas = new System.Windows.Controls.Canvas { Width = 480, Height = 270, IsHitTestVisible = false, ClipToBounds = true };
+                            var rImg = new System.Windows.Controls.Image { Width = 480, Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
+                            rCanvas.Children.Add(rImg);
+                            _localCgPreviewVisuals[id] = rCanvas;
+                            PreviewLocalCgContainer.Children.Add(rCanvas);
+                        }
+                        var imgRoller = (System.Windows.Controls.Image)rCanvas.Children[0];
+                        imgRoller.Source = layer.PreviewSource;
+                        imgRoller.Height = layer.Overlay.Height * 0.25;
+                        imgRoller.Opacity = baseOp * fadeOp;
+                        imgRoller.Visibility = Visibility.Visible;
+                        System.Windows.Controls.Canvas.SetLeft(imgRoller, 0);
+                        System.Windows.Controls.Canvas.SetTop(imgRoller, oy * 0.25);
+                    }
+                    else if (_localCgPreviewVisuals.TryGetValue(id, out var rVisHide))
+                    {
+                        rVisHide.Visibility = Visibility.Collapsed;
+                    }
+                    continue;
+                }
+
                 var elems = layer.Elements;
                 if (elems != null && elems.Length > 0)
                 {
@@ -729,6 +832,16 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerUyvy(byte* uyvyBuffer, LocalCgLiveLayer layer)
         {
+            if (layer.IsRoller)
+            {
+                var rcg = layer.Overlay;
+                if (rcg == null || rcg.Width <= 0 || rcg.Height <= 0) return;
+                var (oy, fadeOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
+                if (!vis || fadeOp <= 0.001) return;
+                BlendShiftedRegionUyvy(uyvyBuffer, 0, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
+                return;
+            }
+
             var elems = layer.Elements;
             if (elems != null && elems.Length > 0)
             {
@@ -847,6 +960,16 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerBgra(byte* bgraPtr, LocalCgLiveLayer layer)
         {
+            if (layer.IsRoller)
+            {
+                var rcg = layer.Overlay;
+                if (rcg == null || rcg.Width <= 0 || rcg.Height <= 0) return;
+                var (oy, fadeOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
+                if (!vis || fadeOp <= 0.001) return;
+                BlendShiftedRegionBgra(bgraPtr, 0, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
+                return;
+            }
+
             var elems = layer.Elements;
             if (elems != null && elems.Length > 0)
             {

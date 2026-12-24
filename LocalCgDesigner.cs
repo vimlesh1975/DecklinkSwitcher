@@ -88,14 +88,18 @@ namespace DecklinkSwitcher
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N").Substring(0, 8);
         public string Name { get; set; } = "Untitled CG";
+        public string PageType { get; set; } = "Standard"; // "Standard", "Roller"
+        public double RollerSpeedPxPerSec { get; set; } = 90; // 20..400 px/sec
+        public bool RollerLoop { get; set; } = false;
         public string AnimationType { get; set; } = "SlideLeft";
         public int AnimationDurationMs { get; set; } = 450;
         public string DataSourcePathOrUrl { get; set; } = ""; // optional CSV file path or Google Sheet URL
         public int DataRowIndex { get; set; } = 0;
         public List<CgElement> Elements { get; set; } = new();
 
+        public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
         public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
-        public bool HasPerElementAnimation => Elements.Any(e => e.Visible && (
+        public bool HasPerElementAnimation => !IsRoller && Elements.Any(e => e.Visible && (
             (!string.IsNullOrWhiteSpace(e.AnimationType) && !string.Equals(e.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
             || e.LoopIntervalSec > 0.1));
 
@@ -103,6 +107,9 @@ namespace DecklinkSwitcher
         {
             Id = Guid.NewGuid().ToString("N").Substring(0, 8),
             Name = newName ?? (Name + " Copy"),
+            PageType = PageType,
+            RollerSpeedPxPerSec = RollerSpeedPxPerSec,
+            RollerLoop = RollerLoop,
             AnimationType = AnimationType,
             AnimationDurationMs = AnimationDurationMs,
             DataSourcePathOrUrl = DataSourcePathOrUrl,
@@ -429,12 +436,73 @@ namespace DecklinkSwitcher
             return (bmp, ox, oy);
         }
 
-        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText)
+        public static Bitmap RenderRollerStrip(CgPage page)
+        {
+            // Measure full height needed so long multiline end-credit lists never clip
+            var measuredHeights = new Dictionary<string, float>();
+            double maxBottom = 1080.0;
+
+            using (var tmpBmp = new Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            using (var mg = Graphics.FromImage(tmpBmp))
+            {
+                mg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                foreach (var el in page.Elements)
+                {
+                    if (!el.Visible) continue;
+                    double effectiveH = Math.Max(8.0, el.H);
+                    if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string content = LocalCgDataBinder.ResolveText(page, el.Text ?? "");
+                        if (!string.IsNullOrWhiteSpace(content))
+                        {
+                            var style = System.Drawing.FontStyle.Regular;
+                            if (el.Bold) style |= System.Drawing.FontStyle.Bold;
+                            if (el.Italic) style |= System.Drawing.FontStyle.Italic;
+                            float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
+                            string fam = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
+                            try
+                            {
+                                using var font = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
+                                using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
+                                var sz = mg.MeasureString(content, font, (int)Math.Max(32, el.W), sf);
+                                effectiveH = Math.Max(effectiveH, sz.Height + 28.0);
+                            }
+                            catch { }
+                        }
+                        measuredHeights[el.Id] = (float)effectiveH;
+                    }
+                    double bottom = el.Y + effectiveH + 60.0;
+                    if (bottom > maxBottom) maxBottom = bottom;
+                }
+            }
+
+            int totalH = Math.Clamp((int)Math.Ceiling(maxBottom), 1080, 12000);
+            var bmp = new Bitmap(1920, totalH, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(System.Drawing.Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible) continue;
+                string? resolved = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                    ? LocalCgDataBinder.ResolveText(page, el.Text ?? "")
+                    : null;
+                float? ovH = measuredHeights.TryGetValue(el.Id, out float mh) ? mh : null;
+                DrawElement(g, el, 0f, 0f, resolved, ovH);
+            }
+
+            return bmp;
+        }
+
+        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null)
         {
             float x = (float)el.X + offsetX;
             float y = (float)el.Y + offsetY;
             float w = Math.Max(8f, (float)el.W);
-            float h = Math.Max(8f, (float)el.H);
+            float h = Math.Max(8f, overrideHeight ?? (float)el.H);
             int alpha = Math.Clamp((int)Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0) * 255.0), 0, 255);
             if (alpha <= 0) return;
 
@@ -663,8 +731,13 @@ namespace DecklinkSwitcher
         private readonly Func<BitmapSource?>? _getLivePgmPreview;
 
         private readonly ComboBox _cmbPages;
+        private readonly ComboBox _cmbPageType;
         private readonly ComboBox _cmbAnimType;
         private readonly TextBox _txtAnimMs;
+        private readonly StackPanel _pnlStandardAnim;
+        private readonly StackPanel _pnlRollerControls;
+        private readonly TextBox _txtRollerSpeed;
+        private readonly CheckBox _chkRollerLoop;
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private System.Windows.Threading.DispatcherTimer? _liveCommitTimer;
         private System.Windows.Threading.DispatcherTimer? _livePgmTimer;
@@ -768,6 +841,7 @@ namespace DecklinkSwitcher
 
             topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage()));
             topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage()));
+            topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage()));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage()));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
             topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile()));
@@ -785,7 +859,21 @@ namespace DecklinkSwitcher
             _btnRedo.ToolTip = "Redo (Ctrl+Y)";
             topBar.Children.Add(_btnRedo);
 
-            topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
+            topBar.Children.Add(new TextBlock { Text = "Type:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
+            _cmbPageType = new ComboBox { Width = 88, Height = 28, Margin = new Thickness(0, 0, 5, 4), FontSize = 11, ToolTip = "Standard = static/animated page, Roller = vertical scrolling end credits" };
+            _cmbPageType.Items.Add("Standard");
+            _cmbPageType.Items.Add("Roller");
+            _cmbPageType.SelectionChanged += (_, __) =>
+            {
+                if (_updatingUi || _cmbPageType.SelectedItem == null) return;
+                CurrentPage.PageType = _cmbPageType.SelectedItem.ToString() ?? "Standard";
+                SyncPageTypeControls();
+                RefreshAll(true);
+            };
+            topBar.Children.Add(_cmbPageType);
+
+            _pnlStandardAnim = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _pnlStandardAnim.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
             _cmbAnimType = new ComboBox { Width = 100, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
             foreach (var at in CgPage.AnimationTypes) _cmbAnimType.Items.Add(at);
             _cmbAnimType.SelectionChanged += (_, __) =>
@@ -795,7 +883,7 @@ namespace DecklinkSwitcher
                 LocalCgStore.SavePages(_pages);
                 _onPageChanged(CurrentPage, _pageIndex);
             };
-            topBar.Children.Add(_cmbAnimType);
+            _pnlStandardAnim.Children.Add(_cmbAnimType);
 
             var animMsBox = CreateNumericBox(450, 150, 2000, 50, v =>
             {
@@ -805,8 +893,33 @@ namespace DecklinkSwitcher
                 _onPageChanged(CurrentPage, _pageIndex);
             }, out _txtAnimMs, width: 66, height: 28, tooltip: "Animation duration in milliseconds (150 - 2000)");
             animMsBox.Margin = new Thickness(0, 0, 4, 4);
-            topBar.Children.Add(animMsBox);
-            topBar.Children.Add(new TextBlock { Text = "ms", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            _pnlStandardAnim.Children.Add(animMsBox);
+            _pnlStandardAnim.Children.Add(new TextBlock { Text = "ms", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            topBar.Children.Add(_pnlStandardAnim);
+
+            _pnlRollerControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            _pnlRollerControls.Children.Add(new TextBlock { Text = "Speed:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
+            var rollerSpeedBox = CreateNumericBox(90, 20, 400, 10, v =>
+            {
+                if (_updatingUi) return;
+                CurrentPage.RollerSpeedPxPerSec = Math.Clamp(v, 20, 400);
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            }, out _txtRollerSpeed, width: 64, height: 28, tooltip: "Vertical scroll speed in pixels per second (20 - 400)");
+            rollerSpeedBox.Margin = new Thickness(0, 0, 4, 4);
+            _pnlRollerControls.Children.Add(rollerSpeedBox);
+            _pnlRollerControls.Children.Add(new TextBlock { Text = "px/s", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            _chkRollerLoop = new CheckBox
+            {
+                Content = "Loop", IsChecked = false, Foreground = System.Windows.Media.Brushes.LightGray,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 11,
+                ToolTip = "Loop end credits continuously from bottom to top"
+            };
+            _chkRollerLoop.Checked += (_, __) => { if (_updatingUi) return; CurrentPage.RollerLoop = true; LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
+            _chkRollerLoop.Unchecked += (_, __) => { if (_updatingUi) return; CurrentPage.RollerLoop = false; LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
+            _pnlRollerControls.Children.Add(_chkRollerLoop);
+            topBar.Children.Add(_pnlRollerControls);
+
             topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation()));
 
             _chkSafeGuides = new CheckBox
@@ -1122,6 +1235,13 @@ namespace DecklinkSwitcher
                     IsSelected = _selectedIndices.Contains(i)
                 });
             }
+            if (_cmbPageType != null)
+                _cmbPageType.SelectedItem = CurrentPage.IsRoller ? "Roller" : "Standard";
+            if (_txtRollerSpeed != null)
+                _txtRollerSpeed.Text = ((int)Math.Round(Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400))).ToString();
+            if (_chkRollerLoop != null)
+                _chkRollerLoop.IsChecked = CurrentPage.RollerLoop;
+            SyncPageTypeControls();
             if (_cmbAnimType != null)
                 _cmbAnimType.SelectedItem = CgPage.AnimationTypes.Contains(CurrentPage.AnimationType) ? CurrentPage.AnimationType : "SlideLeft";
             if (_txtAnimMs != null)
@@ -1177,9 +1297,68 @@ namespace DecklinkSwitcher
             _onPageChanged(CurrentPage, _pageIndex);
         }
 
+        private void SyncPageTypeControls()
+        {
+            bool roller = CurrentPage.IsRoller;
+            if (_pnlStandardAnim != null) _pnlStandardAnim.Visibility = roller ? Visibility.Collapsed : Visibility.Visible;
+            if (_pnlRollerControls != null) _pnlRollerControls.Visibility = roller ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void RunTestAnimation()
         {
-            _testAnimTimer?.Stop();
+            if (_testAnimTimer != null && _testAnimTimer.IsEnabled)
+            {
+                _testAnimTimer.Stop();
+                _imgRender.Opacity = 1.0;
+                _imgRender.RenderTransform = Transform.Identity;
+                _imgRender.Clip = null;
+                _imgRender.Height = CanvasH;
+                _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                RenderCanvasPreview();
+                return;
+            }
+
+            if (CurrentPage.IsRoller)
+            {
+                using var stripBmp = LocalCgRenderer.RenderRollerStrip(CurrentPage);
+                int stripH = stripBmp.Height;
+                _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(stripBmp);
+                _imgRender.VerticalAlignment = VerticalAlignment.Top;
+                _imgRender.Height = stripH * Scale;
+                _imgRender.Opacity = 1.0;
+                _imgRender.Clip = null;
+
+                double speed = Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400);
+                double travel = 1080.0 + stripH;
+                long rollerStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                _testAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _testAnimTimer.Tick += (_, __) =>
+                {
+                    double elapsedSec = (System.Diagnostics.Stopwatch.GetTimestamp() - rollerStartTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+                    double dist = elapsedSec * speed;
+                    if (dist >= travel)
+                    {
+                        if (CurrentPage.RollerLoop)
+                        {
+                            dist %= travel;
+                        }
+                        else
+                        {
+                            _testAnimTimer?.Stop();
+                            _imgRender.RenderTransform = Transform.Identity;
+                            _imgRender.Height = CanvasH;
+                            _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                            RenderCanvasPreview();
+                            return;
+                        }
+                    }
+                    double offsetY = (1080.0 - dist) * Scale;
+                    _imgRender.RenderTransform = new TranslateTransform(0, offsetY);
+                };
+                _testAnimTimer.Start();
+                return;
+            }
+
             string anim = CurrentPage.AnimationType ?? "SlideLeft";
             int durMs = Math.Clamp(CurrentPage.AnimationDurationMs > 0 ? CurrentPage.AnimationDurationMs : 450, 150, 2000);
             if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
@@ -3017,6 +3196,58 @@ namespace DecklinkSwitcher
             _pageIndex = _pages.Count - 1;
             _selectedIndices.Clear();
             _selectedElementIdx = -1;
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
+        private void CreateNewRollerPage()
+        {
+            string? pageName = PromptForPageName("New End Credits Roller Page", $"End Credits {_pages.Count + 1}");
+            if (string.IsNullOrWhiteSpace(pageName)) return;
+            var page = new CgPage
+            {
+                Name = pageName,
+                PageType = "Roller",
+                RollerSpeedPxPerSec = 90,
+                RollerLoop = false,
+                Elements = new List<CgElement>
+                {
+                    new CgElement
+                    {
+                        Name = "Credits Header",
+                        Kind = "Text",
+                        X = 260, Y = 40, W = 1400, H = 90,
+                        Text = "END CREDITS",
+                        FontFamily = "Segoe UI", FontSize = 62, Bold = true,
+                        TextAlign = "Center", VerticalAlign = "Top",
+                        TextColorHex = "#38BDF8", OutlineColorHex = "#000000", OutlineWidth = 2,
+                        FillHex = "", DropShadow = true
+                    },
+                    new CgElement
+                    {
+                        Name = "Divider Bar",
+                        Kind = "Rect",
+                        X = 560, Y = 140, W = 800, H = 6,
+                        FillHex = "#38BDF8", CornerRadius = 3, Opacity = 0.9
+                    },
+                    new CgElement
+                    {
+                        Name = "Credits Roll Body",
+                        Kind = "Text",
+                        X = 260, Y = 180, W = 1400, H = 840,
+                        Text = "PRODUCED BY\nStudio Broadcast Team\n\nDIRECTED BY\nAlex Rivera\n\nTECHNICAL DIRECTOR\nSam Patel\n\nCAMERA OPERATORS\nCamera 1 — Priya Sharma\nCamera 2 — Rohan Kulkarni\nCamera 3 — Maya Nair\n\nGRAPHICS & CG\nDecklinkSwitcher Live CG\n\nAUDIO ENGINEER\nVikram Joshi\n\nTHANK YOU FOR WATCHING",
+                        FontFamily = "Segoe UI", FontSize = 40, Bold = true,
+                        TextAlign = "Center", VerticalAlign = "Top",
+                        TextColorHex = "#FFFFFF", OutlineColorHex = "#000000", OutlineWidth = 2,
+                        FillHex = "", DropShadow = true
+                    }
+                }
+            };
+            _pages.Add(page);
+            _pageIndex = _pages.Count - 1;
+            _selectedIndices.Clear();
+            _selectedElementIdx = page.Elements.Count - 1;
+            _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);
         }
