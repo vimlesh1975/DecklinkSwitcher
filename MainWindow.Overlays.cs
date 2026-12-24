@@ -1128,11 +1128,104 @@ namespace DecklinkSwitcher
                 _localCgDesignerWindow.SyncExternalOnAirState();
 
             RefreshLocalCgQuickTextAndDataUi(selectedPage);
+            RefreshLocalCgThumbGrid(selectedPage?.Id);
         }
 
         private string _quickTextBuiltForPageId = "";
         private int _quickTextBuiltElemCount = -1;
         private bool _updatingQuickText = false;
+        private readonly Dictionary<string, System.Windows.Media.Imaging.BitmapSource> _mainCgThumbCache = new();
+
+        private void RefreshLocalCgThumbGrid(string? dirtyPageId = null)
+        {
+            if (PnlLocalCgThumbGrid == null) return;
+            if (!string.IsNullOrWhiteSpace(dirtyPageId))
+                _mainCgThumbCache.Remove(dirtyPageId);
+
+            PnlLocalCgThumbGrid.Children.Clear();
+            for (int i = 0; i < _localCgPages.Count; i++)
+            {
+                int pageIdx = i;
+                var p = _localCgPages[i];
+                bool isSelected = pageIdx == _activeLocalCgPageIndex;
+                bool isLive = IsLocalCgPageOnAir(p.Id);
+
+                if (!_mainCgThumbCache.TryGetValue(p.Id, out var thumbSrc))
+                {
+                    using var tbmp = LocalCgRenderer.RenderPageScaled(p, 160, 90);
+                    thumbSrc = LocalCgRenderer.ToWpfBitmapSource(tbmp);
+                    _mainCgThumbCache[p.Id] = thumbSrc;
+                }
+
+                var tile = new System.Windows.Controls.Border
+                {
+                    Width = 104,
+                    Margin = new Thickness(0, 0, 5, 5),
+                    Padding = new Thickness(2),
+                    CornerRadius = new CornerRadius(4),
+                    Background = new System.Windows.Media.SolidColorBrush(isSelected
+                        ? System.Windows.Media.Color.FromRgb(30, 41, 59)
+                        : System.Windows.Media.Color.FromRgb(15, 20, 32)),
+                    BorderBrush = new System.Windows.Media.SolidColorBrush(isLive
+                        ? System.Windows.Media.Color.FromRgb(34, 197, 94)
+                        : isSelected
+                            ? System.Windows.Media.Color.FromRgb(56, 189, 248)
+                            : System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    BorderThickness = new Thickness(isSelected || isLive ? 1.8 : 1),
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    ToolTip = $"{p.Name}\nClick to select • Double-click to toggle ON/OFF AIR"
+                };
+
+                var sp = new System.Windows.Controls.StackPanel();
+                var imgGrid = new System.Windows.Controls.Grid
+                {
+                    Width = 98,
+                    Height = 55,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 26, 38)),
+                    ClipToBounds = true
+                };
+                imgGrid.Children.Add(new System.Windows.Controls.Image { Source = thumbSrc, Stretch = System.Windows.Media.Stretch.Uniform });
+
+                if (isLive)
+                {
+                    imgGrid.Children.Add(new System.Windows.Controls.Border
+                    {
+                        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 22, 163, 74)),
+                        CornerRadius = new CornerRadius(2),
+                        Padding = new Thickness(3, 0, 3, 0),
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(2),
+                        Child = new System.Windows.Controls.TextBlock { Text = "● LIVE", FontSize = 7.5, FontWeight = FontWeights.Black, Foreground = System.Windows.Media.Brushes.White }
+                    });
+                }
+
+                sp.Children.Add(imgGrid);
+                sp.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = p.Name,
+                    FontSize = 9,
+                    FontWeight = isSelected ? FontWeights.Bold : FontWeights.Normal,
+                    Foreground = isSelected ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.LightGray,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(2, 2, 2, 0)
+                });
+                tile.Child = sp;
+
+                tile.MouseLeftButtonDown += (_, e) =>
+                {
+                    _activeLocalCgPageIndex = pageIdx;
+                    if (e.ClickCount >= 2)
+                    {
+                        SetLocalCgPageActiveState(p.Id, !IsLocalCgPageOnAir(p.Id));
+                        return;
+                    }
+                    RefreshLocalCgDropdown();
+                    RebuildLocalCgOverlay();
+                };
+                PnlLocalCgThumbGrid.Children.Add(tile);
+            }
+        }
 
         private void RefreshLocalCgQuickTextAndDataUi(CgPage? page)
         {

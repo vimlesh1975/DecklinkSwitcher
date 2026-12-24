@@ -689,8 +689,11 @@
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
-                                        <Expander Name="ExpLocalCgQuickText" Header="✎ Quick Live Text" IsExpanded="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold">
+                                        <Expander Name="ExpLocalCgQuickText" Header="✎ Quick Live Text" IsExpanded="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,0,4">
                                             <StackPanel Name="PnlLocalCgQuickText" Margin="0,4,0,0"/>
+                                        </Expander>
+                                        <Expander Name="ExpLocalCgThumbs" Header="🖼 Page Thumbnails" IsExpanded="True" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold">
+                                            <WrapPanel Name="PnlLocalCgThumbGrid" Margin="0,4,0,0"/>
                                         </Expander>
                                     </StackPanel>
                                 </ScrollViewer>

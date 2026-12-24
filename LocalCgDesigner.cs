@@ -761,6 +761,8 @@ namespace DecklinkSwitcher
         private readonly System.Windows.Controls.Image _imgRender;
         private readonly Canvas _overlayCanvas;
         private readonly StackPanel _inspectorPanel;
+        private readonly StackPanel _pnlPageThumbs;
+        private readonly Dictionary<string, BitmapSource> _pageThumbCache = new();
 
         // Undo / Redo & Clipboard
         private readonly Stack<string> _undoStack = new();
@@ -1092,6 +1094,28 @@ namespace DecklinkSwitcher
             Grid.SetColumn(rightCard, 4);
             body.Children.Add(rightCard);
 
+            // BOTTOM: Visual Page Thumbnail Strip (single-click to select, double-click to toggle ON AIR)
+            var thumbCard = new Border
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(18, 24, 38)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 58, 84)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 5, 6, 5),
+                Margin = new Thickness(0, 8, 0, 0),
+                Height = 114
+            };
+            var thumbScroll = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            _pnlPageThumbs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            thumbScroll.Content = _pnlPageThumbs;
+            thumbCard.Child = thumbScroll;
+            DockPanel.SetDock(thumbCard, Dock.Bottom);
+            root.Children.Add(thumbCard);
+
             root.Children.Add(body);
             Content = root;
 
@@ -1228,6 +1252,7 @@ namespace DecklinkSwitcher
         {
             RefreshPageDropdown();
             UpdateOnAirButton();
+            RefreshPageThumbnailStrip(rebuildActiveThumb: false);
         }
 
         private void UpdateOnAirButton()
@@ -1305,6 +1330,121 @@ namespace DecklinkSwitcher
                 if (recordUndo) PushUndoSnapshot();
                 LocalCgStore.SavePages(_pages);
                 _onPageChanged(CurrentPage, _pageIndex);
+            }
+            RefreshPageThumbnailStrip(rebuildActiveThumb: true);
+        }
+
+        private void RefreshPageThumbnailStrip(bool rebuildActiveThumb)
+        {
+            if (_pnlPageThumbs == null) return;
+            if (rebuildActiveThumb && _pages.Count > 0)
+            {
+                var cur = CurrentPage;
+                using var tbmp = LocalCgRenderer.RenderPageScaled(cur, 192, 108);
+                _pageThumbCache[cur.Id] = LocalCgRenderer.ToWpfBitmapSource(tbmp);
+            }
+
+            _pnlPageThumbs.Children.Clear();
+            var checker = BuildCheckerBrush();
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                int pageIdx = i;
+                var p = _pages[i];
+                bool isSelected = pageIdx == _pageIndex;
+                bool isLive = _getPageOnAir(p.Id);
+
+                if (!_pageThumbCache.TryGetValue(p.Id, out var thumbSrc))
+                {
+                    using var tbmp = LocalCgRenderer.RenderPageScaled(p, 192, 108);
+                    thumbSrc = LocalCgRenderer.ToWpfBitmapSource(tbmp);
+                    _pageThumbCache[p.Id] = thumbSrc;
+                }
+
+                var card = new Border
+                {
+                    Width = 148,
+                    Margin = new Thickness(0, 0, 7, 0),
+                    Padding = new Thickness(3),
+                    CornerRadius = new CornerRadius(5),
+                    Background = new SolidColorBrush(isSelected
+                        ? System.Windows.Media.Color.FromRgb(30, 41, 59)
+                        : System.Windows.Media.Color.FromRgb(15, 20, 32)),
+                    BorderBrush = new SolidColorBrush(isLive
+                        ? System.Windows.Media.Color.FromRgb(34, 197, 94)
+                        : isSelected
+                            ? System.Windows.Media.Color.FromRgb(56, 189, 248)
+                            : System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    BorderThickness = new Thickness(isSelected || isLive ? 2 : 1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"{p.Name}\nClick to edit • Double-click to toggle ON/OFF AIR"
+                };
+
+                var sp = new StackPanel();
+                var imgGrid = new Grid { Width = 138, Height = 76, Background = checker, ClipToBounds = true };
+                imgGrid.Children.Add(new System.Windows.Controls.Image { Source = thumbSrc, Stretch = Stretch.Uniform });
+
+                if (isLive)
+                {
+                    imgGrid.Children.Add(new Border
+                    {
+                        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 22, 163, 74)),
+                        CornerRadius = new CornerRadius(3),
+                        Padding = new Thickness(4, 1, 4, 1),
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(3),
+                        Child = new TextBlock { Text = "● LIVE", FontSize = 8.5, FontWeight = FontWeights.Black, Foreground = System.Windows.Media.Brushes.White }
+                    });
+                }
+                if (p.IsRoller)
+                {
+                    imgGrid.Children.Add(new Border
+                    {
+                        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 14, 116, 144)),
+                        CornerRadius = new CornerRadius(3),
+                        Padding = new Thickness(4, 1, 4, 1),
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(3),
+                        Child = new TextBlock { Text = "🎞 ROLL", FontSize = 8, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White }
+                    });
+                }
+
+                sp.Children.Add(imgGrid);
+                sp.Children.Add(new TextBlock
+                {
+                    Text = $"{pageIdx + 1}. {p.Name}",
+                    FontSize = 9.5,
+                    FontWeight = isSelected ? FontWeights.Bold : FontWeights.Normal,
+                    Foreground = isSelected ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.LightGray,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(2, 2, 2, 0)
+                });
+                card.Child = sp;
+
+                card.MouseLeftButtonDown += (_, e) =>
+                {
+                    if (e.ClickCount >= 2)
+                    {
+                        _pageIndex = pageIdx;
+                        _setPageOnAir(p.Id, !_getPageOnAir(p.Id));
+                        RefreshPageDropdown();
+                        UpdateOnAirButton();
+                        RefreshAll(false);
+                        return;
+                    }
+                    if (_pageIndex != pageIdx)
+                    {
+                        _pageIndex = pageIdx;
+                        _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
+                        _selectedIndices.Clear();
+                        if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+                        RefreshPageDropdown();
+                        UpdateOnAirButton();
+                        RefreshAll(true, recordUndo: false);
+                    }
+                };
+                _pnlPageThumbs.Children.Add(card);
             }
         }
 
