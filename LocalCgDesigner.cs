@@ -36,6 +36,7 @@ namespace DecklinkSwitcher
         public bool Bold { get; set; } = true;
         public bool Italic { get; set; } = false;
         public string TextAlign { get; set; } = "Left"; // "Left", "Center", "Right"
+        public string VerticalAlign { get; set; } = "Middle"; // "Top", "Middle", "Bottom"
         public string TextColorHex { get; set; } = "#FFFFFF";
         public bool DropShadow { get; set; } = true;
 
@@ -264,7 +265,12 @@ namespace DecklinkSwitcher
                                 "Right" => StringAlignment.Far,
                                 _ => StringAlignment.Near
                             },
-                            LineAlignment = StringAlignment.Center,
+                            LineAlignment = el.VerticalAlign switch
+                            {
+                                "Top" => StringAlignment.Near,
+                                "Bottom" => StringAlignment.Far,
+                                _ => StringAlignment.Center
+                            },
                             Trimming = StringTrimming.EllipsisCharacter
                         };
 
@@ -1248,7 +1254,39 @@ namespace DecklinkSwitcher
             AddTextRow("Name:", el.Name, v => el.Name = v);
 
             if (el.Kind == "Text")
-                AddTextRow("Text:", el.Text, v => el.Text = v);
+            {
+                _inspectorPanel.Children.Add(new TextBlock
+                {
+                    Text = "Text (Enter for new line):",
+                    FontSize = 10.5,
+                    Foreground = System.Windows.Media.Brushes.LightGray,
+                    Margin = new Thickness(0, 0, 0, 3)
+                });
+                var tbMulti = new TextBox
+                {
+                    Text = el.Text,
+                    Height = 82,
+                    FontSize = 11.5,
+                    Padding = new Thickness(5, 4, 5, 4),
+                    AcceptsReturn = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalContentAlignment = VerticalAlignment.Top,
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                tbMulti.TextChanged += (_, __) =>
+                {
+                    el.Text = tbMulti.Text;
+                    RenderCanvasPreview();
+                    RedrawSelectionOverlay();
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                };
+                _inspectorPanel.Children.Add(tbMulti);
+            }
             else if (el.Kind == "Clock")
                 AddTextRow("Format:", el.ClockFormat, v => el.ClockFormat = v);
             else if (el.Kind == "Image")
@@ -1289,6 +1327,17 @@ namespace DecklinkSwitcher
                     alignRow.Children.Add(b);
                 }
                 _inspectorPanel.Children.Add(alignRow);
+
+                var vAlignRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
+                string curVAlign = string.IsNullOrWhiteSpace(el.VerticalAlign) ? "Middle" : el.VerticalAlign;
+                foreach (var val in new[] { "Top", "Middle", "Bottom" })
+                {
+                    string va = val;
+                    var b = new Button { Content = va, Width = 54, Height = 22, Margin = new Thickness(0, 0, 4, 0), FontSize = 10, Background = new SolidColorBrush(curVAlign == va ? System.Windows.Media.Color.FromRgb(37, 99, 235) : System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+                    b.Click += (_, __) => { el.VerticalAlign = va; RefreshAll(true); };
+                    vAlignRow.Children.Add(b);
+                }
+                _inspectorPanel.Children.Add(vAlignRow);
 
                 var chkBold = new CheckBox { Content = "Bold", IsChecked = el.Bold, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 0, 4) };
                 chkBold.Checked += (_, __) => { el.Bold = true; RefreshAll(true); };
