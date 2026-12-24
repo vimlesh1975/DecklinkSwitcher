@@ -370,11 +370,15 @@ namespace DecklinkSwitcher
         private readonly Canvas _overlayCanvas;
         private readonly StackPanel _inspectorPanel;
 
-        // Drag / resize state
+        // Drag / resize / marquee state
         private bool _isDragging;
         private bool _isResizing;
+        private bool _isMarqueeSelecting;
         private System.Windows.Point _dragStart;
-        private double _origX, _origY, _origW, _origH;
+        private System.Windows.Point _marqueeStart;
+        private System.Windows.Point _marqueeCurrent;
+        private readonly HashSet<int> _marqueeBaseSelection = new();
+        private double _origW, _origH;
         private bool _updatingUi;
 
         private CgPage CurrentPage => _pages[Math.Clamp(_pageIndex, 0, _pages.Count - 1)];
@@ -522,20 +526,21 @@ namespace DecklinkSwitcher
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
                 Foreground = System.Windows.Media.Brushes.White,
                 BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 58, 84)),
-                FontSize = 11.5
+                FontSize = 11.5,
+                SelectionMode = SelectionMode.Extended
             };
             _lstLayers.SelectionChanged += (_, __) =>
             {
                 if (_updatingUi) return;
-                if (_lstLayers.SelectedIndex >= 0)
+                _selectedIndices.Clear();
+                foreach (var obj in _lstLayers.SelectedItems)
                 {
-                    // Layers displayed top-most first
-                    _selectedElementIdx = (CurrentPage.Elements.Count - 1) - _lstLayers.SelectedIndex;
-                    _selectedIndices.Clear();
-                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
-                    RedrawSelectionOverlay();
-                    BuildInspector();
+                    if (obj is ListBoxItem lbi && lbi.Tag is int idx && idx >= 0 && idx < CurrentPage.Elements.Count)
+                        _selectedIndices.Add(idx);
                 }
+                _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
+                RedrawSelectionOverlay();
+                BuildInspector();
             };
             _lstLayers.PreviewMouseRightButtonDown += Layers_MouseRightButtonDown;
             leftDock.Children.Add(_lstLayers);
@@ -615,16 +620,22 @@ namespace DecklinkSwitcher
         private void RefreshAll(bool notifyLive)
         {
             _updatingUi = true;
+            _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
+            if (_selectedIndices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
+                _selectedIndices.Add(_selectedElementIdx);
             _lstLayers.Items.Clear();
             for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
             {
                 var el = CurrentPage.Elements[i];
                 string icon = el.Kind == "Rect" ? "▭" : el.Kind == "Image" ? "🖼" : el.Kind == "Clock" ? "🕒" : "T";
                 string vis = el.Visible ? "" : " (hidden)";
-                _lstLayers.Items.Add($"{icon}  {el.Name}{vis}");
+                _lstLayers.Items.Add(new ListBoxItem
+                {
+                    Content = $"{icon}  {el.Name}{vis}",
+                    Tag = i,
+                    IsSelected = _selectedIndices.Contains(i)
+                });
             }
-            if (_selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
-                _lstLayers.SelectedIndex = (CurrentPage.Elements.Count - 1) - _selectedElementIdx;
             if (_cmbAnimType != null)
                 _cmbAnimType.SelectedItem = CgPage.AnimationTypes.Contains(CurrentPage.AnimationType) ? CurrentPage.AnimationType : "SlideLeft";
             if (_txtAnimMs != null)
@@ -726,8 +737,7 @@ namespace DecklinkSwitcher
             for (int i = 0; i < CurrentPage.Elements.Count; i++)
                 _selectedIndices.Add(i);
             _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
-            RedrawSelectionOverlay();
-            BuildInspector();
+            RefreshAll(false);
         }
 
         private void RedrawSelectionOverlay()
@@ -809,6 +819,30 @@ namespace DecklinkSwitcher
                 Canvas.SetTop(handle, ry + rh - 5);
                 _overlayCanvas.Children.Add(handle);
             }
+
+            if (_isMarqueeSelecting)
+            {
+                double mx = Math.Min(_marqueeStart.X, _marqueeCurrent.X);
+                double my = Math.Min(_marqueeStart.Y, _marqueeCurrent.Y);
+                double mw = Math.Abs(_marqueeCurrent.X - _marqueeStart.X);
+                double mh = Math.Abs(_marqueeCurrent.Y - _marqueeStart.Y);
+                if (mw > 1 || mh > 1)
+                {
+                    var marquee = new System.Windows.Shapes.Rectangle
+                    {
+                        Width = Math.Max(2, mw),
+                        Height = Math.Max(2, mh),
+                        Fill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(45, 56, 189, 248)),
+                        Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                        StrokeThickness = 1.5,
+                        StrokeDashArray = new DoubleCollection { 4, 2 },
+                        IsHitTestVisible = false
+                    };
+                    Canvas.SetLeft(marquee, mx);
+                    Canvas.SetTop(marquee, my);
+                    _overlayCanvas.Children.Add(marquee);
+                }
+            }
         }
 
         private void DrawSafeRect(double marginFrac, System.Windows.Media.Color color)
@@ -830,7 +864,7 @@ namespace DecklinkSwitcher
         private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
             var pt = e.GetPosition(_overlayCanvas);
-            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            bool toggleMod = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
 
             // Check resize handle when a single element is selected
             if (_selectedIndices.Count <= 1 && SelectedElement is CgElement sel)
@@ -862,9 +896,9 @@ namespace DecklinkSwitcher
                 }
             }
 
-            // If multiple elements are already selected and user clicks anywhere inside their group box (without Ctrl), drag all of them!
+            // If multiple elements are already selected and user clicks anywhere inside their group box (without Ctrl/Shift), drag all of them!
             bool clickedInsideGroup = false;
-            if (!ctrl && _selectedIndices.Count > 1)
+            if (!toggleMod && _selectedIndices.Count > 1)
             {
                 double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
                 foreach (int idx in _selectedIndices)
@@ -883,14 +917,35 @@ namespace DecklinkSwitcher
                 }
             }
 
-            if (ctrl && hit >= 0)
+            if (toggleMod && hit >= 0)
             {
                 if (_selectedIndices.Contains(hit))
                     _selectedIndices.Remove(hit);
                 else
                     _selectedIndices.Add(hit);
-                _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.First() : -1;
+                _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
                 RefreshAll(false);
+                return;
+            }
+
+            // Clicking empty canvas starts a rubber-band marquee drag to multi-select items
+            if (hit < 0 && !clickedInsideGroup)
+            {
+                _isMarqueeSelecting = true;
+                _marqueeStart = pt;
+                _marqueeCurrent = pt;
+                _marqueeBaseSelection.Clear();
+                if (toggleMod)
+                {
+                    foreach (int idx in _selectedIndices) _marqueeBaseSelection.Add(idx);
+                }
+                else
+                {
+                    _selectedIndices.Clear();
+                    _selectedElementIdx = -1;
+                }
+                _overlayCanvas.CaptureMouse();
+                RedrawSelectionOverlay();
                 return;
             }
 
@@ -921,9 +976,32 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!_isDragging && !_isResizing) return;
+            if (!_isDragging && !_isResizing && !_isMarqueeSelecting) return;
 
             var pt = e.GetPosition(_overlayCanvas);
+
+            if (_isMarqueeSelecting)
+            {
+                _marqueeCurrent = pt;
+                double rx1 = Math.Min(_marqueeStart.X, _marqueeCurrent.X) / Scale;
+                double ry1 = Math.Min(_marqueeStart.Y, _marqueeCurrent.Y) / Scale;
+                double rx2 = Math.Max(_marqueeStart.X, _marqueeCurrent.X) / Scale;
+                double ry2 = Math.Max(_marqueeStart.Y, _marqueeCurrent.Y) / Scale;
+
+                _selectedIndices.Clear();
+                foreach (int idx in _marqueeBaseSelection) _selectedIndices.Add(idx);
+                for (int i = 0; i < CurrentPage.Elements.Count; i++)
+                {
+                    var el = CurrentPage.Elements[i];
+                    if (!el.Visible) continue;
+                    bool overlaps = el.X < rx2 && (el.X + el.W) > rx1 && el.Y < ry2 && (el.Y + el.H) > ry1;
+                    if (overlaps) _selectedIndices.Add(i);
+                }
+                _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
+                RedrawSelectionOverlay();
+                return;
+            }
+
             double dx = (pt.X - _dragStart.X) / Scale;
             double dy = (pt.Y - _dragStart.Y) / Scale;
 
@@ -949,6 +1027,14 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            if (_isMarqueeSelecting)
+            {
+                _isMarqueeSelecting = false;
+                _marqueeBaseSelection.Clear();
+                _overlayCanvas.ReleaseMouseCapture();
+                RefreshAll(false);
+                return;
+            }
             if (!_isDragging && !_isResizing) return;
             _isDragging = false;
             _isResizing = false;
@@ -963,21 +1049,18 @@ namespace DecklinkSwitcher
             while (dep != null && dep is not ListBoxItem)
                 dep = VisualTreeHelper.GetParent(dep);
 
-            if (dep is ListBoxItem item)
+            if (dep is ListBoxItem item && item.Tag is int elemIdx && elemIdx >= 0 && elemIdx < CurrentPage.Elements.Count)
             {
-                int listIdx = _lstLayers.ItemContainerGenerator.IndexFromContainer(item);
-                if (listIdx >= 0)
+                if (!_selectedIndices.Contains(elemIdx))
                 {
-                    _lstLayers.SelectedIndex = listIdx;
-                    _selectedElementIdx = (CurrentPage.Elements.Count - 1) - listIdx;
                     _selectedIndices.Clear();
-                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
-                    RedrawSelectionOverlay();
-                    BuildInspector();
-                    e.Handled = true;
-                    ShowItemContextMenu(hasItem: _selectedElementIdx >= 0);
-                    return;
+                    _selectedIndices.Add(elemIdx);
+                    _selectedElementIdx = elemIdx;
+                    RefreshAll(false);
                 }
+                e.Handled = true;
+                ShowItemContextMenu(hasItem: _selectedIndices.Count > 0);
+                return;
             }
             e.Handled = true;
             ShowItemContextMenu(hasItem: false);
