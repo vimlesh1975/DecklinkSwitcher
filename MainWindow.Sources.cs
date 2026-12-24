@@ -4999,10 +4999,10 @@ namespace DecklinkSwitcher
                         extra.IsRunning = deck.HasSlides;
                         txtSlidePos.Text = deck.HasSlides ? $"{deck.CurrentIndex + 1} / {deck.SlideCount}" : "0 / 0";
                         statusTxt.Text = deck.IsLoading
-                            ? "Loading slides..."
+                            ? (string.IsNullOrWhiteSpace(deck.LoadingStatus) ? "Loading slides..." : deck.LoadingStatus)
                             : (deck.HasSlides
                                 ? $"{deck.DeckTitle}{(deck.AutoAdvance ? $" • Auto {deck.AutoAdvanceSeconds}s" : "")}"
-                                : "No PDF / Folder loaded");
+                                : "No PDF / PPTX / Folder loaded");
                         syncDeckCfg(false);
                     });
                 };

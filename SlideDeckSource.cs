@@ -37,6 +37,7 @@ namespace DecklinkSwitcher
         public int CurrentIndex { get; private set; }
         public bool HasSlides => SlideCount > 0;
         public bool IsLoading { get; private set; }
+        public string LoadingStatus { get; private set; } = "";
         public string LastError { get; private set; } = "";
 
         public bool FillMode { get; private set; }
@@ -165,6 +166,7 @@ namespace DecklinkSwitcher
 
             CancellationToken ct = ResetLoadState();
             LastError = "";
+            LoadingStatus = "Opening PowerPoint...";
             IsLoading = true;
             OnDeckChanged?.Invoke();
 
@@ -206,7 +208,7 @@ namespace DecklinkSwitcher
 
             string hashInput = $"{fullPath}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}";
             string hashHex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hashInput)))[..16];
-            string slideDir = Path.Combine(cacheRoot, $"ppt_{hashHex}");
+            string slideDir = Path.Combine(cacheRoot, $"ppt2x_{hashHex}");
 
             if (Directory.Exists(slideDir))
             {
@@ -272,7 +274,7 @@ namespace DecklinkSwitcher
                         int count = RetryCom(() => (int)slides.Count, ct);
                         if (count <= 0) return;
 
-                        string tmpDir = Path.Combine(cacheRoot, $"ppt_{hashHex}_tmp");
+                        string tmpDir = Path.Combine(cacheRoot, $"ppt2x_{hashHex}_tmp");
                         if (Directory.Exists(tmpDir)) try { Directory.Delete(tmpDir, true); } catch { }
                         Directory.CreateDirectory(tmpDir);
 
@@ -281,12 +283,15 @@ namespace DecklinkSwitcher
                         {
                             if (ct.IsCancellationRequested) break;
                             int slideIndex = i;
+                            LoadingStatus = $"Converting PowerPoint ({slideIndex} / {count})...";
+                            if (slideIndex == 1 || slideIndex % 3 == 0 || slideIndex == count)
+                                OnDeckChanged?.Invoke();
                             object? slideObj = null;
                             try
                             {
                                 slideObj = RetryCom(() => (object)slides[slideIndex], ct);
                                 string outPng = Path.Combine(tmpDir, $"slide_{slideIndex:D4}.png");
-                                RetryCom(() => { ((dynamic)slideObj).Export(outPng, "PNG", 1920, 1080); return 0; }, ct);
+                                RetryCom(() => { ((dynamic)slideObj).Export(outPng, "PNG", 3840, 2160); return 0; }, ct);
                                 if (File.Exists(outPng))
                                     list.Add(outPng);
                             }
@@ -327,7 +332,10 @@ namespace DecklinkSwitcher
                 sta.SetApartmentState(ApartmentState.STA);
                 sta.IsBackground = true;
                 sta.Start();
-                sta.Join(TimeSpan.FromSeconds(60));
+                while (!sta.Join(250))
+                {
+                    if (ct.IsCancellationRequested) break;
+                }
                 if (threadEx != null) comErr = threadEx.Message;
                 return result;
             }, ct).ConfigureAwait(false);
@@ -403,6 +411,7 @@ namespace DecklinkSwitcher
 
             CancellationToken ct = ResetLoadState();
             LastError = "";
+            LoadingStatus = "Loading PDF...";
             IsLoading = true;
             OnDeckChanged?.Invoke();
 
@@ -1274,7 +1283,7 @@ namespace DecklinkSwitcher
         private void RefreshView()
         {
             _txtDeckInfo.Text = _deck.IsLoading
-                ? "Loading deck..."
+                ? (string.IsNullOrWhiteSpace(_deck.LoadingStatus) ? "Loading deck..." : _deck.LoadingStatus)
                 : $"{_deck.DeckTitle} ({_deck.SlideCount} slides)";
 
             _txtSlideCounter.Text = _deck.HasSlides
