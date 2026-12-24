@@ -763,6 +763,8 @@ namespace DecklinkSwitcher
         private readonly StackPanel _inspectorPanel;
         private readonly StackPanel _pnlPageThumbs;
         private readonly Dictionary<string, BitmapSource> _pageThumbCache = new();
+        private System.Windows.Point _thumbDragStart;
+        private int _thumbDragSourceIdx = -1;
 
         // Undo / Redo & Clipboard
         private readonly Stack<string> _undoStack = new();
@@ -1360,6 +1362,12 @@ namespace DecklinkSwitcher
                     _pageThumbCache[p.Id] = thumbSrc;
                 }
 
+                var defaultBorderBrush = new SolidColorBrush(isLive
+                    ? System.Windows.Media.Color.FromRgb(34, 197, 94)
+                    : isSelected
+                        ? System.Windows.Media.Color.FromRgb(56, 189, 248)
+                        : System.Windows.Media.Color.FromRgb(51, 65, 85));
+
                 var card = new Border
                 {
                     Width = 148,
@@ -1369,14 +1377,11 @@ namespace DecklinkSwitcher
                     Background = new SolidColorBrush(isSelected
                         ? System.Windows.Media.Color.FromRgb(30, 41, 59)
                         : System.Windows.Media.Color.FromRgb(15, 20, 32)),
-                    BorderBrush = new SolidColorBrush(isLive
-                        ? System.Windows.Media.Color.FromRgb(34, 197, 94)
-                        : isSelected
-                            ? System.Windows.Media.Color.FromRgb(56, 189, 248)
-                            : System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    BorderBrush = defaultBorderBrush,
                     BorderThickness = new Thickness(isSelected || isLive ? 2 : 1),
                     Cursor = Cursors.Hand,
-                    ToolTip = $"{p.Name}\nClick to edit • Double-click to toggle ON/OFF AIR"
+                    AllowDrop = true,
+                    ToolTip = $"{p.Name}\nClick to edit • Double-click to toggle ON/OFF AIR • Drag to reorder"
                 };
 
                 var sp = new StackPanel();
@@ -1424,8 +1429,11 @@ namespace DecklinkSwitcher
 
                 card.MouseLeftButtonDown += (_, e) =>
                 {
+                    _thumbDragStart = e.GetPosition(this);
+                    _thumbDragSourceIdx = pageIdx;
                     if (e.ClickCount >= 2)
                     {
+                        _thumbDragSourceIdx = -1;
                         _pageIndex = pageIdx;
                         _setPageOnAir(p.Id, !_getPageOnAir(p.Id));
                         RefreshPageDropdown();
@@ -1443,6 +1451,44 @@ namespace DecklinkSwitcher
                         UpdateOnAirButton();
                         RefreshAll(true, recordUndo: false);
                     }
+                };
+                card.MouseMove += (_, e) =>
+                {
+                    if (e.LeftButton != MouseButtonState.Pressed || _thumbDragSourceIdx != pageIdx) return;
+                    var pos = e.GetPosition(this);
+                    if (Math.Abs(pos.X - _thumbDragStart.X) > 8 || Math.Abs(pos.Y - _thumbDragStart.Y) > 8)
+                    {
+                        int srcIdx = _thumbDragSourceIdx;
+                        _thumbDragSourceIdx = -1;
+                        DragDrop.DoDragDrop(card, new DataObject("LocalCgPageIndex", srcIdx), DragDropEffects.Move);
+                    }
+                };
+                card.DragOver += (_, e) =>
+                {
+                    if (e.Data.GetDataPresent("LocalCgPageIndex"))
+                    {
+                        e.Effects = DragDropEffects.Move;
+                        card.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21));
+                    }
+                    else e.Effects = DragDropEffects.None;
+                    e.Handled = true;
+                };
+                card.DragLeave += (_, __) => card.BorderBrush = defaultBorderBrush;
+                card.Drop += (_, e) =>
+                {
+                    card.BorderBrush = defaultBorderBrush;
+                    if (!e.Data.GetDataPresent("LocalCgPageIndex")) return;
+                    int srcIdx = (int)e.Data.GetData("LocalCgPageIndex");
+                    int dstIdx = pageIdx;
+                    if (srcIdx < 0 || srcIdx >= _pages.Count || dstIdx < 0 || dstIdx >= _pages.Count || srcIdx == dstIdx) return;
+                    var moved = _pages[srcIdx];
+                    _pages.RemoveAt(srcIdx);
+                    _pages.Insert(dstIdx, moved);
+                    _pageIndex = dstIdx;
+                    RefreshPageDropdown();
+                    UpdateOnAirButton();
+                    RefreshAll(true);
+                    e.Handled = true;
                 };
                 _pnlPageThumbs.Children.Add(card);
             }

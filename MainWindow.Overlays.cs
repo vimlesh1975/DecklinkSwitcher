@@ -1135,6 +1135,8 @@ namespace DecklinkSwitcher
         private int _quickTextBuiltElemCount = -1;
         private bool _updatingQuickText = false;
         private readonly Dictionary<string, System.Windows.Media.Imaging.BitmapSource> _mainCgThumbCache = new();
+        private System.Windows.Point _mainCgThumbDragStart;
+        private int _mainCgThumbDragSrcIdx = -1;
 
         private void RefreshLocalCgThumbGrid(string? dirtyPageId = null)
         {
@@ -1157,6 +1159,12 @@ namespace DecklinkSwitcher
                     _mainCgThumbCache[p.Id] = thumbSrc;
                 }
 
+                var defaultBorder = new System.Windows.Media.SolidColorBrush(isLive
+                    ? System.Windows.Media.Color.FromRgb(34, 197, 94)
+                    : isSelected
+                        ? System.Windows.Media.Color.FromRgb(56, 189, 248)
+                        : System.Windows.Media.Color.FromRgb(51, 65, 85));
+
                 var tile = new System.Windows.Controls.Border
                 {
                     Width = 104,
@@ -1166,14 +1174,11 @@ namespace DecklinkSwitcher
                     Background = new System.Windows.Media.SolidColorBrush(isSelected
                         ? System.Windows.Media.Color.FromRgb(30, 41, 59)
                         : System.Windows.Media.Color.FromRgb(15, 20, 32)),
-                    BorderBrush = new System.Windows.Media.SolidColorBrush(isLive
-                        ? System.Windows.Media.Color.FromRgb(34, 197, 94)
-                        : isSelected
-                            ? System.Windows.Media.Color.FromRgb(56, 189, 248)
-                            : System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    BorderBrush = defaultBorder,
                     BorderThickness = new Thickness(isSelected || isLive ? 1.8 : 1),
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = $"{p.Name}\nClick to select • Double-click to toggle ON/OFF AIR"
+                    AllowDrop = true,
+                    ToolTip = $"{p.Name}\nClick to select • Double-click to toggle ON/OFF AIR • Drag to reorder"
                 };
 
                 var sp = new System.Windows.Controls.StackPanel();
@@ -1214,14 +1219,55 @@ namespace DecklinkSwitcher
 
                 tile.MouseLeftButtonDown += (_, e) =>
                 {
+                    _mainCgThumbDragStart = e.GetPosition(this);
+                    _mainCgThumbDragSrcIdx = pageIdx;
                     _activeLocalCgPageIndex = pageIdx;
                     if (e.ClickCount >= 2)
                     {
+                        _mainCgThumbDragSrcIdx = -1;
                         SetLocalCgPageActiveState(p.Id, !IsLocalCgPageOnAir(p.Id));
                         return;
                     }
                     RefreshLocalCgDropdown();
                     RebuildLocalCgOverlay();
+                };
+                tile.MouseMove += (_, e) =>
+                {
+                    if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed || _mainCgThumbDragSrcIdx != pageIdx) return;
+                    var pos = e.GetPosition(this);
+                    if (Math.Abs(pos.X - _mainCgThumbDragStart.X) > 8 || Math.Abs(pos.Y - _mainCgThumbDragStart.Y) > 8)
+                    {
+                        int srcIdx = _mainCgThumbDragSrcIdx;
+                        _mainCgThumbDragSrcIdx = -1;
+                        System.Windows.DragDrop.DoDragDrop(tile, new System.Windows.DataObject("MainLocalCgPageIndex", srcIdx), System.Windows.DragDropEffects.Move);
+                    }
+                };
+                tile.DragOver += (_, e) =>
+                {
+                    if (e.Data.GetDataPresent("MainLocalCgPageIndex"))
+                    {
+                        e.Effects = System.Windows.DragDropEffects.Move;
+                        tile.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21));
+                    }
+                    else e.Effects = System.Windows.DragDropEffects.None;
+                    e.Handled = true;
+                };
+                tile.DragLeave += (_, __) => tile.BorderBrush = defaultBorder;
+                tile.Drop += (_, e) =>
+                {
+                    tile.BorderBrush = defaultBorder;
+                    if (!e.Data.GetDataPresent("MainLocalCgPageIndex")) return;
+                    int srcIdx = (int)e.Data.GetData("MainLocalCgPageIndex");
+                    int dstIdx = pageIdx;
+                    if (srcIdx < 0 || srcIdx >= _localCgPages.Count || dstIdx < 0 || dstIdx >= _localCgPages.Count || srcIdx == dstIdx) return;
+                    var moved = _localCgPages[srcIdx];
+                    _localCgPages.RemoveAt(srcIdx);
+                    _localCgPages.Insert(dstIdx, moved);
+                    _activeLocalCgPageIndex = dstIdx;
+                    LocalCgStore.SavePages(_localCgPages);
+                    RefreshLocalCgDropdown();
+                    RebuildLocalCgOverlay();
+                    e.Handled = true;
                 };
                 PnlLocalCgThumbGrid.Children.Add(tile);
             }
