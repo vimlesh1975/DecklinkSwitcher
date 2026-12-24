@@ -432,7 +432,6 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
             topBar.Children.Add(Btn("💾 Export PNG", 14, 116, 144, (_, __) => ExportPng()));
             topBar.Children.Add(Btn("📂 Load / Import", 51, 65, 85, (_, __) => ImportJson()));
-            topBar.Children.Add(Btn("⬇ Save Page", 51, 65, 85, (_, __) => ExportJson()));
             topBar.Children.Add(Btn("💾 Save All", 37, 99, 235, (_, __) => ExportAllPagesJson()));
 
             topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
@@ -1390,13 +1389,6 @@ namespace DecklinkSwitcher
             if (dlg.ShowDialog(this) != true) return;
             using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
             bmp.Save(dlg.FileName, ImageFormat.Png);
-        }
-
-        private void ExportJson()
-        {
-            var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CG Page (*.cg.json)|*.cg.json|JSON (*.json)|*.json", FileName = $"{CurrentPage.Name}.cg.json" };
-            if (dlg.ShowDialog(this) != true) return;
-            File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(CurrentPage, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         private void ExportAllPagesJson()
