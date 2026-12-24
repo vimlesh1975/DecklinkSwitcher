@@ -549,6 +549,8 @@ namespace DecklinkSwitcher
                 if (!layer.IsVisibleOrAnimating(now)) continue;
 
                 activeIds.Add(id);
+                if (layer.TargetOn && layer.HasAnyLoop)
+                    anyAnimating = true;
                 var elems = layer.Elements;
                 if (elems != null && elems.Length > 0)
                 {
@@ -571,6 +573,8 @@ namespace DecklinkSwitcher
                         var el = elems[i];
                         var eImg = (System.Windows.Controls.Image)canvas.Children[i];
                         var (p, slideIdx) = el.Evaluate(layer, now);
+                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0)) || (!layer.TargetOn && p > 0.001))
+                            anyAnimating = true;
                         if (p <= 0.001)
                         {
                             eImg.Visibility = Visibility.Collapsed;
@@ -587,9 +591,6 @@ namespace DecklinkSwitcher
                         double sx = Math.Min(110.0, cw * 0.6 + 20.0);
                         double sy = Math.Min(70.0, ch * 0.6 + 16.0);
                         ApplyWpfElementAnim(eImg, el.AnimationType ?? "None", p, baseOp, cw, ch, sx, sy);
-
-                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0)) || (!layer.TargetOn && p > 0.001))
-                            anyAnimating = true;
                     }
                 }
                 else
