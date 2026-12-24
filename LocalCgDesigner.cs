@@ -537,6 +537,7 @@ namespace DecklinkSwitcher
                     BuildInspector();
                 }
             };
+            _lstLayers.PreviewMouseRightButtonDown += Layers_MouseRightButtonDown;
             leftDock.Children.Add(_lstLayers);
             leftCard.Child = leftDock;
             Grid.SetColumn(leftCard, 0);
@@ -557,6 +558,7 @@ namespace DecklinkSwitcher
             _overlayCanvas.MouseLeftButtonDown += Canvas_MouseDown;
             _overlayCanvas.MouseMove += Canvas_MouseMove;
             _overlayCanvas.MouseLeftButtonUp += Canvas_MouseUp;
+            _overlayCanvas.MouseRightButtonUp += Canvas_MouseRightButtonUp;
             stage.Children.Add(_imgRender);
             stage.Children.Add(_overlayCanvas);
             viewbox.Child = stage;
@@ -953,6 +955,210 @@ namespace DecklinkSwitcher
             _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
             RefreshAll(true);
+        }
+
+        private void Layers_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            DependencyObject? dep = e.OriginalSource as DependencyObject;
+            while (dep != null && dep is not ListBoxItem)
+                dep = VisualTreeHelper.GetParent(dep);
+
+            if (dep is ListBoxItem item)
+            {
+                int listIdx = _lstLayers.ItemContainerGenerator.IndexFromContainer(item);
+                if (listIdx >= 0)
+                {
+                    _lstLayers.SelectedIndex = listIdx;
+                    _selectedElementIdx = (CurrentPage.Elements.Count - 1) - listIdx;
+                    _selectedIndices.Clear();
+                    if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+                    RedrawSelectionOverlay();
+                    BuildInspector();
+                    e.Handled = true;
+                    ShowItemContextMenu(hasItem: _selectedElementIdx >= 0);
+                    return;
+                }
+            }
+            e.Handled = true;
+            ShowItemContextMenu(hasItem: false);
+        }
+
+        private void Canvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            var pt = e.GetPosition(_overlayCanvas);
+            double px1080 = pt.X / Scale;
+            double py1080 = pt.Y / Scale;
+
+            int hit = -1;
+            for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
+            {
+                var el = CurrentPage.Elements[i];
+                if (!el.Visible) continue;
+                if (px1080 >= el.X && px1080 <= el.X + el.W && py1080 >= el.Y && py1080 <= el.Y + el.H)
+                {
+                    hit = i;
+                    break;
+                }
+            }
+
+            bool insideGroup = false;
+            if (_selectedIndices.Count > 1)
+            {
+                double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+                foreach (int idx in _selectedIndices)
+                {
+                    if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
+                    var el = CurrentPage.Elements[idx];
+                    if (el.X < minX) minX = el.X;
+                    if (el.Y < minY) minY = el.Y;
+                    if (el.X + el.W > maxX) maxX = el.X + el.W;
+                    if (el.Y + el.H > maxY) maxY = el.Y + el.H;
+                }
+                if ((hit >= 0 && _selectedIndices.Contains(hit)) ||
+                    (px1080 >= minX && px1080 <= maxX && py1080 >= minY && py1080 <= maxY))
+                {
+                    insideGroup = true;
+                }
+            }
+
+            if (!insideGroup)
+            {
+                _selectedIndices.Clear();
+                _selectedElementIdx = hit;
+                if (hit >= 0) _selectedIndices.Add(hit);
+                RefreshAll(false);
+            }
+
+            e.Handled = true;
+            ShowItemContextMenu(hasItem: _selectedIndices.Count > 0 || _selectedElementIdx >= 0);
+        }
+
+        private void ShowItemContextMenu(bool hasItem)
+        {
+            var bg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 34, 48));
+            var border = new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
+            var fg = System.Windows.Media.Brushes.White;
+            var redFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113));
+
+            var cm = new ContextMenu
+            {
+                Background = bg,
+                Foreground = fg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1)
+            };
+
+            MenuItem AddMi(string header, Action click, System.Windows.Media.Brush? customFg = null)
+            {
+                var mi = new MenuItem
+                {
+                    Header = header,
+                    Background = bg,
+                    Foreground = customFg ?? fg,
+                    FontSize = 11.5
+                };
+                mi.Click += (_, __) => click();
+                cm.Items.Add(mi);
+                return mi;
+            }
+
+            void AddSep() => cm.Items.Add(new Separator { Background = border, Margin = new Thickness(4, 2, 4, 2) });
+
+            if (hasItem)
+            {
+                int selCount = Math.Max(_selectedIndices.Count, _selectedElementIdx >= 0 ? 1 : 0);
+                string suffix = selCount > 1 ? $" ({selCount} items)" : "";
+
+                AddMi($"⧉  Duplicate{suffix}", DuplicateLayer);
+                string visLabel = (SelectedElement != null && !SelectedElement.Visible) ? "👁  Show" : "👁  Hide";
+                AddMi(selCount > 1 ? $"👁  Toggle Visibility{suffix}" : visLabel, ToggleLayerVisibility);
+
+                if (selCount == 1)
+                {
+                    AddSep();
+                    AddMi("⤒  Bring to Front", BringLayerToFront);
+                    AddMi("▲  Bring Forward", () => MoveLayer(1));
+                    AddMi("▼  Send Backward", () => MoveLayer(-1));
+                    AddMi("⤓  Send to Back", SendLayerToBack);
+                }
+
+                AddSep();
+                AddMi($"⇔  Center Horizontally{suffix}", CenterSelectionHorizontally);
+                AddMi($"⇕  Center Vertically{suffix}", CenterSelectionVertically);
+
+                AddSep();
+                AddMi("☑  Select All (Ctrl+A)", SelectAllElements);
+                AddMi($"✕  Delete{suffix}", DeleteLayer, redFg);
+            }
+            else
+            {
+                AddMi("+  Add Text", () => AddElement("Text"));
+                AddMi("+  Add Box", () => AddElement("Rect"));
+                AddMi("+  Add Image...", AddImageElement);
+                AddMi("+  Add Clock", () => AddElement("Clock"));
+                AddSep();
+                AddMi("☑  Select All (Ctrl+A)", SelectAllElements);
+                AddMi("▶  Test Animation", RunTestAnimation);
+            }
+
+            cm.PlacementTarget = this;
+            cm.IsOpen = true;
+        }
+
+        private void BringLayerToFront()
+        {
+            int idx = _selectedElementIdx;
+            if (idx < 0 || idx >= CurrentPage.Elements.Count - 1) return;
+            var item = CurrentPage.Elements[idx];
+            CurrentPage.Elements.RemoveAt(idx);
+            CurrentPage.Elements.Add(item);
+            _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(_selectedElementIdx);
+            RefreshAll(true);
+        }
+
+        private void SendLayerToBack()
+        {
+            int idx = _selectedElementIdx;
+            if (idx <= 0 || idx >= CurrentPage.Elements.Count) return;
+            var item = CurrentPage.Elements[idx];
+            CurrentPage.Elements.RemoveAt(idx);
+            CurrentPage.Elements.Insert(0, item);
+            _selectedElementIdx = 0;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(0);
+            RefreshAll(true);
+        }
+
+        private void CenterSelectionHorizontally()
+        {
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            double minX = indices.Min(i => CurrentPage.Elements[i].X);
+            double maxX = indices.Max(i => CurrentPage.Elements[i].X + CurrentPage.Elements[i].W);
+            double dx = Math.Round((1920.0 - (maxX - minX)) / 2.0 - minX);
+            foreach (int i in indices) CurrentPage.Elements[i].X += dx;
+            RefreshAll(true);
+        }
+
+        private void CenterSelectionVertically()
+        {
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            double minY = indices.Min(i => CurrentPage.Elements[i].Y);
+            double maxY = indices.Max(i => CurrentPage.Elements[i].Y + CurrentPage.Elements[i].H);
+            double dy = Math.Round((1080.0 - (maxY - minY)) / 2.0 - minY);
+            foreach (int i in indices) CurrentPage.Elements[i].Y += dy;
+            RefreshAll(true);
+        }
+
+        private List<int> GetEffectiveSelectionIndices()
+        {
+            _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
+            if (_selectedIndices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
+                _selectedIndices.Add(_selectedElementIdx);
+            return _selectedIndices.OrderBy(i => i).ToList();
         }
 
         private void OnDesignerKeyDown(object sender, KeyEventArgs e)
@@ -1462,29 +1668,39 @@ namespace DecklinkSwitcher
 
         private void DuplicateLayer()
         {
-            var el = SelectedElement;
-            if (el == null) return;
-            var copy = el.Clone();
-            copy.Name += " Copy";
-            copy.X += 24; copy.Y += 24;
-            CurrentPage.Elements.Add(copy);
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            _selectedIndices.Clear();
+            foreach (int i in indices)
+            {
+                var copy = CurrentPage.Elements[i].Clone();
+                copy.Name += " Copy";
+                copy.X += 24; copy.Y += 24;
+                CurrentPage.Elements.Add(copy);
+                _selectedIndices.Add(CurrentPage.Elements.Count - 1);
+            }
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
             RefreshAll(true);
         }
 
         private void ToggleLayerVisibility()
         {
-            var el = SelectedElement;
-            if (el == null) return;
-            el.Visible = !el.Visible;
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            foreach (int i in indices)
+                CurrentPage.Elements[i].Visible = !CurrentPage.Elements[i].Visible;
             RefreshAll(true);
         }
 
         private void DeleteLayer()
         {
-            if (_selectedElementIdx < 0 || _selectedElementIdx >= CurrentPage.Elements.Count) return;
-            CurrentPage.Elements.RemoveAt(_selectedElementIdx);
-            _selectedElementIdx = Math.Min(_selectedElementIdx, CurrentPage.Elements.Count - 1);
+            var indices = GetEffectiveSelectionIndices();
+            if (indices.Count == 0) return;
+            for (int k = indices.Count - 1; k >= 0; k--)
+                CurrentPage.Elements.RemoveAt(indices[k]);
+            _selectedIndices.Clear();
+            _selectedElementIdx = Math.Min(indices[0], CurrentPage.Elements.Count - 1);
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
             RefreshAll(true);
         }
 
