@@ -272,6 +272,92 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static unsafe void BlendShiftedRegionUyvy(byte* uyvyBuffer, int offsetX, int offsetY, int w, int h, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        {
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            offsetX &= ~1;
+            int dstY0 = Math.Max(0, offsetY);
+            int dstY1 = Math.Min(1080, offsetY + h);
+            int dstX0 = Math.Max(0, offsetX) & ~1;
+            int dstX1 = Math.Min(1920, offsetX + w) & ~1;
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    int sy = dy - offsetY;
+                    byte* dstRow = uyvyBuffer + dy * 1920 * 2;
+                    int srcRowOff = sy * w;
+                    for (int dx = dstX0; dx + 1 < dstX1; dx += 2)
+                    {
+                        int sx = dx - offsetX;
+                        int i0 = srcRowOff + sx;
+                        int a0 = (pA[i0] * opScale) >> 8;
+                        int a1 = (pA[i0 + 1] * opScale) >> 8;
+                        if ((a0 | a1) == 0) continue;
+
+                        int di = dx * 2;
+                        int aAvg = (a0 + a1) >> 1;
+                        if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
+                        if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i0 + 1] * a1) / 255);
+                        if (aAvg > 0)
+                        {
+                            int uSrc = (pU[i0] + pU[i0 + 1]) >> 1;
+                            int vSrc = (pV[i0] + pV[i0 + 1]) >> 1;
+                            dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
+                            dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static unsafe void BlendShiftedRegionBgra(byte* bgraPtr, int offsetX, int offsetY, int w, int h, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent, int clipXMin = 0, int clipXMax = 1920)
+        {
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            int dstY0 = Math.Max(0, offsetY);
+            int dstY1 = Math.Min(1080, offsetY + h);
+            int dstX0 = Math.Max(Math.Max(0, offsetX), clipXMin);
+            int dstX1 = Math.Min(Math.Min(1920, offsetX + w), clipXMax);
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    int sy = dy - offsetY;
+                    byte* dstRow = bgraPtr + dy * 1920 * 4;
+                    int srcRowOff = sy * w;
+                    for (int dx = dstX0; dx < dstX1; dx++)
+                    {
+                        int i0 = srcRowOff + (dx - offsetX);
+                        int a = (pA[i0] * opScale) >> 8;
+                        if (a == 0) continue;
+
+                        int yv = pY[i0] - 16;
+                        int u = pU[i0] - 128;
+                        int v = pV[i0] - 128;
+                        int c = 298 * yv;
+                        int r = Math.Clamp((c + 409 * v + 128) >> 8, 0, 255);
+                        int g = Math.Clamp((c - 100 * u - 208 * v + 128) >> 8, 0, 255);
+                        int b = Math.Clamp((c + 516 * u + 128) >> 8, 0, 255);
+
+                        int di = dx * 4;
+                        int invA = 255 - a;
+                        dstRow[di]     = (byte)((dstRow[di] * invA + b * a) / 255);
+                        dstRow[di + 1] = (byte)((dstRow[di + 1] * invA + g * a) / 255);
+                        dstRow[di + 2] = (byte)((dstRow[di + 2] * invA + r * a) / 255);
+                        dstRow[di + 3] = (byte)Math.Min(255, dstRow[di + 3] + a);
+                    }
+                }
+            }
+        }
+
         private static unsafe void BlendLocalCgAnimatedUyvy(byte* uyvyBuffer)
         {
             var cg = CurrentLocalCgOverlay;
@@ -296,19 +382,19 @@ namespace DecklinkSwitcher
                     return;
                 case "SlideLeft":
                     offsetX = -(int)Math.Round((1.0 - p) * 440.0);
-                    BlendPreparedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideRight":
                     offsetX = (int)Math.Round((1.0 - p) * 440.0);
-                    BlendPreparedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideUp":
                     offsetY = (int)Math.Round((1.0 - p) * 280.0);
-                    BlendPreparedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideDown":
                     offsetY = -(int)Math.Round((1.0 - p) * 280.0);
-                    BlendPreparedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    BlendShiftedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "WipeLeft":
                 case "WipeRight":
@@ -401,16 +487,29 @@ namespace DecklinkSwitcher
 
             string anim = LocalCgAnimationType ?? "None";
             double op = LocalCgOpacityPercent;
-            int ox = 0, oy = 0;
-            if (p < 0.999)
+            if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
             {
-                if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * 440.0);
-                else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * 440.0);
-                else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * 280.0);
-                else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * 280.0);
-                if (anim != "None") op *= p;
+                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+                return;
             }
-            ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, ox, oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+
+            if (anim == "WipeLeft")
+            {
+                BlendShiftedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, 0, (int)Math.Round(cg.Width * p));
+                return;
+            }
+            if (anim == "WipeRight")
+            {
+                BlendShiftedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, (int)Math.Round(cg.Width * (1.0 - p)), cg.Width);
+                return;
+            }
+
+            int ox = 0, oy = 0;
+            if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * 440.0);
+            else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * 440.0);
+            else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * 280.0);
+            else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * 280.0);
+            BlendShiftedRegionBgra(bgraPtr, ox, oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
         }
 
         private void SyncLocalCgClockTimer(CgPage page)
