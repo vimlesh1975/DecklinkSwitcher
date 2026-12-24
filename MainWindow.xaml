@@ -613,6 +613,19 @@
                                             <Button Name="BtnOpenLocalCgDesigner" Grid.Column="0" Content="🎨 Designer..." Height="26" FontSize="11" FontWeight="SemiBold" Background="#0e7490" Foreground="White" Click="BtnOpenLocalCgDesigner_Click" Cursor="Hand" ToolTip="Open Visual 1920x1080 Local CG Designer"/>
                                             <Button Name="BtnToggleLocalCg" Grid.Column="2" Content="CG: OFF" Height="26" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleLocalCg_Click" Cursor="Hand" ToolTip="Toggle Local CG Overlay On/Off Air"/>
                                         </Grid>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="46"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Anim:" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                            <ComboBox Name="CmbLocalCgAnim" Grid.Column="1" Height="22" FontSize="10.5" SelectionChanged="CmbLocalCgAnim_SelectionChanged" ToolTip="In/Out animation for active Local CG page"/>
+                                            <TextBox Name="TxtLocalCgAnimMs" Grid.Column="3" Text="450" Height="22" FontSize="10.5" Background="{DynamicResource TextBoxBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Padding="3,1" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" TextChanged="TxtLocalCgAnimMs_TextChanged" ToolTip="Animation duration (ms)"/>
+                                            <TextBlock Grid.Column="4" Text="ms" Foreground="{DynamicResource TextDim}" FontSize="10" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                                        </Grid>
                                         <DockPanel>
                                             <TextBlock Name="TxtLocalCgOpacityVal" Text="100%" DockPanel.Dock="Right" Width="34" TextAlignment="Right" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center"/>
                                             <TextBlock Text="Opacity:" Width="48" Foreground="{DynamicResource TextDim}" FontSize="10.5" VerticalAlignment="Center"/>

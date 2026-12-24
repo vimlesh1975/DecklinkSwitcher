@@ -68,11 +68,43 @@ namespace DecklinkSwitcher
         public static volatile bool IsLocalCgOverlayEnabled = false;
         public static double LocalCgOpacityPercent = 100.0;
         internal static volatile PreparedLogoOverlay? CurrentLocalCgOverlay = null;
+        internal static volatile string LocalCgAnimationType = "SlideLeft";
+        internal static volatile int LocalCgAnimationDurationMs = 450;
+        private static long _localCgAnimStartTicks = 0;
+        private static double _localCgAnimFromProgress = 0.0;
+        private System.Windows.Threading.DispatcherTimer? _localCgPreviewAnimTimer;
         private List<CgPage> _localCgPages = new();
         private int _activeLocalCgPageIndex = 0;
         private LocalCgDesignerWindow? _localCgDesignerWindow;
         private System.Windows.Threading.DispatcherTimer? _localCgClockTimer;
         private bool _updatingLocalCgUi = false;
+
+        internal static double GetLocalCgAnimProgress()
+        {
+            string anim = LocalCgAnimationType ?? "None";
+            int durMs = Math.Clamp(LocalCgAnimationDurationMs, 150, 2000);
+            bool targetOn = IsLocalCgOverlayEnabled;
+            if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+                return targetOn ? 1.0 : 0.0;
+
+            long start = Interlocked.Read(ref _localCgAnimStartTicks);
+            if (start == 0) return targetOn ? 1.0 : 0.0;
+
+            double elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+            double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
+            double from = _localCgAnimFromProgress;
+            double target = targetOn ? 1.0 : 0.0;
+            double eased = targetOn
+                ? 1.0 - Math.Pow(1.0 - t, 3.0)
+                : t * t * t;
+            return from + (target - from) * eased;
+        }
+
+        internal static bool IsLocalCgActiveOrAnimating()
+        {
+            if (CurrentLocalCgOverlay == null) return false;
+            return IsLocalCgOverlayEnabled || GetLocalCgAnimProgress() > 0.001;
+        }
 
         internal void InitializeLocalCg()
         {
@@ -80,6 +112,10 @@ namespace DecklinkSwitcher
             if (_localCgPages.Count == 0)
                 _localCgPages = LocalCgStore.CreateDefaultTemplates();
             _activeLocalCgPageIndex = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
+            if (CmbLocalCgAnim != null && CmbLocalCgAnim.Items.Count == 0)
+            {
+                foreach (var at in CgPage.AnimationTypes) CmbLocalCgAnim.Items.Add(at);
+            }
             RefreshLocalCgDropdown();
             RebuildLocalCgOverlay();
         }
@@ -92,14 +128,55 @@ namespace DecklinkSwitcher
             foreach (var p in _localCgPages)
                 CmbLocalCgPages.Items.Add(p.Name);
             if (_localCgPages.Count > 0)
-                CmbLocalCgPages.SelectedIndex = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
+            {
+                int idx = Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1);
+                CmbLocalCgPages.SelectedIndex = idx;
+                SyncLocalCgAnimUiFromPage(_localCgPages[idx]);
+            }
             _updatingLocalCgUi = false;
+        }
+
+        private void SyncLocalCgAnimUiFromPage(CgPage page)
+        {
+            string anim = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
+            int durMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
+            LocalCgAnimationType = anim;
+            LocalCgAnimationDurationMs = durMs;
+            if (CmbLocalCgAnim != null)
+                CmbLocalCgAnim.SelectedItem = CgPage.AnimationTypes.Contains(anim) ? anim : "SlideLeft";
+            if (TxtLocalCgAnimMs != null)
+                TxtLocalCgAnimMs.Text = durMs.ToString();
+        }
+
+        private void CmbLocalCgAnim_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingLocalCgUi || _localCgPages.Count == 0 || CmbLocalCgAnim?.SelectedItem == null) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            page.AnimationType = CmbLocalCgAnim.SelectedItem.ToString() ?? "SlideLeft";
+            LocalCgAnimationType = page.AnimationType;
+            LocalCgStore.SavePages(_localCgPages);
+        }
+
+        private void TxtLocalCgAnimMs_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_updatingLocalCgUi || _localCgPages.Count == 0 || TxtLocalCgAnimMs == null) return;
+            if (int.TryParse(TxtLocalCgAnimMs.Text.Trim(), out int ms))
+            {
+                var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                page.AnimationDurationMs = Math.Clamp(ms, 150, 2000);
+                LocalCgAnimationDurationMs = page.AnimationDurationMs;
+                LocalCgStore.SavePages(_localCgPages);
+            }
         }
 
         private void RebuildLocalCgOverlay()
         {
             if (_localCgPages.Count == 0) return;
             var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            _updatingLocalCgUi = true;
+            SyncLocalCgAnimUiFromPage(page);
+            _updatingLocalCgUi = false;
+
             using var bmp = LocalCgRenderer.RenderPage1080(page);
             CurrentLocalCgOverlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
             var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
@@ -109,10 +186,231 @@ namespace DecklinkSwitcher
             if (PreviewLocalCgOverlay != null)
             {
                 PreviewLocalCgOverlay.Source = wpfSrc;
-                PreviewLocalCgOverlay.Opacity = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
-                PreviewLocalCgOverlay.Visibility = IsLocalCgOverlayEnabled ? Visibility.Visible : Visibility.Collapsed;
+                UpdateLocalCgPreviewVisual();
             }
             SyncLocalCgClockTimer(page);
+        }
+
+        private void StartLocalCgPreviewAnimTimer()
+        {
+            if (_localCgPreviewAnimTimer == null)
+            {
+                _localCgPreviewAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+                _localCgPreviewAnimTimer.Tick += (_, __) => UpdateLocalCgPreviewVisual();
+            }
+            if (!_localCgPreviewAnimTimer.IsEnabled)
+                _localCgPreviewAnimTimer.Start();
+            UpdateLocalCgPreviewVisual();
+        }
+
+        private void UpdateLocalCgPreviewVisual()
+        {
+            if (PreviewLocalCgOverlay == null) return;
+            double p = GetLocalCgAnimProgress();
+            double baseOp = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
+            string anim = LocalCgAnimationType ?? "None";
+
+            if (p <= 0.001 && !IsLocalCgOverlayEnabled)
+            {
+                PreviewLocalCgOverlay.Visibility = Visibility.Collapsed;
+                PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
+                PreviewLocalCgOverlay.Clip = null;
+                _localCgPreviewAnimTimer?.Stop();
+                return;
+            }
+
+            PreviewLocalCgOverlay.Visibility = Visibility.Visible;
+            PreviewLocalCgOverlay.Opacity = baseOp;
+            PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
+            PreviewLocalCgOverlay.Clip = null;
+
+            switch (anim)
+            {
+                case "Fade":
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    break;
+                case "SlideLeft":
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(-(1.0 - p) * 110.0, 0);
+                    break;
+                case "SlideRight":
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform((1.0 - p) * 110.0, 0);
+                    break;
+                case "SlideUp":
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(0, (1.0 - p) * 70.0);
+                    break;
+                case "SlideDown":
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.TranslateTransform(0, -(1.0 - p) * 70.0);
+                    break;
+                case "WipeLeft":
+                    PreviewLocalCgOverlay.Clip = new System.Windows.Media.RectangleGeometry(new Rect(0, 0, 480.0 * p, 270.0));
+                    break;
+                case "WipeRight":
+                    double w = 480.0 * p;
+                    PreviewLocalCgOverlay.Clip = new System.Windows.Media.RectangleGeometry(new Rect(480.0 - w, 0, w, 270.0));
+                    break;
+                case "ZoomIn":
+                    double sc = 0.82 + 0.18 * p;
+                    PreviewLocalCgOverlay.Opacity = baseOp * p;
+                    PreviewLocalCgOverlay.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                    PreviewLocalCgOverlay.RenderTransform = new System.Windows.Media.ScaleTransform(sc, sc);
+                    break;
+            }
+
+            if ((IsLocalCgOverlayEnabled && p >= 0.999) || (!IsLocalCgOverlayEnabled && p <= 0.001))
+            {
+                if (IsLocalCgOverlayEnabled)
+                {
+                    PreviewLocalCgOverlay.Opacity = baseOp;
+                    PreviewLocalCgOverlay.RenderTransform = System.Windows.Media.Transform.Identity;
+                    PreviewLocalCgOverlay.Clip = null;
+                }
+                _localCgPreviewAnimTimer?.Stop();
+            }
+        }
+
+        private static unsafe void BlendLocalCgAnimatedUyvy(byte* uyvyBuffer)
+        {
+            var cg = CurrentLocalCgOverlay;
+            if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
+            double p = GetLocalCgAnimProgress();
+            if (p <= 0.001) return;
+
+            string anim = LocalCgAnimationType ?? "None";
+            double op = LocalCgOpacityPercent;
+            int offsetX = 0, offsetY = 0;
+
+            if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
+                return;
+            }
+
+            switch (anim)
+            {
+                case "Fade":
+                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+                case "SlideLeft":
+                    offsetX = -(int)Math.Round((1.0 - p) * 440.0);
+                    BlendPreparedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+                case "SlideRight":
+                    offsetX = (int)Math.Round((1.0 - p) * 440.0);
+                    BlendPreparedRegionUyvy(uyvyBuffer, offsetX, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+                case "SlideUp":
+                    offsetY = (int)Math.Round((1.0 - p) * 280.0);
+                    BlendPreparedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+                case "SlideDown":
+                    offsetY = -(int)Math.Round((1.0 - p) * 280.0);
+                    BlendPreparedRegionUyvy(uyvyBuffer, 0, offsetY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+                case "WipeLeft":
+                case "WipeRight":
+                {
+                    int w = cg.Width, h = cg.Height;
+                    int xMin = anim == "WipeLeft" ? 0 : Math.Clamp((int)Math.Round(w * (1.0 - p)), 0, w);
+                    int xMax = anim == "WipeLeft" ? Math.Clamp((int)Math.Round(w * p), 0, w) : w;
+                    int opScale = (int)Math.Round(Math.Clamp(op, 0.0, 100.0) * 2.55);
+                    fixed (byte* pY = cg.Y, pU = cg.U, pV = cg.V, pA = cg.A)
+                    {
+                        for (int y = 0; y < h && y < 1080; y++)
+                        {
+                            byte* dstRow = uyvyBuffer + y * 1920 * 2;
+                            int rowOff = y * w;
+                            for (int x = xMin & ~1; x + 1 < xMax && x + 1 < 1920; x += 2)
+                            {
+                                int i0 = rowOff + x;
+                                int a0 = (pA[i0] * opScale) >> 8;
+                                int a1 = (pA[i0 + 1] * opScale) >> 8;
+                                if (a0 == 0 && a1 == 0) continue;
+                                int di = x * 2;
+                                int aAvg = (a0 + a1) >> 1;
+                                if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
+                                if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i0 + 1] * a1) / 255);
+                                if (aAvg > 0)
+                                {
+                                    int uSrc = (pU[i0] + pU[i0 + 1]) >> 1;
+                                    int vSrc = (pV[i0] + pV[i0 + 1]) >> 1;
+                                    dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
+                                    dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+                case "ZoomIn":
+                {
+                    double sc = 0.82 + 0.18 * p;
+                    double invSc = 1.0 / sc;
+                    int opScale = (int)Math.Round(Math.Clamp(op * p, 0.0, 100.0) * 2.55);
+                    int w = cg.Width, h = cg.Height;
+                    double cx = w * 0.5, cy = h * 0.5;
+                    fixed (byte* pY = cg.Y, pU = cg.U, pV = cg.V, pA = cg.A)
+                    {
+                        for (int y = 0; y < 1080; y++)
+                        {
+                            int sy = (int)((y - cy) * invSc + cy);
+                            if (sy < 0 || sy >= h) continue;
+                            byte* dstRow = uyvyBuffer + y * 1920 * 2;
+                            int rowOff = sy * w;
+                            for (int x = 0; x < 1920; x += 2)
+                            {
+                                int sx0 = (int)((x - cx) * invSc + cx);
+                                int sx1 = (int)((x + 1 - cx) * invSc + cx);
+                                if (sx0 < 0 || sx0 >= w || sx1 < 0 || sx1 >= w) continue;
+                                int i0 = rowOff + sx0;
+                                int i1 = rowOff + sx1;
+                                int a0 = (pA[i0] * opScale) >> 8;
+                                int a1 = (pA[i1] * opScale) >> 8;
+                                if (a0 == 0 && a1 == 0) continue;
+                                int di = x * 2;
+                                int aAvg = (a0 + a1) >> 1;
+                                if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
+                                if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i1] * a1) / 255);
+                                if (aAvg > 0)
+                                {
+                                    int uSrc = (pU[i0] + pU[i1]) >> 1;
+                                    int vSrc = (pV[i0] + pV[i1]) >> 1;
+                                    dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
+                                    dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+                default:
+                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    return;
+            }
+        }
+
+        private static unsafe void BlendLocalCgAnimatedBgra(byte* bgraPtr)
+        {
+            var cg = CurrentLocalCgOverlay;
+            if (cg == null || cg.Width <= 0 || cg.Height <= 0) return;
+            double p = GetLocalCgAnimProgress();
+            if (p <= 0.001) return;
+
+            string anim = LocalCgAnimationType ?? "None";
+            double op = LocalCgOpacityPercent;
+            int ox = 0, oy = 0;
+            if (p < 0.999)
+            {
+                if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * 440.0);
+                else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * 440.0);
+                else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * 280.0);
+                else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * 280.0);
+                if (anim != "None") op *= p;
+            }
+            ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, ox, oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op);
         }
 
         private void SyncLocalCgClockTimer(CgPage page)
@@ -140,7 +438,19 @@ namespace DecklinkSwitcher
             bool changed = IsLocalCgOverlayEnabled != enabled;
             if (enabled && CurrentLocalCgOverlay == null)
                 RebuildLocalCgOverlay();
-            IsLocalCgOverlayEnabled = enabled && CurrentLocalCgOverlay != null;
+
+            bool nextState = enabled && CurrentLocalCgOverlay != null;
+            if (nextState != IsLocalCgOverlayEnabled)
+            {
+                _localCgAnimFromProgress = GetLocalCgAnimProgress();
+                IsLocalCgOverlayEnabled = nextState;
+                Interlocked.Exchange(ref _localCgAnimStartTicks, Stopwatch.GetTimestamp());
+            }
+            else
+            {
+                IsLocalCgOverlayEnabled = nextState;
+            }
+
             if (changed) AsRunLogger.RecordEvent("DSK", "LOCAL_CG", IsLocalCgOverlayEnabled ? "ON" : "OFF");
 
             if (BtnToggleLocalCg != null)
@@ -150,11 +460,7 @@ namespace DecklinkSwitcher
                     ? System.Windows.Media.Color.FromRgb(0x2e, 0x7d, 0x32)
                     : System.Windows.Media.Color.FromRgb(0x42, 0x42, 0x42));
             }
-            if (PreviewLocalCgOverlay != null)
-            {
-                PreviewLocalCgOverlay.Opacity = Math.Clamp(LocalCgOpacityPercent / 100.0, 0.0, 1.0);
-                PreviewLocalCgOverlay.Visibility = IsLocalCgOverlayEnabled ? Visibility.Visible : Visibility.Collapsed;
-            }
+            StartLocalCgPreviewAnimTimer();
         }
 
         private void CmbLocalCgPages_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1603,13 +1909,9 @@ namespace DecklinkSwitcher
                 }
             }
 
-            if (IsLocalCgOverlayEnabled)
+            if (IsLocalCgActiveOrAnimating())
             {
-                var cg = CurrentLocalCgOverlay;
-                if (cg != null && cg.Width > 0 && cg.Height > 0)
-                {
-                    BlendPreparedRegionUyvy(uyvyBuffer, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, LocalCgOpacityPercent);
-                }
+                BlendLocalCgAnimatedUyvy(uyvyBuffer);
             }
 
             if (IsBreakingNewsEnabled)
@@ -1684,7 +1986,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgOverlayEnabled && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgActiveOrAnimating() && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -1731,13 +2033,9 @@ namespace DecklinkSwitcher
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
                 }
             }
-            if (IsLocalCgOverlayEnabled)
+            if (IsLocalCgActiveOrAnimating())
             {
-                var cg = CurrentLocalCgOverlay;
-                if (cg != null && cg.Width > 0 && cg.Height > 0)
-                {
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, LocalCgOpacityPercent);
-                }
+                BlendLocalCgAnimatedBgra(bgraPtr);
             }
             if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);
             if (IsTickerOverlayEnabled) BlendTickerBgra(bgraPtr);

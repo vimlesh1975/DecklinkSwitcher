@@ -60,8 +60,15 @@ namespace DecklinkSwitcher
 
     public sealed class CgPage
     {
+        public static readonly string[] AnimationTypes =
+        {
+            "None", "Fade", "SlideLeft", "SlideRight", "SlideUp", "SlideDown", "WipeLeft", "WipeRight", "ZoomIn"
+        };
+
         public string Id { get; set; } = Guid.NewGuid().ToString("N").Substring(0, 8);
         public string Name { get; set; } = "Untitled CG";
+        public string AnimationType { get; set; } = "SlideLeft";
+        public int AnimationDurationMs { get; set; } = 450;
         public List<CgElement> Elements { get; set; } = new();
 
         public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
@@ -70,6 +77,8 @@ namespace DecklinkSwitcher
         {
             Id = Guid.NewGuid().ToString("N").Substring(0, 8),
             Name = newName ?? (Name + " Copy"),
+            AnimationType = AnimationType,
+            AnimationDurationMs = AnimationDurationMs,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
     }
@@ -111,6 +120,8 @@ namespace DecklinkSwitcher
             new CgPage
             {
                 Name = "News Lower Third",
+                AnimationType = "SlideLeft",
+                AnimationDurationMs = 450,
                 Elements = new List<CgElement>
                 {
                     new CgElement { Name = "BG Bar", Kind = "Rect", X = 90, Y = 855, W = 820, H = 132, FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 12, Opacity = 0.92, BorderHex = "#38BDF8", BorderWidth = 2 },
@@ -122,6 +133,8 @@ namespace DecklinkSwitcher
             new CgPage
             {
                 Name = "Corner LIVE + Clock Bug",
+                AnimationType = "SlideDown",
+                AnimationDurationMs = 350,
                 Elements = new List<CgElement>
                 {
                     new CgElement { Name = "LIVE Pill", Kind = "Rect", X = 1600, Y = 58, W = 120, H = 52, FillHex = "#DC2626", CornerRadius = 8, Opacity = 0.96 },
@@ -133,6 +146,8 @@ namespace DecklinkSwitcher
             new CgPage
             {
                 Name = "Full-Width Breaking Banner",
+                AnimationType = "WipeLeft",
+                AnimationDurationMs = 500,
                 Elements = new List<CgElement>
                 {
                     new CgElement { Name = "Banner BG", Kind = "Rect", X = 60, Y = 910, W = 1800, H = 104, FillHex = "#0B1120", GradientHex = "#1E293B", CornerRadius = 10, Opacity = 0.94, BorderHex = "#EF4444", BorderWidth = 2 },
@@ -144,6 +159,8 @@ namespace DecklinkSwitcher
             new CgPage
             {
                 Name = "Dual Guest Nameplates",
+                AnimationType = "SlideUp",
+                AnimationDurationMs = 450,
                 Elements = new List<CgElement>
                 {
                     new CgElement { Name = "Left Pill", Kind = "Rect", X = 80, Y = 900, W = 540, H = 84, FillHex = "#0F172A", CornerRadius = 10, Opacity = 0.90, BorderHex = "#38BDF8", BorderWidth = 2 },
@@ -334,6 +351,9 @@ namespace DecklinkSwitcher
         private readonly Action<CgPage, int> _onPageChanged;
 
         private readonly ComboBox _cmbPages;
+        private readonly ComboBox _cmbAnimType;
+        private readonly TextBox _txtAnimMs;
+        private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private readonly Button _btnOnAir;
         private readonly CheckBox _chkSafeGuides;
         private readonly ListBox _lstLayers;
@@ -409,6 +429,41 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("💾 Export PNG", 14, 116, 144, (_, __) => ExportPng()));
             topBar.Children.Add(Btn("📂 Import JSON", 51, 65, 85, (_, __) => ImportJson()));
             topBar.Children.Add(Btn("⬇ Save JSON", 51, 65, 85, (_, __) => ExportJson()));
+
+            topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
+            _cmbAnimType = new ComboBox { Width = 100, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
+            foreach (var at in CgPage.AnimationTypes) _cmbAnimType.Items.Add(at);
+            _cmbAnimType.SelectionChanged += (_, __) =>
+            {
+                if (_updatingUi || _cmbAnimType.SelectedItem == null) return;
+                CurrentPage.AnimationType = _cmbAnimType.SelectedItem.ToString() ?? "SlideLeft";
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            };
+            topBar.Children.Add(_cmbAnimType);
+
+            _txtAnimMs = new TextBox
+            {
+                Width = 48, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11,
+                VerticalContentAlignment = VerticalAlignment.Center, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(12, 16, 25)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                ToolTip = "Animation duration in milliseconds (150 - 2000)"
+            };
+            _txtAnimMs.TextChanged += (_, __) =>
+            {
+                if (_updatingUi) return;
+                if (int.TryParse(_txtAnimMs.Text.Trim(), out int ms))
+                {
+                    CurrentPage.AnimationDurationMs = Math.Clamp(ms, 150, 2000);
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                }
+            };
+            topBar.Children.Add(_txtAnimMs);
+            topBar.Children.Add(new TextBlock { Text = "ms", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation()));
 
             _chkSafeGuides = new CheckBox
             {
@@ -562,6 +617,10 @@ namespace DecklinkSwitcher
             }
             if (_selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
                 _lstLayers.SelectedIndex = (CurrentPage.Elements.Count - 1) - _selectedElementIdx;
+            if (_cmbAnimType != null)
+                _cmbAnimType.SelectedItem = CgPage.AnimationTypes.Contains(CurrentPage.AnimationType) ? CurrentPage.AnimationType : "SlideLeft";
+            if (_txtAnimMs != null)
+                _txtAnimMs.Text = Math.Clamp(CurrentPage.AnimationDurationMs > 0 ? CurrentPage.AnimationDurationMs : 450, 150, 2000).ToString();
             _updatingUi = false;
 
             RenderCanvasPreview();
@@ -579,6 +638,78 @@ namespace DecklinkSwitcher
         {
             using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
             _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(bmp);
+        }
+
+        private void RunTestAnimation()
+        {
+            _testAnimTimer?.Stop();
+            string anim = CurrentPage.AnimationType ?? "SlideLeft";
+            int durMs = Math.Clamp(CurrentPage.AnimationDurationMs > 0 ? CurrentPage.AnimationDurationMs : 450, 150, 2000);
+            if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                _imgRender.Opacity = 1.0;
+                _imgRender.RenderTransform = Transform.Identity;
+                _imgRender.Clip = null;
+                return;
+            }
+
+            long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            _testAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _testAnimTimer.Tick += (_, __) =>
+            {
+                double elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
+                double p = 1.0 - Math.Pow(1.0 - t, 3.0); // cubic ease-out
+
+                _imgRender.Opacity = 1.0;
+                _imgRender.RenderTransform = Transform.Identity;
+                _imgRender.Clip = null;
+
+                switch (anim)
+                {
+                    case "Fade":
+                        _imgRender.Opacity = p;
+                        break;
+                    case "SlideLeft":
+                        _imgRender.Opacity = p;
+                        _imgRender.RenderTransform = new TranslateTransform(-(1.0 - p) * (CanvasW * 0.25), 0);
+                        break;
+                    case "SlideRight":
+                        _imgRender.Opacity = p;
+                        _imgRender.RenderTransform = new TranslateTransform((1.0 - p) * (CanvasW * 0.25), 0);
+                        break;
+                    case "SlideUp":
+                        _imgRender.Opacity = p;
+                        _imgRender.RenderTransform = new TranslateTransform(0, (1.0 - p) * (CanvasH * 0.25));
+                        break;
+                    case "SlideDown":
+                        _imgRender.Opacity = p;
+                        _imgRender.RenderTransform = new TranslateTransform(0, -(1.0 - p) * (CanvasH * 0.25));
+                        break;
+                    case "WipeLeft":
+                        _imgRender.Clip = new RectangleGeometry(new Rect(0, 0, CanvasW * p, CanvasH));
+                        break;
+                    case "WipeRight":
+                        double w = CanvasW * p;
+                        _imgRender.Clip = new RectangleGeometry(new Rect(CanvasW - w, 0, w, CanvasH));
+                        break;
+                    case "ZoomIn":
+                        double sc = 0.82 + 0.18 * p;
+                        _imgRender.Opacity = p;
+                        _imgRender.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+                        _imgRender.RenderTransform = new ScaleTransform(sc, sc);
+                        break;
+                }
+
+                if (t >= 1.0)
+                {
+                    _testAnimTimer?.Stop();
+                    _imgRender.Opacity = 1.0;
+                    _imgRender.RenderTransform = Transform.Identity;
+                    _imgRender.Clip = null;
+                }
+            };
+            _testAnimTimer.Start();
         }
 
         private void RedrawSelectionOverlay()
