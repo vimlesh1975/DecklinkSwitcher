@@ -37,6 +37,7 @@ namespace DecklinkSwitcher
         public int CurrentIndex { get; private set; }
         public bool HasSlides => SlideCount > 0;
         public bool IsLoading { get; private set; }
+        public string LastError { get; private set; } = "";
 
         public bool FillMode { get; private set; }
         public bool Loop { get; private set; } = true;
@@ -130,6 +131,11 @@ namespace DecklinkSwitcher
             }, null, ms, ms);
         }
 
+        private static readonly HashSet<string> SupportedPptExts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pptx", ".ppt", ".ppsx", ".pps", ".odp"
+        };
+
         public async Task<bool> LoadPathAsync(string path, int initialIndex = 0)
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
@@ -143,6 +149,9 @@ namespace DecklinkSwitcher
                 if (string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase))
                     return await LoadPdfAsync(path, initialIndex).ConfigureAwait(false);
 
+                if (SupportedPptExts.Contains(ext))
+                    return await LoadPowerPointAsync(path, initialIndex).ConfigureAwait(false);
+
                 if (SupportedImageExts.Contains(ext))
                     return await LoadImagesAsync(new[] { path }, 0, Path.GetFileName(path), path).ConfigureAwait(false);
             }
@@ -150,11 +159,160 @@ namespace DecklinkSwitcher
             return false;
         }
 
-        public async Task<bool> LoadPdfAsync(string pdfPath, int initialIndex = 0)
+        public async Task<bool> LoadPowerPointAsync(string pptPath, int initialIndex = 0)
+        {
+            if (string.IsNullOrWhiteSpace(pptPath) || !File.Exists(pptPath)) return false;
+
+            CancellationToken ct = ResetLoadState();
+            LastError = "";
+            IsLoading = true;
+            OnDeckChanged?.Invoke();
+
+            try
+            {
+                string? pdfPath = await ConvertPresentationToPdfAsync(pptPath, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested || _disposed) return false;
+                if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath))
+                {
+                    IsLoading = false;
+                    if (string.IsNullOrWhiteSpace(LastError))
+                        LastError = "Could not convert PowerPoint file. Install Microsoft PowerPoint or LibreOffice, or export as PDF.";
+                    OnDeckChanged?.Invoke();
+                    return false;
+                }
+
+                return await LoadPdfAsync(pdfPath, initialIndex, Path.GetFileName(pptPath), pptPath).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                LastError = $"PowerPoint load failed: {ex.Message}";
+                IsLoading = false;
+                OnDeckChanged?.Invoke();
+                return false;
+            }
+        }
+
+        private async Task<string?> ConvertPresentationToPdfAsync(string pptPath, CancellationToken ct)
+        {
+            string fullPath = Path.GetFullPath(pptPath);
+            var fi = new FileInfo(fullPath);
+            string cacheDir = Path.Combine(Path.GetTempPath(), "DecklinkSwitcher_SlideCache");
+            Directory.CreateDirectory(cacheDir);
+
+            string hashInput = $"{fullPath}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}";
+            string hashHex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hashInput)))[..16];
+            string cachedPdf = Path.Combine(cacheDir, $"{hashHex}.pdf");
+
+            if (File.Exists(cachedPdf) && new FileInfo(cachedPdf).Length > 100)
+                return cachedPdf;
+
+            // 1. Try Microsoft PowerPoint COM (native fidelity, installed on Windows with Office)
+            string? comErr = null;
+            bool comOk = await Task.Run(() =>
+            {
+                bool ok = false;
+                Exception? threadEx = null;
+                var sta = new Thread(() =>
+                {
+                    object? ppAppObj = null;
+                    object? presentationsObj = null;
+                    object? presObj = null;
+                    try
+                    {
+                        var ppType = Type.GetTypeFromProgID("PowerPoint.Application");
+                        if (ppType == null) return;
+                        ppAppObj = Activator.CreateInstance(ppType);
+                        if (ppAppObj == null) return;
+
+                        dynamic ppApp = ppAppObj;
+                        presentationsObj = ppApp.Presentations;
+                        dynamic presentations = presentationsObj;
+                        // Open(FileName, ReadOnly=msoTrue(-1), Untitled=msoFalse(0), WithWindow=msoFalse(0))
+                        presObj = presentations.Open(fullPath, -1, 0, 0);
+                        dynamic pres = presObj;
+                        // ppSaveAsPDF = 32
+                        pres.SaveAs(cachedPdf, 32);
+                        ok = File.Exists(cachedPdf) && new FileInfo(cachedPdf).Length > 100;
+                    }
+                    catch (Exception ex)
+                    {
+                        threadEx = ex;
+                    }
+                    finally
+                    {
+                        try { if (presObj != null) ((dynamic)presObj).Close(); } catch { }
+                        try { if (ppAppObj != null) ((dynamic)ppAppObj).Quit(); } catch { }
+                        try { if (presObj != null) Marshal.FinalReleaseComObject(presObj); } catch { }
+                        try { if (presentationsObj != null) Marshal.FinalReleaseComObject(presentationsObj); } catch { }
+                        try { if (ppAppObj != null) Marshal.FinalReleaseComObject(ppAppObj); } catch { }
+                    }
+                });
+                sta.SetApartmentState(ApartmentState.STA);
+                sta.IsBackground = true;
+                sta.Start();
+                sta.Join(TimeSpan.FromSeconds(45));
+                if (threadEx != null) comErr = threadEx.Message;
+                return ok;
+            }, ct).ConfigureAwait(false);
+
+            if (comOk && File.Exists(cachedPdf))
+                return cachedPdf;
+
+            // 2. Fallback: LibreOffice headless conversion
+            string? soffice = FindLibreOfficeExe();
+            if (!string.IsNullOrWhiteSpace(soffice))
+            {
+                string tmpOutDir = Path.Combine(cacheDir, $"lo_{hashHex}");
+                Directory.CreateDirectory(tmpOutDir);
+                try
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = soffice,
+                        Arguments = $"--headless --norestore --convert-to pdf --outdir \"{tmpOutDir}\" \"{fullPath}\"",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    using var proc = System.Diagnostics.Process.Start(psi);
+                    if (proc != null)
+                    {
+                        using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } });
+                        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+                    }
+                    string expected = Path.Combine(tmpOutDir, Path.GetFileNameWithoutExtension(fullPath) + ".pdf");
+                    if (File.Exists(expected))
+                    {
+                        File.Copy(expected, cachedPdf, true);
+                        try { Directory.Delete(tmpOutDir, true); } catch { }
+                        return cachedPdf;
+                    }
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrWhiteSpace(comErr))
+                LastError = $"PowerPoint conversion failed: {comErr}";
+            return null;
+        }
+
+        private static string? FindLibreOfficeExe()
+        {
+            string[] candidates =
+            {
+                @"C:\Program Files\LibreOffice\program\soffice.exe",
+                @"C:\Program Files (x86)\LibreOffice\program\soffice.exe"
+            };
+            foreach (string c in candidates)
+                if (File.Exists(c)) return c;
+            return null;
+        }
+
+        public async Task<bool> LoadPdfAsync(string pdfPath, int initialIndex = 0, string? displayTitle = null, string? originalSourcePath = null)
         {
             if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath)) return false;
 
             CancellationToken ct = ResetLoadState();
+            LastError = "";
             IsLoading = true;
             OnDeckChanged?.Invoke();
 
@@ -173,8 +331,8 @@ namespace DecklinkSwitcher
                     _cacheOrder.Clear();
                     _thumbCache.Clear();
                     IsPdf = true;
-                    SourcePath = pdfPath;
-                    DeckTitle = Path.GetFileName(pdfPath);
+                    SourcePath = string.IsNullOrWhiteSpace(originalSourcePath) ? pdfPath : originalSourcePath;
+                    DeckTitle = string.IsNullOrWhiteSpace(displayTitle) ? Path.GetFileName(pdfPath) : displayTitle;
                     SlideCount = count;
                     CurrentIndex = count > 0 ? Math.Clamp(initialIndex, 0, count - 1) : 0;
                 }
@@ -712,7 +870,7 @@ namespace DecklinkSwitcher
                 return btn;
             }
 
-            toolbar.Children.Add(MakeBtn("📄 Open PDF...", 29, 78, 216, async (_, __) => await OpenPdfAsync(), "Load a multi-page PDF presentation"));
+            toolbar.Children.Add(MakeBtn("📄 Open PDF / PPTX...", 29, 78, 216, async (_, __) => await OpenPdfAsync(), "Load a PDF or PowerPoint (.pptx / .ppt) presentation"));
             toolbar.Children.Add(MakeBtn("📁 Open Folder...", 14, 116, 144, async (_, __) => await OpenFolderAsync(), "Load all images from a folder"));
             toolbar.Children.Add(MakeBtn("🖼 Open Images...", 51, 65, 85, async (_, __) => await OpenImagesAsync(), "Select one or more slide image files"));
 
@@ -974,13 +1132,16 @@ namespace DecklinkSwitcher
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Select PDF Presentation",
-                Filter = "PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
+                Title = "Select PowerPoint (.pptx/.ppt) or PDF Presentation",
+                Filter = "Presentations (*.pptx;*.ppt;*.ppsx;*.pdf)|*.pptx;*.ppt;*.ppsx;*.pdf|PowerPoint (*.pptx;*.ppt;*.ppsx)|*.pptx;*.ppt;*.ppsx|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) == true)
             {
-                await _deck.LoadPdfAsync(dlg.FileName, 0);
-                _onPersistSettings();
+                bool ok = await _deck.LoadPathAsync(dlg.FileName, 0);
+                if (!ok && !string.IsNullOrWhiteSpace(_deck.LastError))
+                    MessageBox.Show(this, _deck.LastError, "Slide Deck", MessageBoxButton.OK, MessageBoxImage.Warning);
+                else
+                    _onPersistSettings();
             }
         }
 

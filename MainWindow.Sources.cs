@@ -4932,14 +4932,14 @@ namespace DecklinkSwitcher
                 };
                 var btnLoadPdf = new System.Windows.Controls.Button
                 {
-                    Content = "📄 PDF",
+                    Content = "📄 PDF/PPTX",
                     Height = 24,
-                    FontSize = 10.5,
+                    FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
                     Foreground = System.Windows.Media.Brushes.White,
                     Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = "Load a PDF presentation (or use 📑 Slides... for image folders)"
+                    ToolTip = "Load a PowerPoint (.pptx/.ppt) or PDF presentation (or use 📑 Slides... for image folders)"
                 };
                 System.Windows.Controls.Grid.SetColumn(btnOpenDeck, 0);
                 System.Windows.Controls.Grid.SetColumn(btnLoadPdf, 2);
@@ -5027,13 +5027,16 @@ namespace DecklinkSwitcher
                 {
                     var dlg = new Microsoft.Win32.OpenFileDialog
                     {
-                        Title = "Select PDF Presentation or Slide Image",
-                        Filter = "PDF & Slide Images (*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
+                        Title = "Select PowerPoint (.pptx/.ppt), PDF, or Slide Image",
+                        Filter = "Presentations & Images (*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PowerPoint (*.pptx;*.ppt;*.ppsx)|*.pptx;*.ppt;*.ppsx|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
                     };
                     if (dlg.ShowDialog(this) == true)
                     {
-                        await deck.LoadPathAsync(dlg.FileName, 0);
-                        syncDeckCfg(true);
+                        bool ok = await deck.LoadPathAsync(dlg.FileName, 0);
+                        if (!ok && !string.IsNullOrWhiteSpace(deck.LastError))
+                            System.Windows.MessageBox.Show(this, deck.LastError, "Slides Source", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        else
+                            syncDeckCfg(true);
                     }
                 };
 
