@@ -345,6 +345,7 @@ namespace DecklinkSwitcher
 
         private readonly List<CgPage> _pages;
         private int _pageIndex;
+        private string? _currentShowFilePath;
         private int _selectedElementIdx = -1;
         private readonly HashSet<int> _selectedIndices = new();
         private readonly List<(int Index, double OrigX, double OrigY)> _dragOrigins = new();
@@ -430,9 +431,11 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage()));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage()));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
-            topBar.Children.Add(Btn("💾 Export PNG", 14, 116, 144, (_, __) => ExportPng()));
-            topBar.Children.Add(Btn("📂 Load / Import", 51, 65, 85, (_, __) => ImportJson()));
-            topBar.Children.Add(Btn("💾 Save All", 37, 99, 235, (_, __) => ExportAllPagesJson()));
+            topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile()));
+            topBar.Children.Add(Btn("📂 Open", 51, 65, 85, (_, __) => ImportJson()));
+            topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile()));
+            topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs()));
+            topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng()));
 
             topBar.Children.Add(new TextBlock { Text = "Anim:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
             _cmbAnimType = new ComboBox { Width = 100, Height = 28, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
@@ -955,6 +958,13 @@ namespace DecklinkSwitcher
                 e.Handled = true;
                 return;
             }
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == Key.S)
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) SaveShowFileAs();
+                else SaveShowFile();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape)
             {
                 _selectedIndices.Clear();
@@ -1391,24 +1401,83 @@ namespace DecklinkSwitcher
             bmp.Save(dlg.FileName, ImageFormat.Png);
         }
 
-        private void ExportAllPagesJson()
+        private void UpdateDesignerTitle()
+        {
+            string fileLabel = string.IsNullOrWhiteSpace(_currentShowFilePath)
+                ? "Unsaved Show"
+                : System.IO.Path.GetFileName(_currentShowFilePath);
+            Title = $"Local CG Designer (1920×1080) — {fileLabel}";
+        }
+
+        private void NewShowFile()
+        {
+            var confirm = MessageBox.Show(
+                this,
+                "Start a new blank CG show file?\nAny unsaved changes to the current pages will be replaced.",
+                "New CG Show File",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            _currentShowFilePath = null;
+            _pages.Clear();
+            _pages.Add(new CgPage { Name = "CG Page 1", AnimationType = "SlideLeft", AnimationDurationMs = 450 });
+            _pageIndex = 0;
+            _selectedIndices.Clear();
+            _selectedElementIdx = -1;
+            UpdateDesignerTitle();
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
+        private void SaveShowFile()
+        {
+            if (string.IsNullOrWhiteSpace(_currentShowFilePath))
+            {
+                SaveShowFileAs();
+                return;
+            }
+            try
+            {
+                File.WriteAllText(_currentShowFilePath, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
+                LocalCgStore.SavePages(_pages);
+                UpdateDesignerTitle();
+                MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{_currentShowFilePath}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Failed to save file: {ex.Message}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void SaveShowFileAs()
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Save All CG Pages (Show File)",
+                Title = "Save CG Show As (All Pages)",
                 Filter = "CG Show — All Pages (*.cgshow.json)|*.cgshow.json|JSON (*.json)|*.json",
-                FileName = $"LocalCG_Show_{DateTime.Now:yyyyMMdd_HHmm}.cgshow.json"
+                FileName = string.IsNullOrWhiteSpace(_currentShowFilePath)
+                    ? $"LocalCG_Show_{DateTime.Now:yyyyMMdd_HHmm}.cgshow.json"
+                    : System.IO.Path.GetFileName(_currentShowFilePath)
             };
+            if (!string.IsNullOrWhiteSpace(_currentShowFilePath))
+            {
+                string? dir = System.IO.Path.GetDirectoryName(_currentShowFilePath);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+            }
             if (dlg.ShowDialog(this) != true) return;
-            File.WriteAllText(dlg.FileName, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
-            MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{dlg.FileName}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+            _currentShowFilePath = dlg.FileName;
+            File.WriteAllText(_currentShowFilePath, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
+            LocalCgStore.SavePages(_pages);
+            UpdateDesignerTitle();
+            MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{_currentShowFilePath}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         private void ImportJson()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Recall CG Show (All Pages) or Import Single CG Page",
+                Title = "Open CG Show (All Pages) or Import Single CG Page",
                 Filter = "CG Files (*.cgshow.json;*.cg.json;*.json)|*.cgshow.json;*.cg.json;*.json|All Files (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
@@ -1427,7 +1496,7 @@ namespace DecklinkSwitcher
                     var choice = MessageBox.Show(
                         this,
                         $"Found {loadedList.Count} CG page(s) in file.\n\n• Click YES to replace all current pages with this saved show.\n• Click NO to append these pages to your current list.\n• Click CANCEL to abort.",
-                        "Recall CG Show",
+                        "Open CG Show",
                         MessageBoxButton.YesNoCancel,
                         MessageBoxImage.Question);
 
@@ -1437,6 +1506,8 @@ namespace DecklinkSwitcher
                         _pages.Clear();
                         _pages.AddRange(loadedList);
                         _pageIndex = 0;
+                        _currentShowFilePath = dlg.FileName;
+                        UpdateDesignerTitle();
                     }
                     else
                     {
