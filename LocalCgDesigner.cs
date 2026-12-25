@@ -1543,8 +1543,9 @@ namespace DecklinkSwitcher
 
             var root = new DockPanel { Margin = new Thickness(10) };
 
-            // TOP BAR
-            var topBar = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center };
+            // TOP BAR: Fixed top-left ON AIR / All Off buttons + wrapping toolbar on the right
+            var topBarDock = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var topBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             Button Btn(string label, byte r, byte g, byte b, RoutedEventHandler click)
             {
                 var btn = new Button
@@ -1557,6 +1558,34 @@ namespace DecklinkSwitcher
                 btn.Click += click;
                 return btn;
             }
+
+            var fixedLeftAirPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            _btnOnAir = Btn("PAGE: OFF", 66, 66, 66, (_, __) =>
+            {
+                bool cur = _getPageOnAir(CurrentPage.Id);
+                _setPageOnAir(CurrentPage.Id, !cur);
+                RefreshPageDropdown();
+                UpdateOnAirButton();
+            });
+            _btnOnAir.FontWeight = FontWeights.Black;
+            fixedLeftAirPanel.Children.Add(_btnOnAir);
+
+            _btnAllOff = Btn("✕ All Off", 153, 27, 27, (_, __) =>
+            {
+                _clearAllOnAir();
+                RefreshPageDropdown();
+                UpdateOnAirButton();
+            });
+            _btnAllOff.ToolTip = "Take all ON AIR CG pages off air";
+            fixedLeftAirPanel.Children.Add(_btnAllOff);
+
+            DockPanel.SetDock(fixedLeftAirPanel, Dock.Left);
+            topBarDock.Children.Add(fixedLeftAirPanel);
 
             topBar.Children.Add(new TextBlock { Text = "CG Page:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontWeight = FontWeights.Bold, FontSize = 11.5 });
             _cmbPages = new ComboBox { Width = 195, Height = 28, Margin = new Thickness(0, 0, 6, 4), FontSize = 11.5 };
@@ -1701,27 +1730,9 @@ namespace DecklinkSwitcher
             _chkLivePgm.Unchecked += (_, __) => SetLivePgmBackgroundEnabled(false);
             topBar.Children.Add(_chkLivePgm);
 
-            _btnOnAir = Btn("PAGE: OFF", 66, 66, 66, (_, __) =>
-            {
-                bool cur = _getPageOnAir(CurrentPage.Id);
-                _setPageOnAir(CurrentPage.Id, !cur);
-                RefreshPageDropdown();
-                UpdateOnAirButton();
-            });
-            _btnOnAir.FontWeight = FontWeights.Black;
-            topBar.Children.Add(_btnOnAir);
-
-            _btnAllOff = Btn("✕ All Off", 153, 27, 27, (_, __) =>
-            {
-                _clearAllOnAir();
-                RefreshPageDropdown();
-                UpdateOnAirButton();
-            });
-            _btnAllOff.ToolTip = "Take all ON AIR CG pages off air";
-            topBar.Children.Add(_btnAllOff);
-
-            DockPanel.SetDock(topBar, Dock.Top);
-            root.Children.Add(topBar);
+            topBarDock.Children.Add(topBar);
+            DockPanel.SetDock(topBarDock, Dock.Top);
+            root.Children.Add(topBarDock);
 
             // MAIN 3-COLUMN WORKSPACE
             var body = new Grid();
