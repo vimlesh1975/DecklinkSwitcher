@@ -17,6 +17,12 @@ namespace DecklinkSwitcher
         
         public string OutputDevice { get; set; } = "";
         public string OutputVideoFormat { get; set; } = "1080i 50";
+        public string Aux1Device { get; set; } = "";
+        public string Aux1Format { get; set; } = "1080i 50";
+        public string Aux1Source { get; set; } = "PGM";
+        public string Aux2Device { get; set; } = "";
+        public string Aux2Format { get; set; } = "1080i 50";
+        public string Aux2Source { get; set; } = "Multiviewer";
         public System.Collections.Generic.Dictionary<string, string> InputDevices { get; set; } = new();
         public System.Collections.Generic.Dictionary<string, string> InputVideoFormats { get; set; } = new();
         public System.Collections.Generic.Dictionary<string, double> InputAudioLevels { get; set; } = new();

@@ -2077,6 +2077,197 @@ namespace DecklinkSwitcher
         }
 
 
+        private bool _updatingAuxUi = false;
+        private volatile string[] _cachedAuxGridSources = Array.Empty<string>();
+
+        private void InitializeAuxOutputSelectors(System.Collections.Generic.List<DeckLinkDeviceInfo> devices, string[] outFormats, AppSettings settings)
+        {
+            _updatingAuxUi = true;
+            try
+            {
+                void SetupSlot(
+                    System.Windows.Controls.ComboBox? cmbDev,
+                    System.Windows.Controls.ComboBox? cmbFmt,
+                    System.Windows.Controls.ComboBox? cmbSrc,
+                    string savedDev,
+                    string savedFmt,
+                    string savedSrc,
+                    DeckLinkAuxOutput aux)
+                {
+                    if (cmbDev != null)
+                    {
+                        cmbDev.ItemsSource = new System.Collections.Generic.List<DeckLinkDeviceInfo>(devices);
+                        int idx = !string.IsNullOrWhiteSpace(savedDev) ? devices.FindIndex(d => d.DisplayName == savedDev) : -1;
+                        cmbDev.SelectedIndex = idx >= 0 ? idx : 0;
+                    }
+                    if (cmbFmt != null)
+                    {
+                        cmbFmt.ItemsSource = outFormats;
+                        string fmt = string.IsNullOrWhiteSpace(savedFmt) ? "1080i 50" : savedFmt;
+                        cmbFmt.SelectedItem = Array.IndexOf(outFormats, fmt) >= 0 ? fmt : "1080i 50";
+                    }
+                    if (cmbSrc != null)
+                    {
+                        string src = string.IsNullOrWhiteSpace(savedSrc) ? DeckLinkAuxOutputManager.SourcePgm : savedSrc;
+                        aux.SourceKey = src;
+                        PopulateAuxSourceCombo(cmbSrc, src);
+                    }
+                }
+
+                SetupSlot(CmbAux1Device, CmbAux1Format, CmbAux1Source, settings.Aux1Device, settings.Aux1Format, settings.Aux1Source, DeckLinkAuxOutputManager.Aux1);
+                SetupSlot(CmbAux2Device, CmbAux2Format, CmbAux2Source, settings.Aux2Device, settings.Aux2Format, settings.Aux2Source, DeckLinkAuxOutputManager.Aux2);
+            }
+            finally { _updatingAuxUi = false; }
+
+            DeckLinkAuxOutputManager.MultiviewInfoProvider = GetAuxMultiviewInfo;
+        }
+
+        private void PopulateAuxSourceCombo(System.Windows.Controls.ComboBox cmb, string current)
+        {
+            cmb.Items.Clear();
+            cmb.Items.Add(DeckLinkAuxOutputManager.SourcePgm);
+            cmb.Items.Add(OutputManager.CleanFeedSourceKey);
+            cmb.Items.Add(DeckLinkAuxOutputManager.SourceMultiviewer);
+            var srcs = BuildIsoSelectableSourceList();
+            _cachedAuxGridSources = srcs.ToArray();
+            foreach (var s in srcs)
+            {
+                if (!string.IsNullOrWhiteSpace(s))
+                    cmb.Items.Add(s);
+            }
+            cmb.SelectedItem = current;
+            if (cmb.SelectedIndex < 0 && cmb.Items.Count > 0)
+                cmb.SelectedIndex = 0;
+        }
+
+        private string ResolveActiveSourceDisplayName(int srcType, DeckLinkDevice? dl, ScreenInputViewModel? scr, WebcamInputViewModel? cam, DynamicExtraSource? extra)
+        {
+            return srcType switch
+            {
+                0 => dl?._roleName ?? "",
+                1 => "Color Bars",
+                2 => "Matte",
+                3 => "Local Video",
+                4 => scr?.DisplayName ?? "Screen",
+                5 => cam?.DisplayName ?? "Webcam",
+                6 => "YouTube Live",
+                7 => "NDI Source",
+                8 => extra?.Config.Name ?? "",
+                9 => "Zoom / Call",
+                10 => "YouTube Live",
+                11 => "SRT Input",
+                12 => "Instant Replay",
+                13 => "Spout2 Input",
+                14 => "OMT Input",
+                _ => ""
+            };
+        }
+
+        private (string PgmName, string PvwName, string[] GridSources) GetAuxMultiviewInfo()
+        {
+            string pgm = ResolveActiveSourceDisplayName(_activeSourceType, _activeInput, _activeScreen, _activeWebcam, _activeExtraSource);
+            string pvw = _isPvwModeEnabled
+                ? ResolveActiveSourceDisplayName(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwExtraSource)
+                : "";
+            return (pgm, pvw, _cachedAuxGridSources);
+        }
+
+        private void CmbAux1Source_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbAux1Source == null) return;
+            _updatingAuxUi = true;
+            try { PopulateAuxSourceCombo(CmbAux1Source, CmbAux1Source.SelectedItem?.ToString() ?? DeckLinkAuxOutputManager.Aux1.SourceKey); }
+            finally { _updatingAuxUi = false; }
+        }
+
+        private void CmbAux2Source_DropDownOpened(object? sender, EventArgs e)
+        {
+            if (CmbAux2Source == null) return;
+            _updatingAuxUi = true;
+            try { PopulateAuxSourceCombo(CmbAux2Source, CmbAux2Source.SelectedItem?.ToString() ?? DeckLinkAuxOutputManager.Aux2.SourceKey); }
+            finally { _updatingAuxUi = false; }
+        }
+
+        private void CmbAux1Source_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingAuxUi || CmbAux1Source?.SelectedItem is not string src) return;
+            DeckLinkAuxOutputManager.Aux1.SourceKey = src;
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
+            if (IsLoaded && !_isLoadingSettings) SaveCurrentSettings();
+            if (DeckLinkAuxOutputManager.Aux1.IsRunning && TxtStatus != null)
+                TxtStatus.Text = $"AUX 1 switched live to: {src}";
+        }
+
+        private void CmbAux2Source_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingAuxUi || CmbAux2Source?.SelectedItem is not string src) return;
+            DeckLinkAuxOutputManager.Aux2.SourceKey = src;
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
+            if (IsLoaded && !_isLoadingSettings) SaveCurrentSettings();
+            if (DeckLinkAuxOutputManager.Aux2.IsRunning && TxtStatus != null)
+                TxtStatus.Text = $"AUX 2 switched live to: {src}";
+        }
+
+        private void BtnAux1Start_Click(object sender, RoutedEventArgs e)
+            => ToggleAuxOutputSlot(DeckLinkAuxOutputManager.Aux1, CmbAux1Device, CmbAux1Format, CmbAux1Source, BtnAux1Start);
+
+        private void BtnAux2Start_Click(object sender, RoutedEventArgs e)
+            => ToggleAuxOutputSlot(DeckLinkAuxOutputManager.Aux2, CmbAux2Device, CmbAux2Format, CmbAux2Source, BtnAux2Start);
+
+        private void ToggleAuxOutputSlot(
+            DeckLinkAuxOutput aux,
+            System.Windows.Controls.ComboBox? cmbDev,
+            System.Windows.Controls.ComboBox? cmbFmt,
+            System.Windows.Controls.ComboBox? cmbSrc,
+            System.Windows.Controls.Button? btn)
+        {
+            if (aux.IsRunning)
+            {
+                aux.Stop();
+                if (cmbDev != null) cmbDev.IsEnabled = true;
+                if (cmbFmt != null) cmbFmt.IsEnabled = true;
+                if (btn != null) ApplyOutputButtonStyle(btn, false, $"■ STOP {aux.Label}", $"START {aux.Label}");
+                if (TxtStatus != null) TxtStatus.Text = $"{aux.Label} stopped.";
+                return;
+            }
+
+            if (cmbDev?.SelectedItem is not DeckLinkDeviceInfo dev || dev.Index < 0)
+            {
+                System.Windows.MessageBox.Show($"Please select a spare DeckLink output port for {aux.Label}.", aux.Label, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (CmbOutput?.SelectedItem is DeckLinkDeviceInfo pgmOut && pgmOut.Index == dev.Index && _activeOutput != null)
+            {
+                System.Windows.MessageBox.Show($"'{dev.DisplayName}' is already in use by Primary PGM Output. Select a different DeckLink port.", aux.Label, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (DeckLinkAuxOutputManager.IsDeviceIndexInUse(dev.Index, excludeSlot: aux.SlotIndex))
+            {
+                System.Windows.MessageBox.Show($"'{dev.DisplayName}' is already in use by another Aux output.", aux.Label, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string fmtStr = cmbFmt?.SelectedItem?.ToString() ?? "1080i 50";
+            string srcKey = cmbSrc?.SelectedItem?.ToString() ?? DeckLinkAuxOutputManager.SourcePgm;
+            _cachedAuxGridSources = BuildIsoSelectableSourceList().ToArray();
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
+            DeckLinkAuxOutputManager.MultiviewInfoProvider = GetAuxMultiviewInfo;
+
+            if (!aux.Start(dev.Index, dev.DisplayName, ParseDisplayMode(fmtStr), srcKey, out string err))
+            {
+                System.Windows.MessageBox.Show($"Failed to start {aux.Label} on '{dev.DisplayName}':\n{err}", aux.Label, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (cmbDev != null) cmbDev.IsEnabled = false;
+            if (cmbFmt != null) cmbFmt.IsEnabled = false;
+            if (btn != null) ApplyOutputButtonStyle(btn, true, $"■ STOP {aux.Label}", $"START {aux.Label}");
+            SaveCurrentSettings();
+            if (TxtStatus != null) TxtStatus.Text = $"{aux.Label} live on {dev.DisplayName} ({fmtStr}) ← {srcKey}";
+        }
+
         public static void OutputProgramAudioAndVideo(IntPtr modifiedAudioBuffer, uint audioSampleCount, byte[] uyvyBytes, bool writeSystemAudio = true)
             => OutputManager.OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes, writeSystemAudio);
 

@@ -44,7 +44,8 @@ namespace DecklinkSwitcher
                 || (MainWindow.NdiOut.IsRunning && !MainWindow.NdiOut.FillKeyAlphaMode && NdiCleanFeed)
                 || (MainWindow.OmtOut.IsRunning && !MainWindow.OmtOut.FillKeyAlphaMode && OmtCleanFeed)
                 || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
-                || (MainWindow.YtStreamer2.IsStreaming && string.Equals(MainWindow.Yt2SourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase));
+                || (MainWindow.YtStreamer2.IsStreaming && string.Equals(MainWindow.Yt2SourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
+                || DeckLinkAuxOutputManager.NeedsCleanFeed();
         }
 
         public static unsafe void CaptureCleanFeedSnapshot(byte* uyvyBuffer)
@@ -75,6 +76,7 @@ namespace DecklinkSwitcher
             try { OmtOut.Stop(); } catch { }
             try { UdpOut.Stop(); } catch { }
             try { HlsOut.Stop(); } catch { }
+            try { DeckLinkAuxOutputManager.StopAll(); } catch { }
             try { ReplayEngine.Dispose(); } catch { }
         }
 
@@ -93,6 +95,7 @@ namespace DecklinkSwitcher
                 || MainWindow.ReplayEngine.IsBuffering
                 || MainWindow.SrtOut.IsStreaming
                 || MainWindow.IsFullscreenPreviewActive
+                || DeckLinkAuxOutputManager.HasAnyRunning()
                 || CallReturnBridge.HasAnyActivePublisher();
         }
 
@@ -169,6 +172,8 @@ namespace DecklinkSwitcher
 
             if (MainWindow.VirtualCamOut.IsRunning && uyvyBytes != null) MainWindow.VirtualCamOut.PushFrame(uyvyBytes);
             if (MainWindow.SpoutOut.IsRunning && uyvyBytes != null) MainWindow.SpoutOut.PushFrame(uyvyBytes);
+            if (DeckLinkAuxOutputManager.HasAnyRunning() && uyvyBytes != null)
+                DeckLinkAuxOutputManager.PushProgramTick(uyvyBytes, modifiedAudioBuffer, audioSampleCount);
             PushFullscreenPreviewFrame(uyvyBytes);
         }
 

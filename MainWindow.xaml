@@ -2150,6 +2150,56 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- AUX OUTPUTS (SPARE DECKLINK SDI / HDMI) -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,6,0,6">
+                        <StackPanel>
+                            <TextBlock Text="AUX OUTPUTS (SPARE SDI / HDMI)" FontSize="13" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,4"/>
+                            <TextBlock Text="Route PGM, Clean Feed, Multiviewer, or any source to spare DeckLink ports (confidence monitor, stage return, projector, LED wall)." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                            <!-- AUX 1 -->
+                            <TextBlock Text="AUX 1" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,3"/>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="82"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Name="CmbAux1Device" Grid.Column="0" Height="25" FontSize="10.5" Padding="4,1,2,1" DisplayMemberPath="DisplayName" ToolTip="Spare DeckLink output port for Aux 1"/>
+                                <ComboBox Name="CmbAux1Format" Grid.Column="2" Height="25" FontSize="9.5" Padding="3,1,1,1" ToolTip="Aux 1 SDI/HDMI output format"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="96"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Name="CmbAux1Source" Grid.Column="0" Height="26" FontSize="10.5" DropDownOpened="CmbAux1Source_DropDownOpened" SelectionChanged="CmbAux1Source_SelectionChanged" ToolTip="Source routed to Aux 1 (live-switchable on air)"/>
+                                <Button Name="BtnAux1Start" Grid.Column="2" Content="START AUX 1" Height="26" FontSize="10.5" FontWeight="Black" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnAux1Start_Click" Cursor="Hand"/>
+                            </Grid>
+
+                            <!-- AUX 2 -->
+                            <TextBlock Text="AUX 2" FontSize="10.5" FontWeight="Bold" Foreground="#A78BFA" Margin="0,2,0,3"/>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="82"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Name="CmbAux2Device" Grid.Column="0" Height="25" FontSize="10.5" Padding="4,1,2,1" DisplayMemberPath="DisplayName" ToolTip="Spare DeckLink output port for Aux 2"/>
+                                <ComboBox Name="CmbAux2Format" Grid.Column="2" Height="25" FontSize="9.5" Padding="3,1,1,1" ToolTip="Aux 2 SDI/HDMI output format"/>
+                            </Grid>
+                            <Grid Margin="0,0,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="96"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Name="CmbAux2Source" Grid.Column="0" Height="26" FontSize="10.5" DropDownOpened="CmbAux2Source_DropDownOpened" SelectionChanged="CmbAux2Source_SelectionChanged" ToolTip="Source routed to Aux 2 (live-switchable on air)"/>
+                                <Button Name="BtnAux2Start" Grid.Column="2" Content="START AUX 2" Height="26" FontSize="10.5" FontWeight="Black" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnAux2Start_Click" Cursor="Hand"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <!-- SPOUT2 OUTPUT -->
                     <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,6,0,6">
                         <StackPanel>

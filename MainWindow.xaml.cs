@@ -563,6 +563,12 @@ namespace DecklinkSwitcher
                     }
                     if (CmbOutput.SelectedItem is DeckLinkDeviceInfo dout) settings.OutputDevice = dout.DisplayName;
                     if (CmbOutputFormat?.SelectedItem is string outFmt) settings.OutputVideoFormat = outFmt;
+                    if (CmbAux1Device?.SelectedItem is DeckLinkDeviceInfo a1d) settings.Aux1Device = a1d.DisplayName;
+                    if (CmbAux1Format?.SelectedItem is string a1f) settings.Aux1Format = a1f;
+                    if (CmbAux1Source?.SelectedItem is string a1s) settings.Aux1Source = a1s;
+                    if (CmbAux2Device?.SelectedItem is DeckLinkDeviceInfo a2d) settings.Aux2Device = a2d.DisplayName;
+                    if (CmbAux2Format?.SelectedItem is string a2f) settings.Aux2Format = a2f;
+                    if (CmbAux2Source?.SelectedItem is string a2s) settings.Aux2Source = a2s;
                     foreach (var selector in InputSelectors)
                     {
                         if (selector.SelectedDevice != null)
@@ -1360,6 +1366,7 @@ namespace DecklinkSwitcher
                     CmbOutputFormat.SelectedItem = Array.IndexOf(outFormats, savedOutFmt) >= 0 ? savedOutFmt : "1080i 50";
                     OutputVideoTiming.SetFormat(CmbOutputFormat.SelectedItem?.ToString());
                     CmbOutputFormat.SelectionChanged += (s, e) => { if (IsLoaded) BtnApplySettings.IsEnabled = true; };
+                    InitializeAuxOutputSelectors(devices, outFormats, settings);
                 }
                 
                 InputSelectorsControl.ItemsSource = InputSelectors;
