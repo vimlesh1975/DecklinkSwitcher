@@ -2187,6 +2187,11 @@ namespace DecklinkSwitcher
         {
             if (_localCgPages.Count == 0) return;
             var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedLocalCgPage(page.Id);
+                return;
+            }
             SetLocalCgPageActiveState(page.Id, !IsLocalCgPageOnAir(page.Id));
         }
 
@@ -2237,6 +2242,11 @@ namespace DecklinkSwitcher
             if (CurrentLogoOverlay == null && !IsLogoOverlayEnabled)
             {
                 BtnSelectLogo_Click(sender, e);
+                return;
+            }
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Logo");
                 return;
             }
             SetLogoOverlayActiveState(!IsLogoOverlayEnabled);
@@ -3849,6 +3859,11 @@ namespace DecklinkSwitcher
                     return;
                 }
             }
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Html");
+                return;
+            }
             SetHtmlOverlayActiveState(!IsHtmlOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -4002,6 +4017,11 @@ namespace DecklinkSwitcher
                     }
                 }
             }
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Ndi");
+                return;
+            }
             SetNdiOverlayActiveState(!IsNdiOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -4144,6 +4164,11 @@ namespace DecklinkSwitcher
                     else
                         return;
                 }
+            }
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Omt");
+                return;
             }
             SetOmtOverlayActiveState(!IsOmtOverlayEnabled);
         }
@@ -4472,6 +4497,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleTicker_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Ticker"); return; }
             SetTickerOverlayActiveState(!IsTickerOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -4778,6 +4804,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleBreaking_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Breaking"); return; }
             SetBreakingNewsActiveState(!IsBreakingNewsEnabled);
             SaveCurrentSettings();
         }
@@ -5094,6 +5121,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleClock_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Clock"); return; }
             SetClockOverlayActiveState(!IsClockOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -5323,6 +5351,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleLowerThird_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("LowerThird"); return; }
             SetLowerThirdOverlayActiveState(!IsLowerThirdOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -5511,6 +5540,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleScoreboard_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Scoreboard"); return; }
             SetScoreboardOverlayActiveState(!IsScoreboardOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -5726,6 +5756,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleQr_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Qr"); return; }
             SetQrOverlayActiveState(!IsQrOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -5827,6 +5858,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleLive_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Live"); return; }
             SetLiveOverlayActiveState(!IsLiveOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -5905,6 +5937,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleLocation_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Location"); return; }
             SetLocationOverlayActiveState(!IsLocationOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -6243,6 +6276,7 @@ namespace DecklinkSwitcher
 
         private void BtnToggleCredits_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode) { TogglePvwStagedDsk("Credits"); return; }
             SetCreditsOverlayActiveState(!IsCreditsOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -6407,6 +6441,325 @@ namespace DecklinkSwitcher
             _pipEditorWindow = new PipEditorWindow(this, BuildCompositeSourceList());
             _pipEditorWindow.Closed += (_, __) => _pipEditorWindow = null;
             _pipEditorWindow.Show();
+        }
+
+        // ==================== DSK PREVIEW ON PVW (CONFIDENCE STAGING + TIE) ====================
+        private bool _isDskPvwMode = false;
+        private readonly HashSet<string> _pvwStagedDsks = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _pvwStagedLocalCgPageIds = new(StringComparer.OrdinalIgnoreCase);
+        private System.Windows.Threading.DispatcherTimer? _pvwDskTimer;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpPvwDskComposite;
+        private byte[]? _pvwDskBgra1080;
+        private byte[]? _pvwDskBgra480;
+
+        internal bool HasStagedPvwDsks() => _pvwStagedDsks.Count > 0 || _pvwStagedLocalCgPageIds.Count > 0;
+
+        private void BtnDskPvwMode_Changed(object sender, RoutedEventArgs e)
+        {
+            _isDskPvwMode = BtnDskPvwMode?.IsChecked == true;
+            if (BtnDskPvwMode != null)
+            {
+                BtnDskPvwMode.Content = _isDskPvwMode ? "● DSK→PVW" : "DSK→PVW";
+                BtnDskPvwMode.Background = new System.Windows.Media.SolidColorBrush(_isDskPvwMode
+                    ? System.Windows.Media.Color.FromRgb(21, 128, 61)
+                    : System.Windows.Media.Color.FromRgb(30, 41, 59));
+                BtnDskPvwMode.Foreground = new System.Windows.Media.SolidColorBrush(_isDskPvwMode
+                    ? System.Windows.Media.Colors.White
+                    : System.Windows.Media.Color.FromRgb(148, 163, 184));
+            }
+            RefreshPvwDskUi();
+        }
+
+        private void BtnPvwSafeGuides_Changed(object sender, RoutedEventArgs e)
+        {
+            bool on = BtnPvwSafeGuides?.IsChecked == true;
+            if (PvwSafeGuidesCanvas != null)
+                PvwSafeGuidesCanvas.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnPvwSafeGuides != null)
+            {
+                BtnPvwSafeGuides.Background = new System.Windows.Media.SolidColorBrush(on
+                    ? System.Windows.Media.Color.FromRgb(14, 116, 144)
+                    : System.Windows.Media.Color.FromRgb(30, 41, 59));
+                BtnPvwSafeGuides.Foreground = new System.Windows.Media.SolidColorBrush(on
+                    ? System.Windows.Media.Colors.White
+                    : System.Windows.Media.Color.FromRgb(148, 163, 184));
+            }
+        }
+
+        private void TogglePvwStagedDsk(string key)
+        {
+            if (!_pvwStagedDsks.Remove(key))
+            {
+                EnsureDskContentPreparedForPvw(key);
+                _pvwStagedDsks.Add(key);
+            }
+            EnsurePvwDskTimer();
+            RefreshPvwDskUi();
+            RenderPvwDskOverlayPreview();
+        }
+
+        private void TogglePvwStagedLocalCgPage(string pageId)
+        {
+            if (!_pvwStagedLocalCgPageIds.Remove(pageId))
+            {
+                var page = _localCgPages.FirstOrDefault(p => p.Id == pageId);
+                if (page != null && (!_localCgLayersById.TryGetValue(pageId, out var layer) || (layer.Overlay == null && (layer.Elements == null || layer.Elements.Length == 0))))
+                    RenderAndStorePageLayer(page);
+                _pvwStagedLocalCgPageIds.Add(pageId);
+            }
+            EnsurePvwDskTimer();
+            RefreshPvwDskUi();
+            RenderPvwDskOverlayPreview();
+        }
+
+        private void EnsureDskContentPreparedForPvw(string key)
+        {
+            switch (key)
+            {
+                case "Ticker": RebuildTickerStrip(); break;
+                case "Breaking": RebuildBreakingNewsSlides(); break;
+                case "Clock": RefreshClockOverlayContent(save: false); break;
+                case "LowerThird": if (_currentLowerThirdPill == null) RefreshLowerThirdOverlayContent(save: false); break;
+                case "Scoreboard": if (_currentScoreboardPill == null) RefreshScoreboardOverlayContent(save: false); break;
+                case "Qr": if (_currentQrPill == null) RefreshQrOverlayContent(save: false); break;
+                case "Live": if (_currentLivePill == null) RefreshLiveOverlayContent(save: false); break;
+                case "Location": if (_currentLocationPill == null) RefreshLocationOverlayContent(save: false); break;
+                case "Credits": RefreshCreditsOverlayContent(save: false); break;
+            }
+        }
+
+        private void EnsurePvwDskTimer()
+        {
+            if (HasStagedPvwDsks())
+            {
+                if (_pvwDskTimer == null)
+                {
+                    _pvwDskTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+                    _pvwDskTimer.Tick += (_, __) => RenderPvwDskOverlayPreview();
+                }
+                if (!_pvwDskTimer.IsEnabled) _pvwDskTimer.Start();
+            }
+            else if (_pvwDskTimer != null)
+            {
+                _pvwDskTimer.Stop();
+            }
+        }
+
+        private void BtnTakePvwDsks_Click(object sender, RoutedEventArgs e) => TakeStagedPvwDsksToPgm();
+        private void BtnClearPvwDsks_Click(object sender, RoutedEventArgs e) => ClearStagedPvwDsks();
+
+        internal void TakeStagedPvwDsksToPgm()
+        {
+            var dsks = _pvwStagedDsks.ToList();
+            var cgIds = _pvwStagedLocalCgPageIds.ToList();
+            _pvwStagedDsks.Clear();
+            _pvwStagedLocalCgPageIds.Clear();
+
+            foreach (var key in dsks)
+            {
+                switch (key)
+                {
+                    case "Logo": SetLogoOverlayActiveState(true); break;
+                    case "Html": SetHtmlOverlayActiveState(true); break;
+                    case "Ndi": SetNdiOverlayActiveState(true); break;
+                    case "Omt": SetOmtOverlayActiveState(true); break;
+                    case "Ticker": SetTickerOverlayActiveState(true); break;
+                    case "Breaking": SetBreakingNewsActiveState(true); break;
+                    case "Clock": SetClockOverlayActiveState(true); break;
+                    case "LowerThird": SetLowerThirdOverlayActiveState(true); break;
+                    case "Scoreboard": SetScoreboardOverlayActiveState(true); break;
+                    case "Qr": SetQrOverlayActiveState(true); break;
+                    case "Live": SetLiveOverlayActiveState(true); break;
+                    case "Location": SetLocationOverlayActiveState(true); break;
+                    case "Credits": SetCreditsOverlayActiveState(true); break;
+                }
+            }
+            foreach (var pageId in cgIds)
+            {
+                SetLocalCgPageActiveState(pageId, true);
+            }
+
+            if (dsks.Count > 0) SaveCurrentSettings();
+            EnsurePvwDskTimer();
+            RefreshPvwDskUi();
+            RenderPvwDskOverlayPreview();
+        }
+
+        internal void ClearStagedPvwDsks()
+        {
+            _pvwStagedDsks.Clear();
+            _pvwStagedLocalCgPageIds.Clear();
+            EnsurePvwDskTimer();
+            RefreshPvwDskUi();
+            RenderPvwDskOverlayPreview();
+        }
+
+        private void RefreshPvwDskUi()
+        {
+            int count = _pvwStagedDsks.Count + _pvwStagedLocalCgPageIds.Count;
+            if (BdrPvwDskBar != null)
+                BdrPvwDskBar.Visibility = (_isDskPvwMode || count > 0) ? Visibility.Visible : Visibility.Collapsed;
+            if (TxtPvwDskCount != null)
+            {
+                if (count == 0)
+                    TxtPvwDskCount.Text = "PVW DSK: click any DSK to preview";
+                else
+                {
+                    var names = _pvwStagedDsks.ToList();
+                    if (_pvwStagedLocalCgPageIds.Count > 0) names.Add($"CG({_pvwStagedLocalCgPageIds.Count})");
+                    TxtPvwDskCount.Text = $"PVW ({count}): " + string.Join(", ", names);
+                }
+            }
+            if (BtnTakePvwDsks != null) BtnTakePvwDsks.IsEnabled = count > 0;
+
+            var pvwBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144));
+            var onBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50));
+            var offBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(66, 66, 66));
+
+            void StyleBtn(System.Windows.Controls.Button? btn, string key, bool pgmOn, string onTxt, string offTxt, string pvwTxt)
+            {
+                if (btn == null) return;
+                if (_pvwStagedDsks.Contains(key))
+                {
+                    btn.Content = pvwTxt;
+                    btn.Background = pvwBrush;
+                }
+                else
+                {
+                    btn.Content = pgmOn ? onTxt : offTxt;
+                    btn.Background = pgmOn ? onBrush : offBrush;
+                }
+            }
+
+            StyleBtn(BtnToggleLogo, "Logo", IsLogoOverlayEnabled, "LOGO: ON", "LOGO: OFF", "PVW: LOGO");
+            StyleBtn(BtnToggleHtmlOverlay, "Html", IsHtmlOverlayEnabled, "CG: ON", "CG: OFF", "PVW: HTML");
+            StyleBtn(BtnToggleNdiOverlay, "Ndi", IsNdiOverlayEnabled, "CG: ON", "CG: OFF", "PVW: NDI");
+            StyleBtn(BtnToggleOmtOverlay, "Omt", IsOmtOverlayEnabled, "CG: ON", "CG: OFF", "PVW: OMT");
+            StyleBtn(BtnToggleTicker, "Ticker", IsTickerOverlayEnabled, "TICKER: ON", "TICKER: OFF", "PVW: TICKER");
+            StyleBtn(BtnToggleBreaking, "Breaking", IsBreakingNewsEnabled, "BREAKING: ON", "BREAKING: OFF", "PVW: BRK");
+            StyleBtn(BtnToggleClock, "Clock", IsClockOverlayEnabled, "CLOCK: ON", "CLOCK: OFF", "PVW: CLOCK");
+            StyleBtn(BtnToggleLowerThird, "LowerThird", IsLowerThirdOverlayEnabled, "L3RD: ON", "L3RD: OFF", "PVW: L3RD");
+            StyleBtn(BtnToggleScoreboard, "Scoreboard", IsScoreboardOverlayEnabled, "SCORE: ON", "SCORE: OFF", "PVW: SCORE");
+            StyleBtn(BtnToggleQr, "Qr", IsQrOverlayEnabled, "QR: ON", "QR: OFF", "PVW: QR");
+            StyleBtn(BtnToggleLive, "Live", IsLiveOverlayEnabled, "LIVE: ON", "LIVE: OFF", "PVW: LIVE");
+            StyleBtn(BtnToggleLocation, "Location", IsLocationOverlayEnabled, "LOC: ON", "LOC: OFF", "PVW: LOC");
+            StyleBtn(BtnToggleCredits, "Credits", IsCreditsOverlayEnabled, "CREDITS: ON", "CREDITS: OFF", "PVW: CRED");
+
+            if (BtnToggleLocalCg != null && _localCgPages.Count > 0)
+            {
+                var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                if (_pvwStagedLocalCgPageIds.Contains(page.Id))
+                {
+                    BtnToggleLocalCg.Content = "PVW: CG";
+                    BtnToggleLocalCg.Background = pvwBrush;
+                }
+                else
+                {
+                    bool live = IsLocalCgPageOnAir(page.Id);
+                    BtnToggleLocalCg.Content = live ? "● CG: ON" : "CG: OFF";
+                    BtnToggleLocalCg.Background = live ? onBrush : offBrush;
+                }
+            }
+        }
+
+        private unsafe void RenderPvwDskOverlayPreview()
+        {
+            if (PreviewPvwDskComposite == null) return;
+            if (!HasStagedPvwDsks())
+            {
+                PreviewPvwDskComposite.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            const int fullBytes = 1920 * 1080 * 4;
+            _pvwDskBgra1080 ??= new byte[fullBytes];
+            Array.Clear(_pvwDskBgra1080, 0, fullBytes);
+
+            fixed (byte* bgraPtr = _pvwDskBgra1080)
+            {
+                if (_pvwStagedDsks.Contains("Ndi") && CurrentNdiOverlay != null)
+                {
+                    var o = CurrentNdiOverlay;
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, NdiOverlayOpacityPercent);
+                }
+                if (_pvwStagedDsks.Contains("Omt") && CurrentOmtOverlay != null)
+                {
+                    var o = CurrentOmtOverlay;
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, OmtOverlayOpacityPercent);
+                }
+                if (_pvwStagedDsks.Contains("Html") && CurrentHtmlOverlay != null)
+                {
+                    var o = CurrentHtmlOverlay;
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, HtmlOverlayOpacityPercent);
+                }
+                if (_pvwStagedDsks.Contains("Logo"))
+                {
+                    var ov = GetActiveLogoOverlay();
+                    if (ov != null && ov.Width > 0 && ov.Height > 0)
+                    {
+                        int sx = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
+                        int sy = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
+                        ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, sx, sy, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                    }
+                }
+                foreach (var pageId in _pvwStagedLocalCgPageIds)
+                {
+                    if (!_localCgLayersById.TryGetValue(pageId, out var layer)) continue;
+                    var elems = layer.Elements;
+                    if (elems != null && elems.Length > 0)
+                    {
+                        foreach (var el in elems)
+                        {
+                            if (el.SlideOverlays == null || el.SlideOverlays.Length == 0) continue;
+                            var ov = el.SlideOverlays[0];
+                            if (ov != null && ov.Width > 0 && ov.Height > 0)
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, el.OriginX, el.OriginY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
+                        }
+                    }
+                    else if (layer.Overlay != null && layer.Overlay.Width > 0 && layer.Overlay.Height > 0)
+                    {
+                        var ov = layer.Overlay;
+                        int h = Math.Min(1080, ov.Height);
+                        ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, ov.Width, h, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
+                    }
+                }
+                if (_pvwStagedDsks.Contains("Breaking")) BlendBreakingNewsBgra(bgraPtr);
+                if (_pvwStagedDsks.Contains("Ticker")) BlendTickerBgra(bgraPtr);
+                if (_pvwStagedDsks.Contains("Clock")) BlendClockOverlayBgra(bgraPtr);
+                if (_pvwStagedDsks.Contains("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+                if (_pvwStagedDsks.Contains("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+                if (_pvwStagedDsks.Contains("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
+                if (_pvwStagedDsks.Contains("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+                if (_pvwStagedDsks.Contains("Qr") && _currentQrPill != null)
+                {
+                    int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                    int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+                }
+                if (_pvwStagedDsks.Contains("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+
+                // Downsample 1920x1080 -> 480x270 (4x4 stride) into WriteableBitmap
+                _pvwDskBgra480 ??= new byte[480 * 270 * 4];
+                fixed (byte* dst480 = _pvwDskBgra480)
+                {
+                    uint* s32 = (uint*)bgraPtr;
+                    uint* d32 = (uint*)dst480;
+                    for (int y = 0; y < 270; y++)
+                    {
+                        uint* sRow = s32 + (y * 4) * 1920;
+                        uint* dRow = d32 + y * 480;
+                        for (int x = 0; x < 480; x++)
+                            dRow[x] = sRow[x * 4];
+                    }
+                }
+            }
+
+            if (_bmpPvwDskComposite == null)
+                _bmpPvwDskComposite = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+
+            _bmpPvwDskComposite.WritePixels(new Int32Rect(0, 0, 480, 270), _pvwDskBgra480, 480 * 4, 0);
+            PreviewPvwDskComposite.Source = _bmpPvwDskComposite;
+            PreviewPvwDskComposite.Visibility = Visibility.Visible;
         }
     }
 }

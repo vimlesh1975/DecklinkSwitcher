@@ -7549,6 +7549,10 @@ namespace DecklinkSwitcher
             try
             {
                 ActivateSpecDirectly(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource);
+                if (ChkTieDskToTransition?.IsChecked == true && HasStagedPvwDsks())
+                {
+                    TakeStagedPvwDsksToPgm();
+                }
             }
             finally
             {
