@@ -303,24 +303,65 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static readonly System.Text.RegularExpressions.Regex PlaceholderRegex =
+            new(@"\{\{([^{}|]+?)(?:\|([^{}]*))?\}\}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        public static List<string> FindMissingColumns(CgPage? page, string? text)
+        {
+            var missing = new List<string>();
+            if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) || string.IsNullOrEmpty(text) || !text.Contains("{{"))
+                return missing;
+
+            var table = GetCached(page.DataSourcePathOrUrl);
+            if (table == null || table.Headers.Count == 0) return missing;
+
+            var headerSet = new HashSet<string>(table.Headers.Where(h => !string.IsNullOrWhiteSpace(h)).Select(h => h.Trim()), StringComparer.OrdinalIgnoreCase);
+            foreach (System.Text.RegularExpressions.Match m in PlaceholderRegex.Matches(text))
+            {
+                string col = m.Groups[1].Value.Trim();
+                if (!string.IsNullOrEmpty(col) && !headerSet.Contains(col) && !missing.Contains(col, StringComparer.OrdinalIgnoreCase))
+                    missing.Add(col);
+            }
+            return missing;
+        }
+
         public static string ResolveText(CgPage? page, string text)
         {
-            if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) || string.IsNullOrEmpty(text) || !text.Contains("{{"))
+            if (page == null || string.IsNullOrEmpty(text) || !text.Contains("{{"))
                 return text;
+
+            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl))
+            {
+                // Still honor {{Name|default}} / strip raw {{Name}} so raw placeholders never go on air
+                return PlaceholderRegex.Replace(text, m => m.Groups[2].Success ? m.Groups[2].Value : "");
+            }
 
             var table = GetCached(page.DataSourcePathOrUrl);
             TriggerLoadInBackground(page.DataSourcePathOrUrl);
-            if (table == null || table.Rows.Count == 0) return text;
 
-            int rowIdx = Math.Clamp(page.DataRowIndex, 0, table.Rows.Count - 1);
-            var row = table.Rows[rowIdx];
-            string result = text;
-            foreach (var kv in row)
+            Dictionary<string, string>? row = null;
+            if (table != null && table.Rows.Count > 0)
             {
-                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
-                result = result.Replace("{{" + kv.Key + "}}", kv.Value ?? "", StringComparison.OrdinalIgnoreCase);
+                int rowIdx = Math.Clamp(page.DataRowIndex, 0, table.Rows.Count - 1);
+                row = table.Rows[rowIdx];
             }
-            return result;
+
+            return PlaceholderRegex.Replace(text, m =>
+            {
+                string col = m.Groups[1].Value.Trim();
+                string defVal = m.Groups[2].Success ? m.Groups[2].Value : "";
+                if (row != null)
+                {
+                    foreach (var kv in row)
+                    {
+                        if (string.Equals(kv.Key?.Trim(), col, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return !string.IsNullOrEmpty(kv.Value) ? kv.Value : defVal;
+                        }
+                    }
+                }
+                return defVal;
+            });
         }
 
         private static CgDataTable ParseCsv(string source, string csv)
@@ -378,34 +419,116 @@ namespace DecklinkSwitcher
 
     public static class LocalCgStore
     {
+        private static readonly object _ioLock = new();
+        private static bool _loggedRefusal = false;
+
+        public static bool LastLoadFailed { get; private set; }
+        public static string LastLoadError { get; private set; } = "";
+
         public static string StorePath => System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "DecklinkSwitcher",
             "local_cg_pages.json");
 
+        public static string BackupPath => StorePath + ".bak";
+
         public static List<CgPage> LoadPages()
         {
-            try
+            lock (_ioLock)
             {
-                if (File.Exists(StorePath))
+                LastLoadFailed = false;
+                LastLoadError = "";
+                _loggedRefusal = false;
+
+                if (!File.Exists(StorePath))
                 {
-                    var pages = JsonSerializer.Deserialize<List<CgPage>>(File.ReadAllText(StorePath));
-                    if (pages != null && pages.Count > 0) return pages;
+                    if (File.Exists(BackupPath))
+                    {
+                        var fromBak = TryReadPages(BackupPath, out _);
+                        if (fromBak != null) return fromBak;
+                    }
+                    return CreateDefaultTemplates();
                 }
+
+                var pages = TryReadPages(StorePath, out string? primaryErr);
+                if (pages != null)
+                    return pages;
+
+                // Primary file failed to read/parse: try .bak copy before falling back
+                if (File.Exists(BackupPath))
+                {
+                    var bakPages = TryReadPages(BackupPath, out _);
+                    if (bakPages != null)
+                    {
+                        MainWindow.Log($"[LocalCG] Primary local_cg_pages.json was unreadable ({primaryErr}); recovered {bakPages.Count} page(s) from .bak.");
+                        return bakPages;
+                    }
+                }
+
+                // Both failed: keep defaults in memory, but refuse to overwrite the corrupt file on disk
+                LastLoadFailed = true;
+                LastLoadError = primaryErr ?? "Corrupt or unreadable local_cg_pages.json";
+                MainWindow.Log($"[LocalCG] ERROR: Failed to load {StorePath} ({LastLoadError}). Using defaults in memory and refusing to overwrite the existing file.");
+                return CreateDefaultTemplates();
             }
-            catch { }
-            return CreateDefaultTemplates();
         }
 
-        public static void SavePages(List<CgPage> pages)
+        private static List<CgPage>? TryReadPages(string path, out string? error)
         {
+            error = null;
             try
             {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(StorePath)!);
-                var json = JsonSerializer.Serialize(pages, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(StorePath, json);
+                string raw = File.ReadAllText(path);
+                var pages = JsonSerializer.Deserialize<List<CgPage>>(raw);
+                if (pages != null && pages.Count > 0) return pages;
+                error = "File contained no pages";
+                return null;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        public static void SavePages(List<CgPage> pages, bool allowOverwriteCorrupt = false)
+        {
+            lock (_ioLock)
+            {
+                if (LastLoadFailed && !allowOverwriteCorrupt)
+                {
+                    if (!_loggedRefusal)
+                    {
+                        _loggedRefusal = true;
+                        MainWindow.Log($"[LocalCG] Save skipped to protect unreadable file: {StorePath}");
+                    }
+                    return;
+                }
+
+                try
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(StorePath)!);
+                    var json = JsonSerializer.Serialize(pages, new JsonSerializerOptions { WriteIndented = true });
+                    string tmpPath = StorePath + ".tmp";
+                    File.WriteAllText(tmpPath, json);
+
+                    if (File.Exists(StorePath))
+                    {
+                        File.Replace(tmpPath, StorePath, BackupPath, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, StorePath);
+                    }
+
+                    LastLoadFailed = false;
+                    LastLoadError = "";
+                }
+                catch (Exception ex)
+                {
+                    MainWindow.Log($"[LocalCG] SavePages failed: {ex.Message}");
+                }
+            }
         }
 
         public static List<CgPage> CreateDefaultTemplates() => new()
@@ -2628,9 +2751,17 @@ namespace DecklinkSwitcher
                     CurrentPage.DataRowIndex = Math.Clamp(CurrentPage.DataRowIndex, 0, tbl.Rows.Count - 1);
                     lblRow.Text = $"Row: {CurrentPage.DataRowIndex + 1} / {tbl.Rows.Count}";
                     string cols = string.Join("  ", tbl.Headers.Select(h => $"{{{{{h}}}}}"));
+                    var pageMissing = CurrentPage.Elements
+                        .Where(e => string.Equals(e.Kind, "Text", StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(e => LocalCgDataBinder.FindMissingColumns(CurrentPage, e.Text))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    string warnLine = pageMissing.Count > 0
+                        ? $"\n⚠ Missing column(s) on this page: {string.Join(", ", pageMissing.Select(c => "{{" + c + "}}"))}"
+                        : "";
                     txtStatus.Text = st == CgDataStatus.Offline
-                        ? $"⚠ Data offline — keeping {tbl.Rows.Count} cached row(s) ({err}).\nPlaceholders: {cols}"
-                        : $"Loaded {tbl.Rows.Count} row(s). Available placeholders:\n{cols}";
+                        ? $"⚠ Data offline — keeping {tbl.Rows.Count} cached row(s) ({err}).\nPlaceholders: {cols}{warnLine}"
+                        : $"Loaded {tbl.Rows.Count} row(s). Available placeholders (or {{{{Col|default}}}}):\n{cols}{warnLine}";
                 }
                 RefreshAll(true);
             }
@@ -3045,15 +3176,40 @@ namespace DecklinkSwitcher
                     BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
                     Margin = new Thickness(0, 0, 0, 6)
                 };
+                var txtPlaceholderWarn = new TextBlock
+                {
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36)),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, -2, 0, 6),
+                    Visibility = Visibility.Collapsed
+                };
+                void UpdatePlaceholderWarning(string txt)
+                {
+                    var missing = LocalCgDataBinder.FindMissingColumns(CurrentPage, txt);
+                    if (missing.Count > 0)
+                    {
+                        txtPlaceholderWarn.Text = "⚠ Unknown column(s): " + string.Join(", ", missing.Select(c => "{{" + c + "}}")) + " (prints empty unless {{Col|default}} is used)";
+                        txtPlaceholderWarn.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        txtPlaceholderWarn.Visibility = Visibility.Collapsed;
+                    }
+                }
+                UpdatePlaceholderWarning(el.Text ?? "");
                 tbMulti.TextChanged += (_, __) =>
                 {
                     el.Text = tbMulti.Text;
+                    UpdatePlaceholderWarning(el.Text);
                     RenderCanvasPreview();
                     RedrawSelectionOverlay();
                     LocalCgStore.SavePages(_pages);
                     _onPageChanged(CurrentPage, _pageIndex);
                 };
                 _inspectorPanel.Children.Add(tbMulti);
+                _inspectorPanel.Children.Add(txtPlaceholderWarn);
             }
             else if (el.Kind == "Clock")
                 AddTextRow("Format:", el.ClockFormat, v => el.ClockFormat = v);

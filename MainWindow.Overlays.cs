@@ -444,7 +444,7 @@ namespace DecklinkSwitcher
             layer.Overlay = overlay;
             layer.PreviewSource = wpfSrc;
 
-            if (page.HasPerElementAnimation)
+            if (page.HasPerElementAnimation || page.HasLiveClock)
             {
                 var elemLayers = new List<LocalCgElementLayer>();
                 bool anyLoop = false;
@@ -1035,6 +1035,48 @@ namespace DecklinkSwitcher
             BlendShiftedRegionBgra(bgraPtr, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
         }
 
+        private static TimeSpan GetDelayToNextSecondBoundary()
+        {
+            int ms = 1000 - DateTime.Now.Millisecond + 15;
+            if (ms < 25) ms += 1000;
+            return TimeSpan.FromMilliseconds(ms);
+        }
+
+        private bool RefreshClockElementsOnly(CgPage page, LocalCgLiveLayer layer)
+        {
+            if (page.IsRoller || layer.Elements == null)
+            {
+                RenderAndStorePageLayer(page);
+                return true;
+            }
+
+            bool updated = false;
+            var elemLayers = layer.Elements;
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible || !string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)) continue;
+                var target = elemLayers.FirstOrDefault(x => x.ElementId == el.Id);
+                if (target == null) continue;
+
+                var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, null, page);
+                using (ebmp)
+                {
+                    var ov = BakePreparedLogoOverlay(ebmp, ebmp.Width, ebmp.Height);
+                    var prev = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                    target.OriginX = eox;
+                    target.OriginY = eoy;
+                    target.Width = ebmp.Width;
+                    target.Height = ebmp.Height;
+                    if (target.SlideOverlays != null && target.SlideOverlays.Length > 0)
+                        target.SlideOverlays[0] = ov;
+                    if (target.SlidePreviews != null && target.SlidePreviews.Length > 0)
+                        target.SlidePreviews[0] = prev;
+                    updated = true;
+                }
+            }
+            return updated;
+        }
+
         private void SyncLocalCgClockTimer()
         {
             bool needClock = false;
@@ -1048,9 +1090,12 @@ namespace DecklinkSwitcher
 
             if (needClock && _localCgClockTimer == null)
             {
-                _localCgClockTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                _localCgClockTimer = new System.Windows.Threading.DispatcherTimer { Interval = GetDelayToNextSecondBoundary() };
                 _localCgClockTimer.Tick += (_, __) =>
                 {
+                    if (_localCgClockTimer != null)
+                        _localCgClockTimer.Interval = GetDelayToNextSecondBoundary();
+
                     if (_localCgPages.Count == 0) return;
                     var selectedPage = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
                     bool updatedAny = false;
@@ -1059,9 +1104,11 @@ namespace DecklinkSwitcher
                         if (!p.HasLiveClock) continue;
                         if (p.Id == selectedPage.Id || IsLocalCgPageOnAir(p.Id))
                         {
-                            var layer = RenderAndStorePageLayer(p);
-                            if (p.Id == selectedPage.Id && PreviewLocalCgDedicated != null)
-                                PreviewLocalCgDedicated.Source = layer.PreviewSource;
+                            if (!_localCgLayersById.TryGetValue(p.Id, out var layer) || layer.Elements == null)
+                                layer = RenderAndStorePageLayer(p);
+                            else
+                                RefreshClockElementsOnly(p, layer);
+
                             updatedAny = true;
                         }
                     }
@@ -1442,7 +1489,6 @@ namespace DecklinkSwitcher
             if (tbl != null && tbl.Rows.Count > 0)
             {
                 page.DataRowIndex = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
-                LocalCgStore.SavePages(_localCgPages);
             }
             RebuildLocalCgOverlay();
             RefreshLocalCgOnAirUi();
