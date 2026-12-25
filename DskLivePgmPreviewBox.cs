@@ -12,8 +12,8 @@ using Rectangle = System.Windows.Shapes.Rectangle;
 namespace DecklinkSwitcher
 {
     /// <summary>
-    /// Reusable 16:9 Live PGM + Draft DSK preview header that attaches cleanly to any DSK editor window.
-    /// Shows Live PGM (including all active DSKs) underneath the editor's draft graphic even while OFF AIR.
+    /// Reusable large 16:9 Live PGM + Draft DSK preview pane placed on the LEFT of every DSK editor,
+    /// with the editor controls on the RIGHT (matching Local CG Designer's large live preview workflow).
     /// </summary>
     public sealed class DskLivePgmPreviewBox : Border
     {
@@ -22,9 +22,7 @@ namespace DecklinkSwitcher
         private readonly CheckBox _chkLivePgm;
         private readonly CheckBox _chkSafeGuides;
         private readonly Button _btnOnOff;
-        private readonly Button _btnCollapse;
         private readonly TextBlock _txtBadge;
-        private readonly Border _previewHost;
         private readonly System.Windows.Controls.Image _imgLivePgm;
         private readonly System.Windows.Controls.Image _imgDraftDsk;
         private readonly Canvas _safeGuides;
@@ -35,62 +33,38 @@ namespace DecklinkSwitcher
             _main = main;
             _dskKey = dskKey;
 
-            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42));
-            BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
-            BorderThickness = new Thickness(0, 0, 0, 1);
-            Padding = new Thickness(10, 6, 10, 8);
+            Background = new SolidColorBrush(Color.FromRgb(12, 17, 28));
+            BorderBrush = new SolidColorBrush(Color.FromRgb(45, 58, 84));
+            BorderThickness = new Thickness(0, 0, 1, 0);
+            Padding = new Thickness(12, 10, 12, 12);
 
-            var stack = new StackPanel();
+            var root = new DockPanel();
 
-            // Header bar
-            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-
-            _btnCollapse = new Button
-            {
-                Content = "▾",
-                Width = 22,
-                Height = 20,
-                Padding = new Thickness(0),
-                FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
-                Foreground = Brushes.LightGray,
-                BorderBrush = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
-                BorderThickness = new Thickness(1),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = "Collapse / expand Live PGM preview"
-            };
-            _btnCollapse.Click += (_, __) =>
-            {
-                bool vis = _previewHost.Visibility == Visibility.Visible;
-                _previewHost.Visibility = vis ? Visibility.Collapsed : Visibility.Visible;
-                _btnCollapse.Content = vis ? "▸" : "▾";
-            };
-            DockPanel.SetDock(_btnCollapse, Dock.Right);
-            header.Children.Add(_btnCollapse);
+            // Top bar: fixed top-left ON/OFF button + Live PGM + Safe Guides + ON AIR badge
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
 
             _txtBadge = new TextBlock
             {
                 Text = "DRAFT (OFF AIR)",
-                FontSize = 9.5,
+                FontSize = 10,
                 FontWeight = FontWeights.Black,
                 Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
+                Margin = new Thickness(8, 0, 0, 0)
             };
             DockPanel.SetDock(_txtBadge, Dock.Right);
             header.Children.Add(_txtBadge);
 
-            var leftChecks = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var leftChecks = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
 
             _btnOnOff = new Button
             {
                 Content = "OFF",
-                Height = 24,
-                MinWidth = 96,
-                Padding = new Thickness(10, 0, 10, 0),
-                Margin = new Thickness(0, 0, 10, 0),
-                FontSize = 11,
+                Height = 28,
+                MinWidth = 104,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 12, 2),
+                FontSize = 11.5,
                 FontWeight = FontWeights.Black,
                 Background = new SolidColorBrush(Color.FromRgb(66, 66, 66)),
                 Foreground = Brushes.White,
@@ -110,10 +84,10 @@ namespace DecklinkSwitcher
                 Content = "📺 Live PGM",
                 IsChecked = true,
                 Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
-                FontSize = 11,
+                FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 10, 0),
+                Margin = new Thickness(0, 0, 12, 2),
                 ToolTip = "Show live PGM video + all active DSKs behind this graphic"
             };
             _chkLivePgm.Checked += (_, __) => RefreshFrame();
@@ -126,11 +100,12 @@ namespace DecklinkSwitcher
 
             _chkSafeGuides = new CheckBox
             {
-                Content = "⊞ Safe",
-                IsChecked = false,
+                Content = "⊞ Safe Guides",
+                IsChecked = true,
                 Foreground = Brushes.LightGray,
-                FontSize = 10.5,
+                FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 2),
                 ToolTip = "Show Action-Safe (90%) and Title-Safe (80%) broadcast guides"
             };
             _chkSafeGuides.Checked += (_, __) => _safeGuides.Visibility = Visibility.Visible;
@@ -138,14 +113,15 @@ namespace DecklinkSwitcher
             leftChecks.Children.Add(_chkSafeGuides);
 
             header.Children.Add(leftChecks);
-            stack.Children.Add(header);
+            DockPanel.SetDock(header, Dock.Top);
+            root.Children.Add(header);
 
-            // 16:9 Preview Canvas (320x180 viewing a 480x270 internal grid)
+            // Large responsive 16:9 Live PGM + Draft DSK canvas
             var grid = new Grid
             {
                 Width = 480,
                 Height = 270,
-                Background = new SolidColorBrush(Color.FromRgb(10, 14, 22)),
+                Background = new SolidColorBrush(Color.FromRgb(8, 12, 20)),
                 ClipToBounds = true
             };
 
@@ -156,7 +132,7 @@ namespace DecklinkSwitcher
                 Stretch = Stretch.Uniform,
                 IsHitTestVisible = false
             };
-            RenderOptions.SetBitmapScalingMode(_imgLivePgm, BitmapScalingMode.LowQuality);
+            RenderOptions.SetBitmapScalingMode(_imgLivePgm, BitmapScalingMode.HighQuality);
             grid.Children.Add(_imgLivePgm);
 
             _imgDraftDsk = new System.Windows.Controls.Image
@@ -173,14 +149,14 @@ namespace DecklinkSwitcher
             {
                 Width = 480,
                 Height = 270,
-                Visibility = Visibility.Collapsed,
+                Visibility = Visibility.Visible,
                 IsHitTestVisible = false
             };
             var actionSafe = new Rectangle
             {
                 Width = 432,
                 Height = 242,
-                Stroke = new SolidColorBrush(Color.FromArgb(165, 250, 204, 21)),
+                Stroke = new SolidColorBrush(Color.FromArgb(150, 250, 204, 21)),
                 StrokeThickness = 1,
                 StrokeDashArray = new DoubleCollection { 4, 3 }
             };
@@ -192,7 +168,7 @@ namespace DecklinkSwitcher
             {
                 Width = 384,
                 Height = 216,
-                Stroke = new SolidColorBrush(Color.FromArgb(165, 56, 189, 248)),
+                Stroke = new SolidColorBrush(Color.FromArgb(150, 56, 189, 248)),
                 StrokeThickness = 1,
                 StrokeDashArray = new DoubleCollection { 3, 3 }
             };
@@ -203,23 +179,25 @@ namespace DecklinkSwitcher
 
             var vb = new Viewbox
             {
-                Width = 320,
-                Height = 180,
                 Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
                 Child = grid
             };
 
-            _previewHost = new Border
+            var previewFrame = new Border
             {
                 BorderBrush = new SolidColorBrush(Color.FromRgb(30, 58, 138)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(6),
                 Background = Brushes.Black,
-                HorizontalAlignment = HorizontalAlignment.Center,
+                Padding = new Thickness(2),
+                VerticalAlignment = VerticalAlignment.Center,
                 Child = vb
             };
-            stack.Children.Add(_previewHost);
-            Child = stack;
+            root.Children.Add(previewFrame);
+
+            Child = root;
 
             Loaded += (_, __) => StartTimer();
             Unloaded += (_, __) => StopTimer();
@@ -229,7 +207,7 @@ namespace DecklinkSwitcher
         {
             if (_timer == null)
             {
-                _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
+                _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
                 _timer.Tick += (_, __) => RefreshFrame();
             }
             if (!_timer.IsEnabled) _timer.Start();
@@ -247,8 +225,6 @@ namespace DecklinkSwitcher
 
         private void RefreshFrame()
         {
-            if (_previewHost.Visibility != Visibility.Visible) return;
-
             bool isOnAir = _main.IsDskKeyOnAir(_dskKey);
             _btnOnOff.Content = isOnAir ? $"● {_dskKey.ToUpperInvariant()}: ON" : $"{_dskKey.ToUpperInvariant()}: OFF";
             _btnOnOff.Background = new SolidColorBrush(isOnAir
@@ -285,18 +261,46 @@ namespace DecklinkSwitcher
 
             HideDuplicateToggleButtons(existingContent);
 
-            var dock = new DockPanel();
-            var preview = new DskLivePgmPreviewBox(main, dskKey);
-            DockPanel.SetDock(preview, Dock.Top);
-            dock.Children.Add(preview);
-            dock.Children.Add(existingContent);
-            wnd.Content = dock;
+            double origW = (!double.IsNaN(wnd.Width) && wnd.Width > 0) ? wnd.Width : 520;
+            double origH = (!double.IsNaN(wnd.Height) && wnd.Height > 0) ? wnd.Height : 540;
+            double maxW = SystemParameters.WorkArea.Width - 40;
+            double maxH = SystemParameters.WorkArea.Height - 40;
 
-            double maxH = SystemParameters.WorkArea.Height - 36;
-            if (!double.IsNaN(wnd.Height) && wnd.Height > 0)
-                wnd.Height = Math.Min(maxH, wnd.Height + 218);
-            if (!double.IsNaN(wnd.MinHeight) && wnd.MinHeight > 0)
-                wnd.MinHeight = Math.Min(maxH, wnd.MinHeight + 180);
+            // Keep editor comfortably sized on the right, and give a large responsive Live PGM pane on the left
+            double rightColW = Math.Clamp(origW, 420, Math.Min(680, maxW * 0.48));
+            double desiredLeftW = Math.Max(640, Math.Min(820, maxW - rightColW - 20));
+            double newW = Math.Min(maxW, desiredLeftW + rightColW + 10);
+            double newH = Math.Min(maxH, Math.Max(origH, 540));
+
+            var splitGrid = new Grid();
+            splitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 380 });
+            splitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            splitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(rightColW), MinWidth = 360 });
+
+            var preview = new DskLivePgmPreviewBox(main, dskKey);
+            Grid.SetColumn(preview, 0);
+            splitGrid.Children.Add(preview);
+
+            var splitter = new GridSplitter
+            {
+                Width = 6,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                Cursor = System.Windows.Input.Cursors.SizeWE
+            };
+            Grid.SetColumn(splitter, 1);
+            splitGrid.Children.Add(splitter);
+
+            Grid.SetColumn(existingContent, 2);
+            splitGrid.Children.Add(existingContent);
+
+            wnd.Content = splitGrid;
+            wnd.ResizeMode = ResizeMode.CanResize;
+            wnd.Width = newW;
+            wnd.Height = newH;
+            wnd.MinWidth = Math.Min(newW, 920);
+            wnd.MinHeight = Math.Min(newH, 460);
 
             wnd.Closed += (_, __) => preview.StopTimer();
         }
@@ -318,4 +322,3 @@ namespace DecklinkSwitcher
         }
     }
 }
-
