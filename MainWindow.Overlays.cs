@@ -6497,11 +6497,14 @@ namespace DecklinkSwitcher
             {
                 BtnDskPvwMode.Content = _isDskPvwMode ? "● DSK→PVW" : "DSK→PVW";
                 BtnDskPvwMode.Background = new System.Windows.Media.SolidColorBrush(_isDskPvwMode
-                    ? System.Windows.Media.Color.FromRgb(21, 128, 61)
-                    : System.Windows.Media.Color.FromRgb(30, 41, 59));
+                    ? System.Windows.Media.Color.FromRgb(22, 163, 74)
+                    : System.Windows.Media.Color.FromRgb(15, 23, 42));
                 BtnDskPvwMode.Foreground = new System.Windows.Media.SolidColorBrush(_isDskPvwMode
                     ? System.Windows.Media.Colors.White
-                    : System.Windows.Media.Color.FromRgb(148, 163, 184));
+                    : System.Windows.Media.Color.FromRgb(224, 242, 254));
+                BtnDskPvwMode.BorderBrush = new System.Windows.Media.SolidColorBrush(_isDskPvwMode
+                    ? System.Windows.Media.Color.FromRgb(134, 239, 172)
+                    : System.Windows.Media.Color.FromRgb(56, 189, 248));
             }
             RefreshPvwDskUi();
         }

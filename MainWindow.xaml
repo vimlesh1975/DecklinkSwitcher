@@ -744,12 +744,28 @@
                                         <StackPanel>
                                             <Grid Margin="2,0,2,3">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="● PREVIEW (PVW)" FontSize="10" FontWeight="Black" Foreground="#4ade80" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                    <ToggleButton Name="BtnDskPvwMode" Content="DSK→PVW" Height="18" Padding="5,0" FontSize="9" FontWeight="Bold" Background="#1e293b" Foreground="#94a3b8" BorderBrush="#475569" BorderThickness="1" Checked="BtnDskPvwMode_Changed" Unchecked="BtnDskPvwMode_Changed" Cursor="Hand" ToolTip="Preview DSK overlays on PVW before taking to PGM (PGM stays untouched)"/>
-                                                    <ToggleButton Name="BtnPvwSafeGuides" Content="⊞" Height="18" Width="20" Padding="0" Margin="3,0,0,0" FontSize="10" FontWeight="Bold" Background="#1e293b" Foreground="#94a3b8" BorderBrush="#475569" BorderThickness="1" Checked="BtnPvwSafeGuides_Changed" Unchecked="BtnPvwSafeGuides_Changed" Cursor="Hand" ToolTip="Toggle Action-Safe (90%) &amp; Title-Safe (80%) broadcast guides on PVW"/>
+                                                    <TextBlock Text="● PVW" FontSize="10.5" FontWeight="Black" Foreground="#4ade80" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                    <ToggleButton Name="BtnDskPvwMode" Content="DSK→PVW" Height="20" Padding="7,0" FontSize="9.5" FontWeight="Black" Background="#0F172A" Foreground="#E0F2FE" BorderBrush="#38BDF8" BorderThickness="1.2" Checked="BtnDskPvwMode_Changed" Unchecked="BtnDskPvwMode_Changed" Cursor="Hand" ToolTip="Preview DSK overlays on PVW before taking to PGM (PGM stays untouched)">
+                                                        <ToggleButton.Template>
+                                                            <ControlTemplate TargetType="ToggleButton">
+                                                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </ToggleButton.Template>
+                                                    </ToggleButton>
+                                                    <ToggleButton Name="BtnPvwSafeGuides" Content="⊞" Height="20" Width="22" Padding="0" Margin="4,0,0,0" FontSize="10.5" FontWeight="Bold" Background="#0F172A" Foreground="#CBD5E1" BorderBrush="#64748B" BorderThickness="1" Checked="BtnPvwSafeGuides_Changed" Unchecked="BtnPvwSafeGuides_Changed" Cursor="Hand" ToolTip="Toggle Action-Safe (90%) &amp; Title-Safe (80%) broadcast guides on PVW">
+                                                        <ToggleButton.Template>
+                                                            <ControlTemplate TargetType="ToggleButton">
+                                                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </ToggleButton.Template>
+                                                    </ToggleButton>
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Name="TxtPvwSourceName" Text="Color Bars" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" MaxWidth="115" TextTrimming="CharacterEllipsis" Margin="0,0,4,0"/>
+                                                    <TextBlock Name="TxtPvwSourceName" Text="Color Bars" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" MaxWidth="155" TextTrimming="CharacterEllipsis" Margin="0,0,4,0"/>
                                                     <TextBlock Name="TxtPvwSourceNumber" Text="" FontSize="10" FontWeight="Black" Foreground="#4ade80"/>
                                                 </StackPanel>
                                             </Grid>
