@@ -283,6 +283,8 @@ namespace DecklinkSwitcher
             if (wnd.Content is not UIElement existingContent) return;
             wnd.Content = null;
 
+            HideDuplicateToggleButtons(existingContent);
+
             var dock = new DockPanel();
             var preview = new DskLivePgmPreviewBox(main, dskKey);
             DockPanel.SetDock(preview, Dock.Top);
@@ -297,6 +299,22 @@ namespace DecklinkSwitcher
                 wnd.MinHeight = Math.Min(maxH, wnd.MinHeight + 180);
 
             wnd.Closed += (_, __) => preview.StopTimer();
+        }
+
+        private static void HideDuplicateToggleButtons(DependencyObject? node)
+        {
+            if (node == null) return;
+            if (node is Button btn && btn.Content is string s &&
+                (s.Contains(": ON", StringComparison.OrdinalIgnoreCase) || s.Contains(": OFF", StringComparison.OrdinalIgnoreCase)))
+            {
+                btn.Visibility = Visibility.Collapsed;
+                return;
+            }
+            foreach (var child in LogicalTreeHelper.GetChildren(node))
+            {
+                if (child is DependencyObject dep)
+                    HideDuplicateToggleButtons(dep);
+            }
         }
     }
 }
