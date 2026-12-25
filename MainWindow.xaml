@@ -13,7 +13,7 @@
     
     <Window.Resources>
         <DataTemplate x:Key="InputTileTemplate">
-            <Border Style="{DynamicResource MixerPanel}">
+            <Border Style="{DynamicResource MixerPanel}" Width="237">
                 <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                         <ProgressBar Orientation="Vertical" Minimum="0" Maximum="100" Value="{Binding AudioL, Mode=OneWay}" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -49,7 +49,7 @@
         </DataTemplate>
 
         <DataTemplate x:Key="ScreenTileTemplate">
-            <Border Style="{DynamicResource MixerPanel}">
+            <Border Style="{DynamicResource MixerPanel}" Width="237">
                 <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                         <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
@@ -66,7 +66,7 @@
         </DataTemplate>
 
         <DataTemplate x:Key="WebcamTileTemplate">
-            <Border Style="{DynamicResource MixerPanel}">
+            <Border Style="{DynamicResource MixerPanel}" Width="237">
                 <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                         <ProgressBar Orientation="Vertical" Minimum="0" Maximum="100" Value="{Binding AudioL, Mode=OneWay}" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -189,6 +189,9 @@
                     <DropShadowEffect Color="Black" BlurRadius="10" ShadowDepth="3" Opacity="0.6"/>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="SourceTilePanel" TargetType="Border" BasedOn="{StaticResource MixerPanel}">
+            <Setter Property="Width" Value="237"/>
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
@@ -1166,12 +1169,12 @@
                             </Button.ContextMenu>
                         </Button>
                     </StackPanel>
-                    <ScrollViewer Grid.Row="1" Name="SwitcherScrollViewer" AllowDrop="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly" CanContentScroll="False">
-                    <WrapPanel Name="SwitcherPanel" IsEnabled="False" Orientation="Horizontal" HorizontalAlignment="Center" AllowDrop="True" ItemWidth="245" MaxWidth="1470">
+                    <ScrollViewer Grid.Row="1" Name="SwitcherScrollViewer" Background="Transparent" AllowDrop="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly" CanContentScroll="False">
+                    <WrapPanel Name="SwitcherPanel" IsEnabled="False" Background="Transparent" Orientation="Horizontal" HorizontalAlignment="Left" AllowDrop="True" MaxWidth="1470">
 
 
             <!-- Special Sources -->
-                <Border Name="TileMedia" Style="{StaticResource MixerPanel}">
+                <Border Name="TileMedia" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarMediaL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1240,7 +1243,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileYouTube" Style="{StaticResource MixerPanel}">
+                <Border Name="TileYouTube" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarYTL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1287,7 +1290,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileSrt" Style="{StaticResource MixerPanel}">
+                <Border Name="TileSrt" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarSrtL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1372,7 +1375,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileNdi" Style="{StaticResource MixerPanel}">
+                <Border Name="TileNdi" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarNdiL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1418,7 +1421,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileSpout2" Style="{StaticResource MixerPanel}">
+                <Border Name="TileSpout2" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
@@ -1445,7 +1448,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileOmt" Style="{StaticResource MixerPanel}">
+                <Border Name="TileOmt" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarOmtL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1491,7 +1494,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileHtmlSource" Style="{StaticResource MixerPanel}">
+                <Border Name="TileHtmlSource" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
@@ -1532,7 +1535,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileColorBars" Style="{StaticResource MixerPanel}">
+                <Border Name="TileColorBars" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarCBL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1562,7 +1565,7 @@
                     </StackPanel>
                 </Border>
                 
-                <Border Name="TileMatte" Style="{StaticResource MixerPanel}">
+                <Border Name="TileMatte" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}">
@@ -1585,7 +1588,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileComposite" Style="{StaticResource MixerPanel}">
+                <Border Name="TileComposite" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}" Margin="0,0,0,10" HorizontalAlignment="Center" MouseLeftButtonDown="PreviewComposite_MouseDown" Cursor="Hand">
                             <Image Name="PreviewComposite" Stretch="Uniform" Width="178" Height="100"/>
@@ -1595,7 +1598,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileSystemAudio" Style="{StaticResource MixerPanel}">
+                <Border Name="TileSystemAudio" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarSysL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
@@ -1629,7 +1632,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Name="TileMicrophone" Style="{StaticResource MixerPanel}">
+                <Border Name="TileMicrophone" Style="{StaticResource SourceTilePanel}">
                     <StackPanel Orientation="Vertical" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12">
                             <ProgressBar Name="AudioBarMicL" Orientation="Vertical" Minimum="0" Maximum="100" Width="6" Height="100" Margin="0,0,8,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>

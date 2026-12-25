@@ -992,7 +992,7 @@ namespace DecklinkSwitcher
             var border = new Border
             {
                 Name = "TileComposite_" + cfg.Id,
-                Style = (Style)FindResource("MixerPanel")
+                Style = (Style)FindResource("SourceTilePanel")
             };
 
             var stack = new StackPanel { Orientation = Orientation.Vertical, VerticalAlignment = VerticalAlignment.Center };
@@ -6457,6 +6457,9 @@ namespace DecklinkSwitcher
             if (fe == TileMedia) return "TileMedia";
             if (fe == TileYouTube) return "TileYouTube";
             if (fe == TileNdi) return "TileNdi";
+            if (fe == TileSrt) return "TileSrt";
+            if (fe == TileSpout2) return "TileSpout2";
+            if (fe == TileOmt) return "TileOmt";
             if (fe == TileHtmlSource) return "TileHtmlSource";
             if (fe == TileColorBars) return "TileColorBars";
             if (fe == TileMatte) return "TileMatte";
@@ -6571,28 +6574,87 @@ namespace DecklinkSwitcher
                 _autoScrollTimer.Stop();
             }
 
-            // Real-time visual reordering
+            // Real-time visual reordering (works reliably even with only 2-3 visible sources, across gaps & edges)
             try
             {
                 System.Windows.Point panelPos = e.GetPosition(SwitcherPanel);
+                int oldIndex = SwitcherPanel.Children.IndexOf(_draggedTile);
+                if (oldIndex < 0) return;
+
+                // If cursor is still inside the dragged tile's current bounds, don't swap (prevents bounce-back)
+                if (_draggedTile.Visibility == Visibility.Visible && _draggedTile.ActualWidth > 0 && _draggedTile.ActualHeight > 0)
+                {
+                    var selfBounds = _draggedTile.TransformToAncestor(SwitcherPanel)
+                        .TransformBounds(new System.Windows.Rect(0, 0, _draggedTile.ActualWidth, _draggedTile.ActualHeight));
+                    if (selfBounds.Contains(panelPos))
+                        return;
+                }
+
+                // Collect visible tiles only (skip collapsed/hidden tiles)
+                var visibleTiles = new List<(int ChildIndex, FrameworkElement Tile, System.Windows.Rect Bounds)>();
                 for (int i = 0; i < SwitcherPanel.Children.Count; i++)
                 {
-                    if (SwitcherPanel.Children[i] is FrameworkElement target && target != _draggedTile)
+                    if (SwitcherPanel.Children[i] is FrameworkElement fe &&
+                        fe.Visibility == Visibility.Visible &&
+                        fe.ActualWidth > 0 && fe.ActualHeight > 0)
                     {
-                        System.Windows.Media.GeneralTransform transform = target.TransformToAncestor(SwitcherPanel);
-                        System.Windows.Rect bounds = transform.TransformBounds(new System.Windows.Rect(0, 0, target.ActualWidth, target.ActualHeight));
-                        if (bounds.Contains(panelPos))
+                        var bounds = fe.TransformToAncestor(SwitcherPanel)
+                            .TransformBounds(new System.Windows.Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                        visibleTiles.Add((i, fe, bounds));
+                    }
+                }
+                if (visibleTiles.Count < 2) return;
+
+                int targetChildIdx = -1;
+
+                // 1) Direct hit on another visible tile
+                foreach (var vt in visibleTiles)
+                {
+                    if (vt.Tile == _draggedTile) continue;
+                    if (vt.Bounds.Contains(panelPos))
+                    {
+                        targetChildIdx = vt.ChildIndex;
+                        break;
+                    }
+                }
+
+                // 2) Cursor is in a gap or past the left/right edge (very common when only 2-3 sources are visible)
+                if (targetChildIdx < 0)
+                {
+                    double bestDist = double.MaxValue;
+                    (int ChildIndex, FrameworkElement Tile, System.Windows.Rect Bounds) nearest = default;
+                    bool found = false;
+                    foreach (var vt in visibleTiles)
+                    {
+                        double cx = vt.Bounds.Left + vt.Bounds.Width * 0.5;
+                        double cy = vt.Bounds.Top + vt.Bounds.Height * 0.5;
+                        double dx = panelPos.X - cx;
+                        double dy = panelPos.Y - cy;
+                        double d2 = dx * dx + dy * dy;
+                        if (d2 < bestDist)
                         {
-                            int oldIndex = SwitcherPanel.Children.IndexOf(_draggedTile);
-                            if (oldIndex != i && oldIndex >= 0)
-                            {
-                                SwitcherPanel.Children.RemoveAt(oldIndex);
-                                SwitcherPanel.Children.Insert(i, _draggedTile);
-                                UpdateSourceNumbers();
-                            }
-                            break;
+                            bestDist = d2;
+                            nearest = vt;
+                            found = true;
                         }
                     }
+
+                    if (found && nearest.Tile != _draggedTile)
+                    {
+                        double ncx = nearest.Bounds.Left + nearest.Bounds.Width * 0.5;
+                        if ((panelPos.X < ncx && oldIndex > nearest.ChildIndex) ||
+                            (panelPos.X > ncx && oldIndex < nearest.ChildIndex))
+                        {
+                            targetChildIdx = nearest.ChildIndex;
+                        }
+                    }
+                }
+
+                if (targetChildIdx >= 0 && targetChildIdx != oldIndex)
+                {
+                    SwitcherPanel.Children.RemoveAt(oldIndex);
+                    SwitcherPanel.Children.Insert(targetChildIdx, _draggedTile);
+                    UpdateSourceNumbers();
                 }
             }
             catch { }
