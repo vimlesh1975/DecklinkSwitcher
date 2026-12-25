@@ -699,6 +699,21 @@
                                                     <TextBlock Grid.Column="2" Text="Auto(s):" FontSize="9.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
                                                     <TextBox Name="TxtLocalCgDataAutoSec" Grid.Column="4" Text="0" Height="22" FontSize="10" Background="#0F172A" Foreground="White" BorderBrush="#334155" Padding="3,1" VerticalContentAlignment="Center" TextChanged="TxtLocalCgDataAutoSec_TextChanged" ToolTip="Auto-advance row every N seconds when ON AIR (0 = off)"/>
                                                 </Grid>
+                                                <Grid Margin="0,4,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="6"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="Auto-Refresh:" FontSize="9.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                                    <ComboBox Name="CmbLocalCgDataRefresh" Grid.Column="2" Height="22" FontSize="10" SelectionChanged="CmbLocalCgDataRefresh_SelectionChanged" ToolTip="Automatically re-fetch CSV / Google Sheet on an interval">
+                                                        <ComboBoxItem Content="Off (Manual)" Tag="0"/>
+                                                        <ComboBoxItem Content="Every 5s" Tag="5"/>
+                                                        <ComboBoxItem Content="Every 10s" Tag="10"/>
+                                                        <ComboBoxItem Content="Every 30s" Tag="30"/>
+                                                        <ComboBoxItem Content="Every 60s" Tag="60"/>
+                                                    </ComboBox>
+                                                </Grid>
                                                 <TextBlock Name="TxtLocalCgDataStatus" Visibility="Collapsed" FontSize="9.5" FontWeight="SemiBold" Foreground="#F87171" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>

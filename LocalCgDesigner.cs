@@ -125,6 +125,7 @@ namespace DecklinkSwitcher
         public string DataSourcePathOrUrl { get; set; } = ""; // optional CSV file path or Google Sheet URL
         public int DataRowIndex { get; set; } = 0;
         public double DataAutoAdvanceSec { get; set; } = 0; // 0 = off, >0 = auto-step row every N seconds when on air
+        public int DataRefreshIntervalSec { get; set; } = 0; // 0 = manual only, >0 = auto-refresh data source every N seconds
         public List<CgElement> Elements { get; set; } = new();
 
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
@@ -150,6 +151,7 @@ namespace DecklinkSwitcher
             DataSourcePathOrUrl = DataSourcePathOrUrl,
             DataRowIndex = DataRowIndex,
             DataAutoAdvanceSec = DataAutoAdvanceSec,
+            DataRefreshIntervalSec = DataRefreshIntervalSec,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
     }
@@ -255,7 +257,7 @@ namespace DecklinkSwitcher
         /// Asynchronously loads or refreshes the data source. Keeps the last good rows on failure,
         /// backs off for 30 seconds after a failure before auto-retrying, and notifies DataUpdated.
         /// </summary>
-        public static Task<CgDataTable?> EnsureLoadedAsync(string? source, bool forceReload = false)
+        public static Task<CgDataTable?> EnsureLoadedAsync(string? source, bool forceReload = false, bool respectOfflineBackoff = false)
         {
             if (string.IsNullOrWhiteSpace(source))
                 return Task.FromResult<CgDataTable?>(null);
@@ -280,6 +282,10 @@ namespace DecklinkSwitcher
 
                     if (entry.Status == CgDataStatus.Offline && DateTime.UtcNow < entry.NextRetryUtc)
                         return Task.FromResult<CgDataTable?>(entry.Table);
+                }
+                else if (respectOfflineBackoff && entry.Status == CgDataStatus.Offline && DateTime.UtcNow < entry.NextRetryUtc)
+                {
+                    return Task.FromResult<CgDataTable?>(entry.Table);
                 }
 
                 if (entry.Table == null)

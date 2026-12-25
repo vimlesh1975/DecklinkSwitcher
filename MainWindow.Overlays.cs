@@ -104,6 +104,7 @@ namespace DecklinkSwitcher
             public int AnimationDurationMs = 450;
             public int AnimationDelayMs = 0;
             public double LoopIntervalSec = 0;
+            public string LastRenderSignature = "";
 
             public string GetEffectiveAnim(bool targetOn)
             {
@@ -483,14 +484,14 @@ namespace DecklinkSwitcher
             }
             layer.IsRoller = false;
 
-            using var bmp = LocalCgRenderer.RenderPage1080(page);
-            var overlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
-            var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
-            layer.Overlay = overlay;
-            layer.PreviewSource = wpfSrc;
-
-            if (page.HasPerElementAnimation || page.HasLiveClock)
+            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
+            if (usePerElement)
             {
+                // Skip full 1920x1080 GDI+ render & bake; compositor uses tight per-element overlays directly
+                layer.Overlay = null;
+                using (var thumbBmp = LocalCgRenderer.RenderPageScaled(page, 480, 270))
+                    layer.PreviewSource = LocalCgRenderer.ToWpfBitmapSource(thumbBmp);
+
                 var elemLayers = new List<LocalCgElementLayer>();
                 bool anyLoop = false;
                 foreach (var el in page.Elements)
@@ -545,7 +546,8 @@ namespace DecklinkSwitcher
                         EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
                         AnimationDurationMs = resolvedDur,
                         AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
-                        LoopIntervalSec = loopSec
+                        LoopIntervalSec = loopSec,
+                        LastRenderSignature = ComputeElementDataSignature(page, el)
                     });
                 }
                 layer.Elements = elemLayers.ToArray();
@@ -559,6 +561,12 @@ namespace DecklinkSwitcher
             }
             else
             {
+                using var bmp = LocalCgRenderer.RenderPage1080(page);
+                var overlay = BakePreparedLogoOverlay(bmp, 1920, 1080);
+                var wpfSrc = LocalCgRenderer.ToWpfBitmapSource(bmp);
+                layer.Overlay = overlay;
+                layer.PreviewSource = wpfSrc;
+
                 if (layer.Elements != null && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
                 {
                     PreviewLocalCgContainer.Children.Remove(oldVis);
@@ -1125,6 +1133,109 @@ namespace DecklinkSwitcher
             return updated;
         }
 
+        private static string ComputeElementDataSignature(CgPage page, CgElement el)
+        {
+            bool vis = string.IsNullOrWhiteSpace(el.VisibleWhenColumn) || LocalCgDataBinder.IsColumnNonEmpty(page, el.VisibleWhenColumn);
+            if (!vis) return "HIDDEN";
+
+            string fill = LocalCgDataBinder.ResolveText(page, el.FillHex ?? "");
+            string grad = LocalCgDataBinder.ResolveText(page, el.GradientHex ?? "");
+            string border = LocalCgDataBinder.ResolveText(page, el.BorderHex ?? "");
+            string textCol = LocalCgDataBinder.ResolveText(page, el.TextColorHex ?? "");
+            string outCol = LocalCgDataBinder.ResolveText(page, el.OutlineColorHex ?? "");
+
+            if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase))
+            {
+                var slides = el.GetTextSlides();
+                var sb = new System.Text.StringBuilder();
+                sb.Append("T|").Append(fill).Append('|').Append(grad).Append('|').Append(border).Append('|').Append(textCol).Append('|').Append(outCol);
+                for (int i = 0; i < slides.Length; i++)
+                    sb.Append('\x1F').Append(LocalCgDataBinder.ResolveText(page, slides[i]));
+                return sb.ToString();
+            }
+            if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase))
+            {
+                string img = LocalCgDataBinder.ResolveText(page, el.ImagePath ?? "");
+                int imgLen = (img.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || img.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    ? (LocalCgDataBinder.GetOrFetchImageBytes(img)?.Length ?? -1)
+                    : 0;
+                return $"I|{fill}|{grad}|{border}|{img}|{imgLen}";
+            }
+            return $"{el.Kind}|{fill}|{grad}|{border}|{textCol}|{outCol}";
+        }
+
+        private bool RefreshChangedDataElementsOnly(CgPage page, LocalCgLiveLayer layer)
+        {
+            if (page.IsRoller || layer.Elements == null)
+            {
+                RenderAndStorePageLayer(page);
+                return true;
+            }
+
+            int visibleCount = page.Elements.Count(e => e.Visible);
+            if (layer.Elements.Length != visibleCount)
+            {
+                RenderAndStorePageLayer(page);
+                return true;
+            }
+
+            bool anyChanged = false;
+            var elemLayers = layer.Elements;
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible) continue;
+                var target = elemLayers.FirstOrDefault(x => x.ElementId == el.Id);
+                if (target == null)
+                {
+                    RenderAndStorePageLayer(page);
+                    return true;
+                }
+
+                string sig = ComputeElementDataSignature(page, el);
+                if (string.Equals(target.LastRenderSignature, sig, StringComparison.Ordinal))
+                    continue;
+
+                string[] slides = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                    ? el.GetTextSlides()
+                    : new[] { "" };
+                var newOverlays = new PreparedLogoOverlay[slides.Length];
+                var newPreviews = new System.Windows.Media.Imaging.BitmapSource[slides.Length];
+                int ox = target.OriginX, oy = target.OriginY, bw = target.Width, bh = target.Height;
+
+                for (int si = 0; si < slides.Length; si++)
+                {
+                    string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
+                    var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page);
+                    using (ebmp)
+                    {
+                        ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
+                        newOverlays[si] = BakePreparedLogoOverlay(ebmp, bw, bh);
+                        newPreviews[si] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                    }
+                }
+
+                target.OriginX = ox;
+                target.OriginY = oy;
+                target.Width = bw;
+                target.Height = bh;
+                target.SlideOverlays = newOverlays;
+                target.SlidePreviews = newPreviews;
+                target.LastRenderSignature = sig;
+                anyChanged = true;
+            }
+
+            if (anyChanged && _localCgPages.Count > 0 &&
+                _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].Id == page.Id)
+            {
+                using var thumbBmp = LocalCgRenderer.RenderPageScaled(page, 480, 270);
+                layer.PreviewSource = LocalCgRenderer.ToWpfBitmapSource(thumbBmp);
+                if (PreviewLocalCgDedicated != null)
+                    PreviewLocalCgDedicated.Source = layer.PreviewSource;
+            }
+
+            return anyChanged;
+        }
+
         private void SyncLocalCgClockTimer()
         {
             bool needClock = false;
@@ -1465,7 +1576,28 @@ namespace DecklinkSwitcher
                     {
                         TxtLocalCgDataAutoSec.Text = page.DataAutoAdvanceSec > 0 ? ((int)Math.Round(page.DataAutoAdvanceSec)).ToString() : "0";
                     }
+                    if (CmbLocalCgDataRefresh != null)
+                    {
+                        _updatingLocalCgDataRefresh = true;
+                        try
+                        {
+                            int targetSec = page.DataRefreshIntervalSec;
+                            int matchIdx = 0;
+                            for (int i = 0; i < CmbLocalCgDataRefresh.Items.Count; i++)
+                            {
+                                if (CmbLocalCgDataRefresh.Items[i] is System.Windows.Controls.ComboBoxItem cbi &&
+                                    int.TryParse(cbi.Tag?.ToString(), out int sec) && sec == targetSec)
+                                {
+                                    matchIdx = i;
+                                    break;
+                                }
+                            }
+                            CmbLocalCgDataRefresh.SelectedIndex = matchIdx;
+                        }
+                        finally { _updatingLocalCgDataRefresh = false; }
+                    }
                     SyncLocalCgDataAutoAdvanceTimer();
+                    SyncLocalCgDataRefreshTimer();
                 }
             }
 
@@ -1536,8 +1668,80 @@ namespace DecklinkSwitcher
         }
 
         private bool _updatingLocalCgRowJump = false;
+        private bool _updatingLocalCgDataRefresh = false;
         private bool _isAnimatingLocalCgRowChange = false;
         private System.Windows.Threading.DispatcherTimer? _localCgDataAutoTimer;
+        private System.Windows.Threading.DispatcherTimer? _localCgDataRefreshTimer;
+        private readonly Dictionary<string, DateTime> _localCgNextDataRefreshUtc = new(StringComparer.OrdinalIgnoreCase);
+
+        private void SyncLocalCgDataRefreshTimer()
+        {
+            var selectedPage = _localCgPages.Count > 0
+                ? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)]
+                : null;
+
+            bool anyNeeded = _localCgPages.Any(p =>
+                !string.IsNullOrWhiteSpace(p.DataSourcePathOrUrl) &&
+                p.DataRefreshIntervalSec > 0 &&
+                ((selectedPage != null && p.Id == selectedPage.Id) || IsLocalCgPageOnAir(p.Id)));
+
+            if (anyNeeded)
+            {
+                if (_localCgDataRefreshTimer == null)
+                {
+                    _localCgDataRefreshTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                    _localCgDataRefreshTimer.Tick += (_, __) => TickLocalCgDataAutoRefresh();
+                    _localCgDataRefreshTimer.Start();
+                }
+            }
+            else if (_localCgDataRefreshTimer != null)
+            {
+                _localCgDataRefreshTimer.Stop();
+                _localCgDataRefreshTimer = null;
+                _localCgNextDataRefreshUtc.Clear();
+            }
+        }
+
+        private void TickLocalCgDataAutoRefresh()
+        {
+            if (_localCgPages.Count == 0) return;
+            var selectedPage = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            DateTime now = DateTime.UtcNow;
+
+            foreach (var p in _localCgPages)
+            {
+                if (string.IsNullOrWhiteSpace(p.DataSourcePathOrUrl) || p.DataRefreshIntervalSec <= 0)
+                    continue;
+                if (p.Id != selectedPage.Id && !IsLocalCgPageOnAir(p.Id))
+                    continue;
+
+                string src = p.DataSourcePathOrUrl.Trim();
+                int interval = Math.Clamp(p.DataRefreshIntervalSec, 5, 3600);
+                if (!_localCgNextDataRefreshUtc.TryGetValue(src, out var nextUtc))
+                {
+                    _localCgNextDataRefreshUtc[src] = now.AddSeconds(interval);
+                    continue;
+                }
+                if (now >= nextUtc)
+                {
+                    _localCgNextDataRefreshUtc[src] = now.AddSeconds(interval);
+                    _ = LocalCgDataBinder.EnsureLoadedAsync(src, forceReload: true, respectOfflineBackoff: true);
+                }
+            }
+        }
+
+        private void CmbLocalCgDataRefresh_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingLocalCgDataRefresh || _localCgPages.Count == 0 || CmbLocalCgDataRefresh?.SelectedItem is not System.Windows.Controls.ComboBoxItem cbi)
+                return;
+            if (!int.TryParse(cbi.Tag?.ToString(), out int sec)) sec = 0;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            page.DataRefreshIntervalSec = Math.Clamp(sec, 0, 3600);
+            if (!string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) && sec > 0)
+                _localCgNextDataRefreshUtc[page.DataSourcePathOrUrl.Trim()] = DateTime.UtcNow.AddSeconds(sec);
+            LocalCgStore.SavePages(_localCgPages);
+            SyncLocalCgDataRefreshTimer();
+        }
 
         private void SyncLocalCgDataAutoAdvanceTimer()
         {
@@ -1597,12 +1801,40 @@ namespace DecklinkSwitcher
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (_localCgPages.Any(p => string.Equals(p.DataSourcePathOrUrl?.Trim(), sourceKey, StringComparison.OrdinalIgnoreCase) ||
-                                           p.Elements.Any(el => string.Equals(LocalCgDataBinder.ResolveText(p, el.ImagePath ?? "").Trim(), sourceKey, StringComparison.OrdinalIgnoreCase))))
+                if (_localCgPages.Count == 0) return;
+                var selectedPage = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                bool anyChanged = false;
+                bool matchedAny = false;
+
+                foreach (var p in _localCgPages)
                 {
-                    RebuildLocalCgOverlay();
-                    RefreshLocalCgOnAirUi();
+                    bool matches = string.Equals(p.DataSourcePathOrUrl?.Trim(), sourceKey, StringComparison.OrdinalIgnoreCase) ||
+                                   p.Elements.Any(el => string.Equals(LocalCgDataBinder.ResolveText(p, el.ImagePath ?? "").Trim(), sourceKey, StringComparison.OrdinalIgnoreCase));
+                    if (!matches) continue;
+                    matchedAny = true;
+
+                    if (p.Id == selectedPage.Id || IsLocalCgPageOnAir(p.Id))
+                    {
+                        if (_localCgLayersById.TryGetValue(p.Id, out var layer) && layer.Elements != null)
+                        {
+                            if (RefreshChangedDataElementsOnly(p, layer))
+                                anyChanged = true;
+                        }
+                        else
+                        {
+                            RenderAndStorePageLayer(p);
+                            anyChanged = true;
+                        }
+                    }
                 }
+
+                if (anyChanged)
+                {
+                    PublishActiveLocalCgLayers();
+                    UpdateLocalCgPreviewVisual();
+                }
+                if (matchedAny)
+                    RefreshLocalCgOnAirUi();
             });
         }
 
@@ -1669,9 +1901,7 @@ namespace DecklinkSwitcher
                     await Task.Delay(waitMs);
 
                     page.DataRowIndex = clamped;
-                    RenderAndStorePageLayer(page);
-                    if (_localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].Id == page.Id && PreviewLocalCgDedicated != null)
-                        PreviewLocalCgDedicated.Source = layer.PreviewSource;
+                    RefreshChangedDataElementsOnly(page, layer);
 
                     layer.AnimFromProgress = 0.0;
                     layer.TargetOn = true;
@@ -1688,7 +1918,10 @@ namespace DecklinkSwitcher
             else
             {
                 page.DataRowIndex = clamped;
-                RenderAndStorePageLayer(page);
+                if (_localCgLayersById.TryGetValue(page.Id, out var existingLayer) && existingLayer.Elements != null)
+                    RefreshChangedDataElementsOnly(page, existingLayer);
+                else
+                    RenderAndStorePageLayer(page);
                 PublishActiveLocalCgLayers();
                 UpdateLocalCgPreviewVisual();
                 RefreshLocalCgOnAirUi();
@@ -1859,7 +2092,7 @@ namespace DecklinkSwitcher
             var page = _localCgPages.FirstOrDefault(p => p.Id == pageId);
             if (page == null) return;
 
-            if (!_localCgLayersById.TryGetValue(pageId, out var layer) || layer.Overlay == null)
+            if (!_localCgLayersById.TryGetValue(pageId, out var layer) || (layer.Overlay == null && (layer.Elements == null || layer.Elements.Length == 0)))
                 layer = RenderAndStorePageLayer(page);
 
             bool changed = layer.TargetOn != enabled;
@@ -1890,6 +2123,7 @@ namespace DecklinkSwitcher
             RefreshLocalCgDropdown();
             RefreshLocalCgOnAirUi();
             SyncLocalCgClockTimer();
+            SyncLocalCgDataRefreshTimer();
             StartLocalCgPreviewAnimTimer();
         }
 
@@ -1909,6 +2143,7 @@ namespace DecklinkSwitcher
             RefreshLocalCgDropdown();
             RefreshLocalCgOnAirUi();
             SyncLocalCgClockTimer();
+            SyncLocalCgDataRefreshTimer();
             StartLocalCgPreviewAnimTimer();
         }
 
