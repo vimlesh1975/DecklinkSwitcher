@@ -2207,7 +2207,7 @@ namespace DecklinkSwitcher
             UpdateLocalCgPreviewVisual();
         }
 
-        private System.Windows.Media.Imaging.BitmapSource? CapturePgmWithDskPreviewBitmap()
+        internal System.Windows.Media.Imaging.BitmapSource? CapturePgmWithDskPreviewBitmap()
         {
             if (PgmPreviewGrid != null && PgmPreviewGrid.ActualWidth > 0 && PgmPreviewGrid.ActualHeight > 0)
             {
@@ -4537,6 +4537,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _tickerEditorWindow = new TickerEditorWindow(this, _tickerItems);
+            DskLivePgmPreviewBox.Attach(_tickerEditorWindow, this, "Ticker");
             _tickerEditorWindow.Closed += (_, __) => _tickerEditorWindow = null;
             _tickerEditorWindow.Show();
         }
@@ -4842,6 +4843,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _breakingEditorWindow = new TickerEditorWindow(this, _breakingNewsItems, isBreakingNews: true);
+            DskLivePgmPreviewBox.Attach(_breakingEditorWindow, this, "Breaking");
             _breakingEditorWindow.Closed += (_, __) => _breakingEditorWindow = null;
             _breakingEditorWindow.Show();
         }
@@ -5159,6 +5161,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _clockEditorWindow = new ClockEditorWindow(this);
+            DskLivePgmPreviewBox.Attach(_clockEditorWindow, this, "Clock");
             _clockEditorWindow.Closed += (_, __) => _clockEditorWindow = null;
             _clockEditorWindow.Show();
         }
@@ -5389,6 +5392,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _lowerThirdEditorWindow = new LowerThirdEditorWindow(this);
+            DskLivePgmPreviewBox.Attach(_lowerThirdEditorWindow, this, "LowerThird");
             _lowerThirdEditorWindow.Closed += (_, __) => _lowerThirdEditorWindow = null;
             _lowerThirdEditorWindow.Show();
         }
@@ -5578,6 +5582,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _scoreboardEditorWindow = new ScoreboardEditorWindow(this);
+            DskLivePgmPreviewBox.Attach(_scoreboardEditorWindow, this, "Scoreboard");
             _scoreboardEditorWindow.Closed += (_, __) => _scoreboardEditorWindow = null;
             _scoreboardEditorWindow.Show();
         }
@@ -5668,6 +5673,7 @@ namespace DecklinkSwitcher
             {
                 Owner = this
             };
+            DskLivePgmPreviewBox.Attach(_visualizerEditorWindow, this, "Visualizer");
             _visualizerEditorWindow.Closed += (_, __) => _visualizerEditorWindow = null;
             _visualizerEditorWindow.Show();
         }
@@ -5800,6 +5806,7 @@ namespace DecklinkSwitcher
             {
                 Owner = this
             };
+            DskLivePgmPreviewBox.Attach(_qrEditorWindow, this, "Qr");
             _qrEditorWindow.Closed += (_, __) => _qrEditorWindow = null;
             _qrEditorWindow.Show();
         }
@@ -5902,6 +5909,7 @@ namespace DecklinkSwitcher
             {
                 Owner = this
             };
+            DskLivePgmPreviewBox.Attach(_liveEditorWindow, this, "Live");
             _liveEditorWindow.Closed += (_, __) => _liveEditorWindow = null;
             _liveEditorWindow.Show();
         }
@@ -5981,6 +5989,7 @@ namespace DecklinkSwitcher
             {
                 Owner = this
             };
+            DskLivePgmPreviewBox.Attach(_locationEditorWindow, this, "Location");
             _locationEditorWindow.Closed += (_, __) => _locationEditorWindow = null;
             _locationEditorWindow.Show();
         }
@@ -6336,6 +6345,7 @@ namespace DecklinkSwitcher
             {
                 Owner = this
             };
+            DskLivePgmPreviewBox.Attach(_creditsEditorWindow, this, "Credits");
             _creditsEditorWindow.Closed += (_, __) => _creditsEditorWindow = null;
             _creditsEditorWindow.Show();
         }
@@ -6464,6 +6474,7 @@ namespace DecklinkSwitcher
                 return;
             }
             _pipEditorWindow = new PipEditorWindow(this, BuildCompositeSourceList());
+            DskLivePgmPreviewBox.Attach(_pipEditorWindow, this, "Pip");
             _pipEditorWindow.Closed += (_, __) => _pipEditorWindow = null;
             _pipEditorWindow.Show();
         }
@@ -6785,6 +6796,110 @@ namespace DecklinkSwitcher
             _bmpPvwDskComposite.WritePixels(new Int32Rect(0, 0, 480, 270), _pvwDskBgra480, 480 * 4, 0);
             PreviewPvwDskComposite.Source = _bmpPvwDskComposite;
             PreviewPvwDskComposite.Visibility = Visibility.Visible;
+        }
+
+        private byte[]? _draftDskBgra1080;
+        private byte[]? _draftDskBgra480;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpDraftDsk480;
+
+        internal bool IsDskKeyOnAir(string dskKey) => dskKey switch
+        {
+            "Ticker" => IsTickerOverlayEnabled,
+            "Breaking" => IsBreakingNewsEnabled,
+            "Clock" => IsClockOverlayEnabled,
+            "LowerThird" => IsLowerThirdOverlayEnabled,
+            "Scoreboard" => IsScoreboardOverlayEnabled,
+            "Visualizer" => VisualizerEngine.IsEnabled,
+            "Qr" => IsQrOverlayEnabled,
+            "Live" => IsLiveOverlayEnabled,
+            "Location" => IsLocationOverlayEnabled,
+            "Credits" => IsCreditsOverlayEnabled,
+            "Pip" => IsPipOverlayEnabled,
+            _ => false
+        };
+
+        internal unsafe System.Windows.Media.Imaging.BitmapSource? RenderSingleDskDraftOverlay480(string dskKey)
+        {
+            EnsureDskContentPreparedForPvw(dskKey);
+
+            if (string.Equals(dskKey, "Visualizer", StringComparison.OrdinalIgnoreCase))
+            {
+                VisualizerEngine.EnsureRendered(false);
+                byte[]? vis = VisualizerEngine.GetPreviewBgra480();
+                if (vis == null || vis.Length < 480 * 270 * 4) return null;
+                _bmpDraftDsk480 ??= new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                _bmpDraftDsk480.WritePixels(new Int32Rect(0, 0, 480, 270), vis, 480 * 4, 0);
+                return _bmpDraftDsk480;
+            }
+
+            if (string.Equals(dskKey, "Pip", StringComparison.OrdinalIgnoreCase))
+            {
+                int pw = Math.Clamp((int)Math.Round(480.0 * Math.Clamp(PipSizePercent, 10.0, 60.0) / 100.0), 48, 288);
+                int ph = Math.Clamp((int)Math.Round(pw * 9.0 / 16.0), 27, 162);
+                int px = Math.Clamp((int)Math.Round((480 - pw) * Math.Clamp(PipXPercent, 0.0, 100.0) / 100.0), 0, 480 - pw);
+                int py = Math.Clamp((int)Math.Round((270 - ph) * Math.Clamp(PipYPercent, 0.0, 100.0) / 100.0), 0, 270 - ph);
+                var dv = new System.Windows.Media.DrawingVisual();
+                using (var dc = dv.RenderOpen())
+                {
+                    var bCol = ParseMediaColor(PipBorderColorHex, System.Windows.Media.Colors.White);
+                    var pen = new System.Windows.Media.Pen(new System.Windows.Media.SolidColorBrush(bCol), Math.Max(1.0, PipBorderPx * 0.5));
+                    var fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(160, 30, 41, 59));
+                    dc.DrawRectangle(fill, pen, new Rect(px, py, pw, ph));
+                    var tf = new System.Windows.Media.Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+                    string lbl = string.IsNullOrWhiteSpace(PipSource) ? "PiP" : $"PiP: {PipSource}";
+                    var ft = new System.Windows.Media.FormattedText(lbl, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, tf, 11, System.Windows.Media.Brushes.White, 1.0) { MaxTextWidth = Math.Max(20, pw - 8) };
+                    dc.DrawText(ft, new System.Windows.Point(px + 4, py + (ph - ft.Height) * 0.5));
+                }
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                rtb.Freeze();
+                return rtb;
+            }
+
+            const int fullBytes = 1920 * 1080 * 4;
+            _draftDskBgra1080 ??= new byte[fullBytes];
+            Array.Clear(_draftDskBgra1080, 0, fullBytes);
+
+            fixed (byte* bgraPtr = _draftDskBgra1080)
+            {
+                switch (dskKey)
+                {
+                    case "Breaking": BlendBreakingNewsBgra(bgraPtr); break;
+                    case "Ticker": BlendTickerBgra(bgraPtr); break;
+                    case "Clock": BlendClockOverlayBgra(bgraPtr); break;
+                    case "LowerThird": BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent); break;
+                    case "Scoreboard": BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent); break;
+                    case "Live": BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent); break;
+                    case "Location": BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent); break;
+                    case "Qr":
+                        if (_currentQrPill != null)
+                        {
+                            int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                            int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                            ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+                        }
+                        break;
+                    case "Credits": ProgramCompositor.BlendCreditsBgra(bgraPtr); break;
+                }
+
+                _draftDskBgra480 ??= new byte[480 * 270 * 4];
+                fixed (byte* dst480 = _draftDskBgra480)
+                {
+                    uint* s32 = (uint*)bgraPtr;
+                    uint* d32 = (uint*)dst480;
+                    for (int y = 0; y < 270; y++)
+                    {
+                        uint* sRow = s32 + (y * 4) * 1920;
+                        uint* dRow = d32 + y * 480;
+                        for (int x = 0; x < 480; x++)
+                            dRow[x] = sRow[x * 4];
+                    }
+                }
+            }
+
+            _bmpDraftDsk480 ??= new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            _bmpDraftDsk480.WritePixels(new Int32Rect(0, 0, 480, 270), _draftDskBgra480, 480 * 4, 0);
+            return _bmpDraftDsk480;
         }
     }
 }
