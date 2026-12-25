@@ -6595,24 +6595,24 @@ namespace DecklinkSwitcher
             {
                 switch (key)
                 {
-                    case "Logo": SetLogoOverlayActiveState(true); break;
-                    case "Html": SetHtmlOverlayActiveState(true); break;
-                    case "Ndi": SetNdiOverlayActiveState(true); break;
-                    case "Omt": SetOmtOverlayActiveState(true); break;
-                    case "Ticker": SetTickerOverlayActiveState(true); break;
-                    case "Breaking": SetBreakingNewsActiveState(true); break;
-                    case "Clock": SetClockOverlayActiveState(true); break;
-                    case "LowerThird": SetLowerThirdOverlayActiveState(true); break;
-                    case "Scoreboard": SetScoreboardOverlayActiveState(true); break;
-                    case "Qr": SetQrOverlayActiveState(true); break;
-                    case "Live": SetLiveOverlayActiveState(true); break;
-                    case "Location": SetLocationOverlayActiveState(true); break;
-                    case "Credits": SetCreditsOverlayActiveState(true); break;
+                    case "Logo": SetLogoOverlayActiveState(!IsLogoOverlayEnabled); break;
+                    case "Html": SetHtmlOverlayActiveState(!IsHtmlOverlayEnabled); break;
+                    case "Ndi": SetNdiOverlayActiveState(!IsNdiOverlayEnabled); break;
+                    case "Omt": SetOmtOverlayActiveState(!IsOmtOverlayEnabled); break;
+                    case "Ticker": SetTickerOverlayActiveState(!IsTickerOverlayEnabled); break;
+                    case "Breaking": SetBreakingNewsActiveState(!IsBreakingNewsEnabled); break;
+                    case "Clock": SetClockOverlayActiveState(!IsClockOverlayEnabled); break;
+                    case "LowerThird": SetLowerThirdOverlayActiveState(!IsLowerThirdOverlayEnabled); break;
+                    case "Scoreboard": SetScoreboardOverlayActiveState(!IsScoreboardOverlayEnabled); break;
+                    case "Qr": SetQrOverlayActiveState(!IsQrOverlayEnabled); break;
+                    case "Live": SetLiveOverlayActiveState(!IsLiveOverlayEnabled); break;
+                    case "Location": SetLocationOverlayActiveState(!IsLocationOverlayEnabled); break;
+                    case "Credits": SetCreditsOverlayActiveState(!IsCreditsOverlayEnabled); break;
                 }
             }
             foreach (var pageId in cgIds)
             {
-                SetLocalCgPageActiveState(pageId, true);
+                SetLocalCgPageActiveState(pageId, !IsLocalCgPageOnAir(pageId));
             }
 
             if (dsks.Count > 0) SaveCurrentSettings();
@@ -6638,27 +6638,32 @@ namespace DecklinkSwitcher
             if (TxtPvwDskCount != null)
             {
                 if (count == 0)
-                    TxtPvwDskCount.Text = "PVW DSK: click any DSK to preview";
+                    TxtPvwDskCount.Text = "PVW DSK: click any DSK to stage IN / OUT";
                 else
                 {
-                    var names = _pvwStagedDsks.ToList();
-                    if (_pvwStagedLocalCgPageIds.Count > 0) names.Add($"CG({_pvwStagedLocalCgPageIds.Count})");
+                    var names = _pvwStagedDsks.Select(k => (IsDskKeyOnAir(k) ? "-" : "+") + k).ToList();
+                    foreach (var pid in _pvwStagedLocalCgPageIds)
+                    {
+                        var pg = _localCgPages.FirstOrDefault(p => p.Id == pid);
+                        names.Add((IsLocalCgPageOnAir(pid) ? "-" : "+") + (pg?.Name ?? "CG"));
+                    }
                     TxtPvwDskCount.Text = $"PVW ({count}): " + string.Join(", ", names);
                 }
             }
             if (BtnTakePvwDsks != null) BtnTakePvwDsks.IsEnabled = count > 0;
 
-            var pvwBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144));
+            var pvwInBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144));
+            var pvwOutBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(217, 119, 6));
             var onBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50));
             var offBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(66, 66, 66));
 
-            void StyleBtn(System.Windows.Controls.Button? btn, string key, bool pgmOn, string onTxt, string offTxt, string pvwTxt)
+            void StyleBtn(System.Windows.Controls.Button? btn, string key, bool pgmOn, string onTxt, string offTxt, string shortName)
             {
                 if (btn == null) return;
                 if (_pvwStagedDsks.Contains(key))
                 {
-                    btn.Content = pvwTxt;
-                    btn.Background = pvwBrush;
+                    btn.Content = pgmOn ? $"OUT: {shortName}" : $"PVW: {shortName}";
+                    btn.Background = pgmOn ? pvwOutBrush : pvwInBrush;
                 }
                 else
                 {
@@ -6667,31 +6672,31 @@ namespace DecklinkSwitcher
                 }
             }
 
-            StyleBtn(BtnToggleLogo, "Logo", IsLogoOverlayEnabled, "LOGO: ON", "LOGO: OFF", "PVW: LOGO");
-            StyleBtn(BtnToggleHtmlOverlay, "Html", IsHtmlOverlayEnabled, "CG: ON", "CG: OFF", "PVW: HTML");
-            StyleBtn(BtnToggleNdiOverlay, "Ndi", IsNdiOverlayEnabled, "CG: ON", "CG: OFF", "PVW: NDI");
-            StyleBtn(BtnToggleOmtOverlay, "Omt", IsOmtOverlayEnabled, "CG: ON", "CG: OFF", "PVW: OMT");
-            StyleBtn(BtnToggleTicker, "Ticker", IsTickerOverlayEnabled, "TICKER: ON", "TICKER: OFF", "PVW: TICKER");
-            StyleBtn(BtnToggleBreaking, "Breaking", IsBreakingNewsEnabled, "BREAKING: ON", "BREAKING: OFF", "PVW: BRK");
-            StyleBtn(BtnToggleClock, "Clock", IsClockOverlayEnabled, "CLOCK: ON", "CLOCK: OFF", "PVW: CLOCK");
-            StyleBtn(BtnToggleLowerThird, "LowerThird", IsLowerThirdOverlayEnabled, "L3RD: ON", "L3RD: OFF", "PVW: L3RD");
-            StyleBtn(BtnToggleScoreboard, "Scoreboard", IsScoreboardOverlayEnabled, "SCORE: ON", "SCORE: OFF", "PVW: SCORE");
-            StyleBtn(BtnToggleQr, "Qr", IsQrOverlayEnabled, "QR: ON", "QR: OFF", "PVW: QR");
-            StyleBtn(BtnToggleLive, "Live", IsLiveOverlayEnabled, "LIVE: ON", "LIVE: OFF", "PVW: LIVE");
-            StyleBtn(BtnToggleLocation, "Location", IsLocationOverlayEnabled, "LOC: ON", "LOC: OFF", "PVW: LOC");
-            StyleBtn(BtnToggleCredits, "Credits", IsCreditsOverlayEnabled, "CREDITS: ON", "CREDITS: OFF", "PVW: CRED");
+            StyleBtn(BtnToggleLogo, "Logo", IsLogoOverlayEnabled, "LOGO: ON", "LOGO: OFF", "LOGO");
+            StyleBtn(BtnToggleHtmlOverlay, "Html", IsHtmlOverlayEnabled, "CG: ON", "CG: OFF", "HTML");
+            StyleBtn(BtnToggleNdiOverlay, "Ndi", IsNdiOverlayEnabled, "CG: ON", "CG: OFF", "NDI");
+            StyleBtn(BtnToggleOmtOverlay, "Omt", IsOmtOverlayEnabled, "CG: ON", "CG: OFF", "OMT");
+            StyleBtn(BtnToggleTicker, "Ticker", IsTickerOverlayEnabled, "TICKER: ON", "TICKER: OFF", "TICKER");
+            StyleBtn(BtnToggleBreaking, "Breaking", IsBreakingNewsEnabled, "BREAKING: ON", "BREAKING: OFF", "BRK");
+            StyleBtn(BtnToggleClock, "Clock", IsClockOverlayEnabled, "CLOCK: ON", "CLOCK: OFF", "CLOCK");
+            StyleBtn(BtnToggleLowerThird, "LowerThird", IsLowerThirdOverlayEnabled, "L3RD: ON", "L3RD: OFF", "L3RD");
+            StyleBtn(BtnToggleScoreboard, "Scoreboard", IsScoreboardOverlayEnabled, "SCORE: ON", "SCORE: OFF", "SCORE");
+            StyleBtn(BtnToggleQr, "Qr", IsQrOverlayEnabled, "QR: ON", "QR: OFF", "QR");
+            StyleBtn(BtnToggleLive, "Live", IsLiveOverlayEnabled, "LIVE: ON", "LIVE: OFF", "LIVE");
+            StyleBtn(BtnToggleLocation, "Location", IsLocationOverlayEnabled, "LOC: ON", "LOC: OFF", "LOC");
+            StyleBtn(BtnToggleCredits, "Credits", IsCreditsOverlayEnabled, "CREDITS: ON", "CREDITS: OFF", "CRED");
 
             if (BtnToggleLocalCg != null && _localCgPages.Count > 0)
             {
                 var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                bool live = IsLocalCgPageOnAir(page.Id);
                 if (_pvwStagedLocalCgPageIds.Contains(page.Id))
                 {
-                    BtnToggleLocalCg.Content = "PVW: CG";
-                    BtnToggleLocalCg.Background = pvwBrush;
+                    BtnToggleLocalCg.Content = live ? "OUT: CG" : "PVW: CG";
+                    BtnToggleLocalCg.Background = live ? pvwOutBrush : pvwInBrush;
                 }
                 else
                 {
-                    bool live = IsLocalCgPageOnAir(page.Id);
                     BtnToggleLocalCg.Content = live ? "● CG: ON" : "CG: OFF";
                     BtnToggleLocalCg.Background = live ? onBrush : offBrush;
                 }
@@ -6711,24 +6716,26 @@ namespace DecklinkSwitcher
             _pvwDskBgra1080 ??= new byte[fullBytes];
             Array.Clear(_pvwDskBgra1080, 0, fullBytes);
 
+            bool StageIn(string k) => _pvwStagedDsks.Contains(k) && !IsDskKeyOnAir(k);
+
             fixed (byte* bgraPtr = _pvwDskBgra1080)
             {
-                if (_pvwStagedDsks.Contains("Ndi") && CurrentNdiOverlay != null)
+                if (StageIn("Ndi") && CurrentNdiOverlay != null)
                 {
                     var o = CurrentNdiOverlay;
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, NdiOverlayOpacityPercent);
                 }
-                if (_pvwStagedDsks.Contains("Omt") && CurrentOmtOverlay != null)
+                if (StageIn("Omt") && CurrentOmtOverlay != null)
                 {
                     var o = CurrentOmtOverlay;
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, OmtOverlayOpacityPercent);
                 }
-                if (_pvwStagedDsks.Contains("Html") && CurrentHtmlOverlay != null)
+                if (StageIn("Html") && CurrentHtmlOverlay != null)
                 {
                     var o = CurrentHtmlOverlay;
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, HtmlOverlayOpacityPercent);
                 }
-                if (_pvwStagedDsks.Contains("Logo"))
+                if (StageIn("Logo"))
                 {
                     var ov = GetActiveLogoOverlay();
                     if (ov != null && ov.Width > 0 && ov.Height > 0)
@@ -6740,6 +6747,7 @@ namespace DecklinkSwitcher
                 }
                 foreach (var pageId in _pvwStagedLocalCgPageIds)
                 {
+                    if (IsLocalCgPageOnAir(pageId)) continue;
                     if (!_localCgLayersById.TryGetValue(pageId, out var layer)) continue;
                     var elems = layer.Elements;
                     if (elems != null && elems.Length > 0)
@@ -6759,20 +6767,20 @@ namespace DecklinkSwitcher
                         ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, ov.Width, h, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
                     }
                 }
-                if (_pvwStagedDsks.Contains("Breaking")) BlendBreakingNewsBgra(bgraPtr);
-                if (_pvwStagedDsks.Contains("Ticker")) BlendTickerBgra(bgraPtr);
-                if (_pvwStagedDsks.Contains("Clock")) BlendClockOverlayBgra(bgraPtr);
-                if (_pvwStagedDsks.Contains("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
-                if (_pvwStagedDsks.Contains("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
-                if (_pvwStagedDsks.Contains("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
-                if (_pvwStagedDsks.Contains("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
-                if (_pvwStagedDsks.Contains("Qr") && _currentQrPill != null)
+                if (StageIn("Breaking")) BlendBreakingNewsBgra(bgraPtr);
+                if (StageIn("Ticker")) BlendTickerBgra(bgraPtr);
+                if (StageIn("Clock")) BlendClockOverlayBgra(bgraPtr);
+                if (StageIn("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+                if (StageIn("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+                if (StageIn("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
+                if (StageIn("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+                if (StageIn("Qr") && _currentQrPill != null)
                 {
                     int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
                     int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
                 }
-                if (_pvwStagedDsks.Contains("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+                if (StageIn("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
 
                 // Downsample 1920x1080 -> 480x270 (4x4 stride) into WriteableBitmap
                 _pvwDskBgra480 ??= new byte[480 * 270 * 4];
@@ -6804,6 +6812,10 @@ namespace DecklinkSwitcher
 
         internal bool IsDskKeyOnAir(string dskKey) => dskKey switch
         {
+            "Logo" => IsLogoOverlayEnabled,
+            "Html" => IsHtmlOverlayEnabled,
+            "Ndi" => IsNdiOverlayEnabled,
+            "Omt" => IsOmtOverlayEnabled,
             "Ticker" => IsTickerOverlayEnabled,
             "Breaking" => IsBreakingNewsEnabled,
             "Clock" => IsClockOverlayEnabled,
