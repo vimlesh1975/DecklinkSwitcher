@@ -6854,6 +6854,11 @@ namespace DecklinkSwitcher
                 border.Child = host;
             }
             UpdatePgmActiveSourceLabel();
+            if (TxtPvwSourceNumber != null)
+            {
+                int? pvwNum = FindSourceNumberForSpec(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource);
+                TxtPvwSourceNumber.Text = pvwNum.HasValue ? $"#{pvwNum.Value}" : "";
+            }
         }
 
         private int? GetActiveSourceNumber()
@@ -6897,12 +6902,14 @@ namespace DecklinkSwitcher
 
             if (SwitcherPanel != null)
             {
+                int visibleNum = 0;
                 for (int i = 0; i < SwitcherPanel.Children.Count; i++)
                 {
-                    if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                    if (SwitcherPanel.Children[i] is not FrameworkElement fe || fe.Visibility != Visibility.Visible) continue;
+                    visibleNum++;
                     if (fe == TileSystemAudio || fe == TileMicrophone) continue;
 
-                    int num = i + 1;
+                    int num = visibleNum;
                     string name = $"Source {num}";
                     bool isAvailable = true;
 
@@ -7297,15 +7304,24 @@ namespace DecklinkSwitcher
         internal bool MoveSourceByNumber(int fromOneBased, int toOneBased)
         {
             if (SwitcherPanel == null) return false;
-            int fromIdx = fromOneBased - 1;
-            int toIdx = toOneBased - 1;
-            if (fromIdx < 0 || fromIdx >= SwitcherPanel.Children.Count) return false;
-            if (toIdx < 0 || toIdx >= SwitcherPanel.Children.Count) return false;
-            if (fromIdx == toIdx) return true;
+            var visibleTiles = SwitcherPanel.Children
+                .OfType<FrameworkElement>()
+                .Where(c => c.Visibility == Visibility.Visible)
+                .ToList();
+            int vFrom = fromOneBased - 1;
+            int vTo = toOneBased - 1;
+            if (vFrom < 0 || vFrom >= visibleTiles.Count) return false;
+            if (vTo < 0 || vTo >= visibleTiles.Count) return false;
+            if (vFrom == vTo) return true;
 
-            var child = SwitcherPanel.Children[fromIdx];
+            var fromChild = visibleTiles[vFrom];
+            var toChild = visibleTiles[vTo];
+            int fromIdx = SwitcherPanel.Children.IndexOf(fromChild);
+            int toIdx = SwitcherPanel.Children.IndexOf(toChild);
+            if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return true;
+
             SwitcherPanel.Children.RemoveAt(fromIdx);
-            SwitcherPanel.Children.Insert(toIdx, child);
+            SwitcherPanel.Children.Insert(toIdx, fromChild);
             UpdateSourceNumbers();
             SaveSourceOrder();
             return true;
@@ -7461,9 +7477,11 @@ namespace DecklinkSwitcher
             DynamicExtraSource? extraSource)
         {
             if (SwitcherPanel == null) return null;
+            int visibleNum = 0;
             for (int i = 0; i < SwitcherPanel.Children.Count; i++)
             {
-                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe || fe.Visibility != Visibility.Visible) continue;
+                visibleNum++;
                 bool match = sourceType switch
                 {
                     0 => fe.DataContext is DeckLinkInputViewModel dl && dl.Device == device,
@@ -7484,7 +7502,7 @@ namespace DecklinkSwitcher
                     14 => fe == TileOmt,
                     _ => false
                 };
-                if (match) return i + 1;
+                if (match) return visibleNum;
             }
             return null;
         }
@@ -7580,12 +7598,14 @@ namespace DecklinkSwitcher
             var list = new System.Collections.Generic.List<(int, string, System.Windows.Media.ImageSource?, bool, bool)>();
             if (SwitcherPanel == null) return list;
 
+            int visibleNum = 0;
             for (int i = 0; i < SwitcherPanel.Children.Count; i++)
             {
-                if (SwitcherPanel.Children[i] is not FrameworkElement fe) continue;
+                if (SwitcherPanel.Children[i] is not FrameworkElement fe || fe.Visibility != Visibility.Visible) continue;
+                visibleNum++;
                 if (fe == TileSystemAudio || fe == TileMicrophone) continue;
 
-                int num = i + 1;
+                int num = visibleNum;
                 string name = "";
                 System.Windows.Media.ImageSource? preview = null;
                 bool isPgm = false;
