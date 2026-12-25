@@ -687,6 +687,7 @@
                                                     <Button Grid.Column="4" Content="▶" Height="22" FontSize="10" Background="#4C1D95" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataNext_Click" Cursor="Hand" ToolTip="Next Row"/>
                                                     <Button Grid.Column="6" Content="⟳" Height="22" FontSize="11" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataReload_Click" Cursor="Hand" ToolTip="Reload CSV / Google Sheet"/>
                                                 </Grid>
+                                                <TextBlock Name="TxtLocalCgDataStatus" Visibility="Collapsed" FontSize="9.5" FontWeight="SemiBold" Foreground="#F87171" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
                                         <Expander Name="ExpLocalCgQuickText" Header="✎ Quick Live Text" IsExpanded="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,0,4">

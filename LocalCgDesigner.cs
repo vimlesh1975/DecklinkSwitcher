@@ -125,11 +125,34 @@ namespace DecklinkSwitcher
         public List<Dictionary<string, string>> Rows { get; init; } = new();
     }
 
+    public enum CgDataStatus
+    {
+        Unloaded,
+        Loading,
+        Online,
+        Offline
+    }
+
     public static class LocalCgDataBinder
     {
+        private sealed class CacheEntry
+        {
+            public CgDataTable? Table; // Last good rows (preserved when a refresh fails)
+            public CgDataStatus Status = CgDataStatus.Unloaded;
+            public string LastError = "";
+            public DateTime NextRetryUtc = DateTime.MinValue;
+            public Task<CgDataTable?>? InFlightTask;
+        }
+
         private static readonly object _cacheLock = new();
-        private static readonly Dictionary<string, CgDataTable> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly System.Net.Http.HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(12) };
+        private static readonly TimeSpan FailureRetryBackoff = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Raised on a thread-pool thread whenever an async load/refresh completes (success or failure).
+        /// </summary>
+        public static event Action<string>? DataUpdated;
 
         public static string NormalizeGoogleSheetCsvUrl(string input)
         {
@@ -158,43 +181,19 @@ namespace DecklinkSwitcher
             return s;
         }
 
-        public static CgDataTable? GetOrLoad(string? source, bool forceReload = false)
+        public static CgDataStatus GetStatus(string? source, out string lastError)
         {
-            if (string.IsNullOrWhiteSpace(source)) return null;
-            string key = source.Trim();
-            if (!forceReload)
+            lastError = "";
+            if (string.IsNullOrWhiteSpace(source)) return CgDataStatus.Unloaded;
+            lock (_cacheLock)
             {
-                lock (_cacheLock)
+                if (_cache.TryGetValue(source.Trim(), out var entry))
                 {
-                    if (_cache.TryGetValue(key, out var cached)) return cached;
+                    lastError = entry.LastError;
+                    return entry.Status;
                 }
             }
-            try
-            {
-                string csvText;
-                if (key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                    key.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    string url = NormalizeGoogleSheetCsvUrl(key);
-                    csvText = _http.GetStringAsync(url).GetAwaiter().GetResult();
-                }
-                else if (File.Exists(key))
-                {
-                    csvText = File.ReadAllText(key);
-                }
-                else
-                {
-                    return null;
-                }
-
-                var table = ParseCsv(key, csvText);
-                lock (_cacheLock) _cache[key] = table;
-                return table;
-            }
-            catch
-            {
-                return null;
-            }
+            return CgDataStatus.Unloaded;
         }
 
         public static CgDataTable? GetCached(string? source)
@@ -202,7 +201,105 @@ namespace DecklinkSwitcher
             if (string.IsNullOrWhiteSpace(source)) return null;
             lock (_cacheLock)
             {
-                return _cache.TryGetValue(source.Trim(), out var cached) ? cached : null;
+                return _cache.TryGetValue(source.Trim(), out var entry) ? entry.Table : null;
+            }
+        }
+
+        /// <summary>
+        /// Triggers an asynchronous load in the background without blocking the caller.
+        /// Respects the 30-second retry backoff after failures unless forceReload is true.
+        /// </summary>
+        public static void TriggerLoadInBackground(string? source, bool forceReload = false)
+        {
+            if (string.IsNullOrWhiteSpace(source)) return;
+            _ = EnsureLoadedAsync(source, forceReload);
+        }
+
+        /// <summary>
+        /// Asynchronously loads or refreshes the data source. Keeps the last good rows on failure,
+        /// backs off for 30 seconds after a failure before auto-retrying, and notifies DataUpdated.
+        /// </summary>
+        public static Task<CgDataTable?> EnsureLoadedAsync(string? source, bool forceReload = false)
+        {
+            if (string.IsNullOrWhiteSpace(source))
+                return Task.FromResult<CgDataTable?>(null);
+
+            string key = source.Trim();
+            CacheEntry entry;
+            lock (_cacheLock)
+            {
+                if (!_cache.TryGetValue(key, out entry!))
+                {
+                    entry = new CacheEntry();
+                    _cache[key] = entry;
+                }
+
+                if (entry.InFlightTask != null)
+                    return entry.InFlightTask;
+
+                if (!forceReload)
+                {
+                    if (entry.Status == CgDataStatus.Online && entry.Table != null)
+                        return Task.FromResult<CgDataTable?>(entry.Table);
+
+                    if (entry.Status == CgDataStatus.Offline && DateTime.UtcNow < entry.NextRetryUtc)
+                        return Task.FromResult<CgDataTable?>(entry.Table);
+                }
+
+                if (entry.Table == null)
+                    entry.Status = CgDataStatus.Loading;
+
+                entry.InFlightTask = LoadCoreAsync(key, entry);
+                return entry.InFlightTask;
+            }
+        }
+
+        private static async Task<CgDataTable?> LoadCoreAsync(string key, CacheEntry entry)
+        {
+            try
+            {
+                string csvText;
+                if (key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    string url = NormalizeGoogleSheetCsvUrl(key);
+                    csvText = await _http.GetStringAsync(url).ConfigureAwait(false);
+                }
+                else if (File.Exists(key))
+                {
+                    csvText = await File.ReadAllTextAsync(key).ConfigureAwait(false);
+                }
+                else
+                {
+                    throw new FileNotFoundException("Data file not found.", key);
+                }
+
+                var table = ParseCsv(key, csvText);
+                lock (_cacheLock)
+                {
+                    entry.Table = table;
+                    entry.Status = CgDataStatus.Online;
+                    entry.LastError = "";
+                    entry.NextRetryUtc = DateTime.MinValue;
+                    entry.InFlightTask = null;
+                }
+                try { DataUpdated?.Invoke(key); } catch { }
+                return table;
+            }
+            catch (Exception ex)
+            {
+                CgDataTable? lastGood;
+                lock (_cacheLock)
+                {
+                    // Preserve entry.Table (last good rows) on failure and wait 30s before auto-retrying
+                    entry.Status = CgDataStatus.Offline;
+                    entry.LastError = ex.Message;
+                    entry.NextRetryUtc = DateTime.UtcNow + FailureRetryBackoff;
+                    entry.InFlightTask = null;
+                    lastGood = entry.Table;
+                }
+                try { DataUpdated?.Invoke(key); } catch { }
+                return lastGood;
             }
         }
 
@@ -211,7 +308,8 @@ namespace DecklinkSwitcher
             if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) || string.IsNullOrEmpty(text) || !text.Contains("{{"))
                 return text;
 
-            var table = GetCached(page.DataSourcePathOrUrl) ?? GetOrLoad(page.DataSourcePathOrUrl);
+            var table = GetCached(page.DataSourcePathOrUrl);
+            TriggerLoadInBackground(page.DataSourcePathOrUrl);
             if (table == null || table.Rows.Count == 0) return text;
 
             int rowIdx = Math.Clamp(page.DataRowIndex, 0, table.Rows.Count - 1);
@@ -2503,15 +2601,26 @@ namespace DecklinkSwitcher
                 return b;
             }
 
-            void ReloadTable(bool force)
+            async void ReloadTable(bool force)
             {
                 CurrentPage.DataSourcePathOrUrl = tbSource.Text.Trim();
-                var tbl = LocalCgDataBinder.GetOrLoad(CurrentPage.DataSourcePathOrUrl, forceReload: force);
+                if (string.IsNullOrWhiteSpace(CurrentPage.DataSourcePathOrUrl))
+                {
+                    lblRow.Text = "Row: 0 / 0";
+                    txtStatus.Text = "Data source cleared. Use {{ColumnName}} placeholders after linking a CSV or Google Sheet.";
+                    RefreshAll(true);
+                    return;
+                }
+
+                txtStatus.Text = "Loading data source...";
+                var tbl = await LocalCgDataBinder.EnsureLoadedAsync(CurrentPage.DataSourcePathOrUrl, forceReload: force);
+                var st = LocalCgDataBinder.GetStatus(CurrentPage.DataSourcePathOrUrl, out string err);
+
                 if (tbl == null || tbl.Rows.Count == 0)
                 {
                     lblRow.Text = "Row: 0 / 0";
-                    txtStatus.Text = string.IsNullOrWhiteSpace(CurrentPage.DataSourcePathOrUrl)
-                        ? "Data source cleared. Use {{ColumnName}} placeholders after linking a CSV or Google Sheet."
+                    txtStatus.Text = st == CgDataStatus.Offline
+                        ? $"Data offline ({err}). Check file path or Google Sheet sharing; auto-retry in 30s."
                         : "Could not load CSV/Sheet (check file path or make sure Google Sheet is shared as 'Anyone with link can view').";
                 }
                 else
@@ -2519,7 +2628,9 @@ namespace DecklinkSwitcher
                     CurrentPage.DataRowIndex = Math.Clamp(CurrentPage.DataRowIndex, 0, tbl.Rows.Count - 1);
                     lblRow.Text = $"Row: {CurrentPage.DataRowIndex + 1} / {tbl.Rows.Count}";
                     string cols = string.Join("  ", tbl.Headers.Select(h => $"{{{{{h}}}}}"));
-                    txtStatus.Text = $"Loaded {tbl.Rows.Count} row(s). Available placeholders:\n{cols}";
+                    txtStatus.Text = st == CgDataStatus.Offline
+                        ? $"⚠ Data offline — keeping {tbl.Rows.Count} cached row(s) ({err}).\nPlaceholders: {cols}"
+                        : $"Loaded {tbl.Rows.Count} row(s). Available placeholders:\n{cols}";
                 }
                 RefreshAll(true);
             }

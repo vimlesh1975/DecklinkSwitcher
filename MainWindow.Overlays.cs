@@ -303,8 +303,15 @@ namespace DecklinkSwitcher
             IsLocalCgOverlayEnabled = anyOn;
         }
 
+        private bool _localCgDataEventSubscribed = false;
+
         internal void InitializeLocalCg()
         {
+            if (!_localCgDataEventSubscribed)
+            {
+                _localCgDataEventSubscribed = true;
+                LocalCgDataBinder.DataUpdated += OnLocalCgDataUpdated;
+            }
             _localCgPages = LocalCgStore.LoadPages();
             if (_localCgPages.Count == 0)
                 _localCgPages = LocalCgStore.CreateDefaultTemplates();
@@ -1299,13 +1306,37 @@ namespace DecklinkSwitcher
                 if (page == null || string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl))
                 {
                     BdrLocalCgDataRow.Visibility = Visibility.Collapsed;
+                    if (TxtLocalCgDataStatus != null) TxtLocalCgDataStatus.Visibility = Visibility.Collapsed;
                 }
                 else
                 {
-                    var tbl = LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl) ?? LocalCgDataBinder.GetOrLoad(page.DataSourcePathOrUrl);
+                    var tbl = LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl);
+                    LocalCgDataBinder.TriggerLoadInBackground(page.DataSourcePathOrUrl);
+                    var dataStatus = LocalCgDataBinder.GetStatus(page.DataSourcePathOrUrl, out string lastErr);
                     BdrLocalCgDataRow.Visibility = Visibility.Visible;
                     int total = tbl?.Rows.Count ?? 0;
                     TxtLocalCgDataRowPos.Text = total > 0 ? $"{Math.Clamp(page.DataRowIndex, 0, total - 1) + 1} / {total}" : "0 / 0";
+                    if (TxtLocalCgDataStatus != null)
+                    {
+                        if (dataStatus == CgDataStatus.Offline)
+                        {
+                            TxtLocalCgDataStatus.Text = total > 0 ? "⚠ Data offline (cached)" : "⚠ Data offline";
+                            TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113));
+                            TxtLocalCgDataStatus.ToolTip = string.IsNullOrWhiteSpace(lastErr) ? "Could not reach data source (retrying in 30s)" : lastErr;
+                            TxtLocalCgDataStatus.Visibility = Visibility.Visible;
+                        }
+                        else if (dataStatus == CgDataStatus.Loading && total == 0)
+                        {
+                            TxtLocalCgDataStatus.Text = "Loading sheet...";
+                            TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+                            TxtLocalCgDataStatus.ToolTip = null;
+                            TxtLocalCgDataStatus.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            TxtLocalCgDataStatus.Visibility = Visibility.Collapsed;
+                        }
+                    }
                 }
             }
 
@@ -1375,16 +1406,46 @@ namespace DecklinkSwitcher
             }
         }
 
-        private void StepLocalCgDataRow(int delta, bool forceReload = false)
+        private void OnLocalCgDataUpdated(string sourceKey)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_localCgPages.Any(p => string.Equals(p.DataSourcePathOrUrl?.Trim(), sourceKey, StringComparison.OrdinalIgnoreCase)))
+                {
+                    RebuildLocalCgOverlay();
+                    RefreshLocalCgOnAirUi();
+                }
+            });
+        }
+
+        private async void StepLocalCgDataRow(int delta, bool forceReload = false)
         {
             if (_localCgPages.Count == 0) return;
             var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
             if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
-            var tbl = LocalCgDataBinder.GetOrLoad(page.DataSourcePathOrUrl, forceReload: forceReload);
-            if (tbl == null || tbl.Rows.Count == 0) return;
-            page.DataRowIndex = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
-            LocalCgStore.SavePages(_localCgPages);
+
+            CgDataTable? tbl = !forceReload
+                ? LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl)
+                : null;
+
+            if (tbl == null || forceReload)
+            {
+                if (TxtLocalCgDataStatus != null)
+                {
+                    TxtLocalCgDataStatus.Text = "Refreshing...";
+                    TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+                    TxtLocalCgDataStatus.Visibility = Visibility.Visible;
+                }
+                tbl = await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: forceReload);
+            }
+
+            if (tbl != null && tbl.Rows.Count > 0)
+            {
+                page.DataRowIndex = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
+                LocalCgStore.SavePages(_localCgPages);
+            }
             RebuildLocalCgOverlay();
+            RefreshLocalCgOnAirUi();
         }
 
         private bool IsLocalCgRollerPaused(string pageId)
