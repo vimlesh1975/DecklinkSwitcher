@@ -184,8 +184,16 @@ namespace DecklinkSwitcher
 
         private static readonly object _cacheLock = new();
         private static readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly System.Net.Http.HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(12) };
+        private static readonly System.Net.Http.HttpClient _http = CreateHttpClient();
         private static readonly TimeSpan FailureRetryBackoff = TimeSpan.FromSeconds(30);
+
+        private static System.Net.Http.HttpClient CreateHttpClient()
+        {
+            var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "DecklinkSwitcher/1.0");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/csv, text/plain, */*");
+            return client;
+        }
 
         /// <summary>
         /// Raised on a thread-pool thread whenever an async load/refresh completes (success or failure).
@@ -300,23 +308,23 @@ namespace DecklinkSwitcher
         {
             try
             {
-                string csvText;
+                string rawText;
                 if (key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                     key.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     string url = NormalizeGoogleSheetCsvUrl(key);
-                    csvText = await _http.GetStringAsync(url).ConfigureAwait(false);
+                    rawText = await _http.GetStringAsync(url).ConfigureAwait(false);
                 }
                 else if (File.Exists(key))
                 {
-                    csvText = await File.ReadAllTextAsync(key).ConfigureAwait(false);
+                    rawText = await File.ReadAllTextAsync(key).ConfigureAwait(false);
                 }
                 else
                 {
                     throw new FileNotFoundException("Data file not found.", key);
                 }
 
-                var table = ParseCsv(key, csvText);
+                var table = TryParseJson(key, rawText, out var jsonTable) ? jsonTable! : ParseCsv(key, rawText);
                 lock (_cacheLock)
                 {
                     entry.Table = table;
@@ -398,6 +406,38 @@ namespace DecklinkSwitcher
             return null;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex DotIndexRegex =
+            new(@"\.(\d+)(?=\.|$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static string NormalizeFieldPath(string? raw)
+        {
+            string s = (raw ?? "").Trim();
+            if (s.StartsWith("$.")) s = s.Substring(2);
+            else if (s.StartsWith("$[")) s = s.Substring(1);
+            // Allow both candidates.0.name and candidates[0].name to resolve to the same key
+            if (s.Contains('.'))
+                s = DotIndexRegex.Replace(s, "[$1]");
+            return s;
+        }
+
+        private static bool TryGetRowValue(Dictionary<string, string> row, string rawCol, out string value)
+        {
+            string col = rawCol.Trim();
+            string norm = NormalizeFieldPath(col);
+            foreach (var kv in row)
+            {
+                string k = kv.Key?.Trim() ?? "";
+                if (string.Equals(k, col, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(k, norm, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = kv.Value;
+                    return true;
+                }
+            }
+            value = "";
+            return false;
+        }
+
         public static bool IsColumnNonEmpty(CgPage? page, string? columnName)
         {
             if (page == null || string.IsNullOrWhiteSpace(columnName)) return true;
@@ -407,12 +447,7 @@ namespace DecklinkSwitcher
             if (table == null || table.Rows.Count == 0) return false;
             int rowIdx = Math.Clamp(page.DataRowIndex, 0, table.Rows.Count - 1);
             string col = columnName.Trim().Trim('{', '}').Trim();
-            foreach (var kv in table.Rows[rowIdx])
-            {
-                if (string.Equals(kv.Key?.Trim(), col, StringComparison.OrdinalIgnoreCase))
-                    return !string.IsNullOrWhiteSpace(kv.Value);
-            }
-            return false;
+            return TryGetRowValue(table.Rows[rowIdx], col, out var val) && !string.IsNullOrWhiteSpace(val);
         }
 
         public static List<string> FindMissingColumns(CgPage? page, string? text)
@@ -428,7 +463,8 @@ namespace DecklinkSwitcher
             foreach (System.Text.RegularExpressions.Match m in PlaceholderRegex.Matches(text))
             {
                 string col = m.Groups[1].Value.Trim();
-                if (!string.IsNullOrEmpty(col) && !headerSet.Contains(col) && !missing.Contains(col, StringComparer.OrdinalIgnoreCase))
+                string norm = NormalizeFieldPath(col);
+                if (!string.IsNullOrEmpty(col) && !headerSet.Contains(col) && !headerSet.Contains(norm) && !missing.Contains(col, StringComparer.OrdinalIgnoreCase))
                     missing.Add(col);
             }
             return missing;
@@ -459,18 +495,112 @@ namespace DecklinkSwitcher
             {
                 string col = m.Groups[1].Value.Trim();
                 string defVal = m.Groups[2].Success ? m.Groups[2].Value : "";
-                if (row != null)
-                {
-                    foreach (var kv in row)
-                    {
-                        if (string.Equals(kv.Key?.Trim(), col, StringComparison.OrdinalIgnoreCase))
-                        {
-                            return !string.IsNullOrEmpty(kv.Value) ? kv.Value : defVal;
-                        }
-                    }
-                }
+                if (row != null && TryGetRowValue(row, col, out var val))
+                    return !string.IsNullOrEmpty(val) ? val : defVal;
                 return defVal;
             });
+        }
+
+        private static bool TryParseJson(string source, string rawText, out CgDataTable? table)
+        {
+            table = null;
+            if (string.IsNullOrWhiteSpace(rawText)) return false;
+            string trimmed = rawText.TrimStart();
+            if (!trimmed.StartsWith("{") && !trimmed.StartsWith("["))
+                return false;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(rawText);
+                var headers = new List<string>();
+                var headerSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var rows = new List<Dictionary<string, string>>();
+
+                void AddHeader(string key)
+                {
+                    if (!string.IsNullOrWhiteSpace(key) && headerSet.Add(key))
+                        headers.Add(key);
+                }
+
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    FlattenJsonElement(doc.RootElement, "", row, 0, 500);
+                    foreach (var k in row.Keys) AddHeader(k);
+                    if (row.Count > 0) rows.Add(row);
+                }
+                else if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in doc.RootElement.EnumerateArray())
+                    {
+                        var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        if (item.ValueKind == JsonValueKind.Object || item.ValueKind == JsonValueKind.Array)
+                        {
+                            FlattenJsonElement(item, "", row, 0, 500);
+                        }
+                        else
+                        {
+                            row["value"] = JsonScalarToString(item);
+                        }
+                        foreach (var k in row.Keys) AddHeader(k);
+                        rows.Add(row);
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+
+                table = new CgDataTable { Source = source, Headers = headers, Rows = rows };
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string JsonScalarToString(JsonElement el) => el.ValueKind switch
+        {
+            JsonValueKind.String => el.GetString() ?? "",
+            JsonValueKind.Number => el.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            JsonValueKind.Null => "",
+            _ => el.GetRawText()
+        };
+
+        private static void FlattenJsonElement(JsonElement el, string prefix, Dictionary<string, string> target, int depth, int maxFields)
+        {
+            if (depth > 10 || target.Count >= maxFields) return;
+
+            switch (el.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    foreach (var prop in el.EnumerateObject())
+                    {
+                        if (target.Count >= maxFields) break;
+                        string key = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
+                        FlattenJsonElement(prop.Value, key, target, depth + 1, maxFields);
+                    }
+                    break;
+
+                case JsonValueKind.Array:
+                    int idx = 0;
+                    foreach (var item in el.EnumerateArray())
+                    {
+                        if (target.Count >= maxFields) break;
+                        string key = string.IsNullOrEmpty(prefix) ? $"[{idx}]" : $"{prefix}[{idx}]";
+                        FlattenJsonElement(item, key, target, depth + 1, maxFields);
+                        idx++;
+                    }
+                    break;
+
+                default:
+                    if (!string.IsNullOrEmpty(prefix))
+                        target[prefix] = JsonScalarToString(el);
+                    break;
+            }
         }
 
         private static CgDataTable ParseCsv(string source, string csv)
@@ -2956,12 +3086,12 @@ namespace DecklinkSwitcher
         {
             var dlg = new Window
             {
-                Title = $"📊 Data Binding (CSV / Google Sheet) — {CurrentPage.Name}",
-                Width = 540,
-                Height = 310,
+                Title = $"📊 Data Binding (CSV / Google Sheet / JSON URL) — {CurrentPage.Name}",
+                Width = 580,
+                Height = 400,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
-                ResizeMode = ResizeMode.NoResize,
+                ResizeMode = ResizeMode.CanResize,
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 29, 44)),
                 Foreground = System.Windows.Media.Brushes.White
             };
@@ -2969,14 +3099,14 @@ namespace DecklinkSwitcher
             var sp = new StackPanel { Margin = new Thickness(14) };
             sp.Children.Add(new TextBlock
             {
-                Text = "CSV File Path or Published Google Sheet URL:",
+                Text = "CSV / JSON File Path, Google Sheet URL, or Live JSON API URL:",
                 FontSize = 11.5, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 0, 5)
             });
 
             var pathRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var btnBrowse = new Button
             {
-                Content = "Browse CSV...", Width = 96, Height = 26, Margin = new Thickness(6, 0, 0, 0),
+                Content = "Browse File...", Width = 96, Height = 26, Margin = new Thickness(6, 0, 0, 0),
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
                 Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
             };
@@ -2990,22 +3120,26 @@ namespace DecklinkSwitcher
             };
             btnBrowse.Click += (_, __) =>
             {
-                var ofd = new Microsoft.Win32.OpenFileDialog { Filter = "CSV Files (*.csv)|*.csv|All Files (*.*)|*.*" };
+                var ofd = new Microsoft.Win32.OpenFileDialog { Filter = "CSV & JSON Files (*.csv;*.json)|*.csv;*.json|CSV Files (*.csv)|*.csv|JSON Files (*.json)|*.json|All Files (*.*)|*.*" };
                 if (ofd.ShowDialog(dlg) == true) tbSource.Text = ofd.FileName;
             };
             pathRow.Children.Add(btnBrowse);
             pathRow.Children.Add(tbSource);
             sp.Children.Add(pathRow);
 
-            var txtStatus = new TextBlock
+            var txtStatus = new TextBox
             {
-                Text = "Use {{ColumnName}} inside any Text element (e.g., {{Name}}, {{Title}}).",
+                Text = "Use {{Field}} or JSON paths like {{current.temperature_2m}}, {{rates.INR}}, {{candidates[0].votes}}, or {{path|default}}.",
                 FontSize = 10.5, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8)
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Height = 120, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 8)
             };
             sp.Children.Add(txtStatus);
 
-            var rowNav = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var rowNav = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             var lblRow = new TextBlock { Text = "Row: 0 / 0", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), FontSize = 11.5, FontWeight = FontWeights.Bold };
             Button NavBtn(string txt, Action act)
             {
@@ -3025,7 +3159,7 @@ namespace DecklinkSwitcher
                 if (string.IsNullOrWhiteSpace(CurrentPage.DataSourcePathOrUrl))
                 {
                     lblRow.Text = "Row: 0 / 0";
-                    txtStatus.Text = "Data source cleared. Use {{ColumnName}} placeholders after linking a CSV or Google Sheet.";
+                    txtStatus.Text = "Data source cleared. Link a CSV file, Google Sheet, or JSON API URL to bind {{Field}} placeholders.";
                     RefreshAll(true);
                     return;
                 }
@@ -3038,8 +3172,8 @@ namespace DecklinkSwitcher
                 {
                     lblRow.Text = "Row: 0 / 0";
                     txtStatus.Text = st == CgDataStatus.Offline
-                        ? $"Data offline ({err}). Check file path or Google Sheet sharing; auto-retry in 30s."
-                        : "Could not load CSV/Sheet (check file path or make sure Google Sheet is shared as 'Anyone with link can view').";
+                        ? $"Data offline ({err}). Check file path, JSON URL, or Google Sheet sharing; auto-retry in 30s."
+                        : "Could not load CSV / Sheet / JSON URL (check path, JSON format, or sharing permissions).";
                 }
                 else
                 {
@@ -3052,11 +3186,11 @@ namespace DecklinkSwitcher
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToList();
                     string warnLine = pageMissing.Count > 0
-                        ? $"\n⚠ Missing column(s) on this page: {string.Join(", ", pageMissing.Select(c => "{{" + c + "}}"))}"
+                        ? $"\n⚠ Missing field(s) on this page: {string.Join(", ", pageMissing.Select(c => "{{" + c + "}}"))}"
                         : "";
                     txtStatus.Text = st == CgDataStatus.Offline
                         ? $"⚠ Data offline — keeping {tbl.Rows.Count} cached row(s) ({err}).\nPlaceholders: {cols}{warnLine}"
-                        : $"Loaded {tbl.Rows.Count} row(s). Available placeholders (or {{{{Col|default}}}}):\n{cols}{warnLine}";
+                        : $"Loaded {tbl.Rows.Count} row(s), {tbl.Headers.Count} field(s). Copy any placeholder below (or use {{{{path|default}}}}):\n{cols}{warnLine}";
                 }
                 RefreshAll(true);
             }
@@ -3080,6 +3214,30 @@ namespace DecklinkSwitcher
                 RefreshAll(true);
             }));
             sp.Children.Add(rowNav);
+
+            var refreshRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            refreshRow.Children.Add(new TextBlock
+            {
+                Text = "Auto-Refresh Interval:", VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 8, 0)
+            });
+            var cmbRefresh = new ComboBox { Width = 140, Height = 24, FontSize = 11 };
+            int[] intervals = { 0, 5, 10, 30, 60 };
+            int selRefreshIdx = 0;
+            for (int i = 0; i < intervals.Length; i++)
+            {
+                int iv = intervals[i];
+                cmbRefresh.Items.Add(new ComboBoxItem { Content = iv == 0 ? "Off (Manual)" : $"Every {iv}s", Tag = iv });
+                if (CurrentPage.DataRefreshIntervalSec == iv) selRefreshIdx = i;
+            }
+            cmbRefresh.SelectedIndex = selRefreshIdx;
+            cmbRefresh.SelectionChanged += (_, __) =>
+            {
+                if (cmbRefresh.SelectedItem is ComboBoxItem cbi && cbi.Tag is int sec)
+                    CurrentPage.DataRefreshIntervalSec = sec;
+            };
+            refreshRow.Children.Add(cmbRefresh);
+            sp.Children.Add(refreshRow);
 
             var bottomRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             var btnClear = new Button

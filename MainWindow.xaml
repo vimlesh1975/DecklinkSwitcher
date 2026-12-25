@@ -671,7 +671,7 @@
                                         </Border>
                                         <Border Name="BdrLocalCgDataRow" Visibility="Collapsed" Background="#161D2F" BorderBrush="#6D28D9" BorderThickness="1" CornerRadius="4" Padding="5" Margin="0,0,0,6">
                                             <StackPanel>
-                                                <TextBlock Text="📊 LINKED SHEET ROW" FontSize="9.5" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,4"/>
+                                                <TextBlock Text="📊 LINKED DATA (CSV / SHEET / JSON)" FontSize="9.5" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,4"/>
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="28"/>
@@ -685,7 +685,7 @@
                                                     <Button Grid.Column="0" Content="◀" Height="22" FontSize="10" Background="#4C1D95" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataPrev_Click" Cursor="Hand" ToolTip="Previous Row"/>
                                                     <TextBlock Name="TxtLocalCgDataRowPos" Grid.Column="2" Text="1 / 1" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     <Button Grid.Column="4" Content="▶" Height="22" FontSize="10" Background="#4C1D95" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataNext_Click" Cursor="Hand" ToolTip="Next Row"/>
-                                                    <Button Grid.Column="6" Content="⟳" Height="22" FontSize="11" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataReload_Click" Cursor="Hand" ToolTip="Reload CSV / Google Sheet"/>
+                                                    <Button Grid.Column="6" Content="⟳" Height="22" FontSize="11" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnLocalCgDataReload_Click" Cursor="Hand" ToolTip="Reload CSV / Google Sheet / JSON URL"/>
                                                 </Grid>
                                                 <Grid Margin="0,4,0,0">
                                                     <Grid.ColumnDefinitions>
@@ -706,7 +706,7 @@
                                                         <ColumnDefinition Width="*"/>
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock Grid.Column="0" Text="Auto-Refresh:" FontSize="9.5" Foreground="#94A3B8" VerticalAlignment="Center"/>
-                                                    <ComboBox Name="CmbLocalCgDataRefresh" Grid.Column="2" Height="22" FontSize="10" SelectionChanged="CmbLocalCgDataRefresh_SelectionChanged" ToolTip="Automatically re-fetch CSV / Google Sheet on an interval">
+                                                    <ComboBox Name="CmbLocalCgDataRefresh" Grid.Column="2" Height="22" FontSize="10" SelectionChanged="CmbLocalCgDataRefresh_SelectionChanged" ToolTip="Automatically re-fetch CSV / Google Sheet / JSON URL on an interval">
                                                         <ComboBoxItem Content="Off (Manual)" Tag="0"/>
                                                         <ComboBoxItem Content="Every 5s" Tag="5"/>
                                                         <ComboBoxItem Content="Every 10s" Tag="10"/>
