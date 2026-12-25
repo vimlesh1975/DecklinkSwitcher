@@ -1546,14 +1546,15 @@ namespace DecklinkSwitcher
             // TOP BAR: Fixed top-left ON AIR / All Off buttons + wrapping toolbar on the right
             var topBarDock = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var topBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            Button Btn(string label, byte r, byte g, byte b, RoutedEventHandler click)
+            Button Btn(string label, byte r, byte g, byte b, RoutedEventHandler click, string? tip = null)
             {
                 var btn = new Button
                 {
                     Content = label, Height = 28, Padding = new Thickness(9, 0, 9, 0), Margin = new Thickness(0, 0, 5, 4),
                     Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b)),
                     Foreground = System.Windows.Media.Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold,
-                    BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                    BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                    ToolTip = tip
                 };
                 btn.Click += click;
                 return btn;
@@ -1571,7 +1572,7 @@ namespace DecklinkSwitcher
                 _setPageOnAir(CurrentPage.Id, !cur);
                 RefreshPageDropdown();
                 UpdateOnAirButton();
-            });
+            }, "Toggle current CG page ON or OFF air on PGM");
             _btnOnAir.FontWeight = FontWeights.Black;
             fixedLeftAirPanel.Children.Add(_btnOnAir);
 
@@ -1580,8 +1581,7 @@ namespace DecklinkSwitcher
                 _clearAllOnAir();
                 RefreshPageDropdown();
                 UpdateOnAirButton();
-            });
-            _btnAllOff.ToolTip = "Take all ON AIR CG pages off air";
+            }, "Take all ON AIR CG pages off air");
             fixedLeftAirPanel.Children.Add(_btnAllOff);
 
             DockPanel.SetDock(fixedLeftAirPanel, Dock.Left);
@@ -1601,26 +1601,24 @@ namespace DecklinkSwitcher
             };
             topBar.Children.Add(_cmbPages);
 
-            topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage()));
-            topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage()));
-            topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage()));
-            topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage()));
-            topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage()));
-            topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile()));
-            topBar.Children.Add(Btn("📂 Open", 51, 65, 85, (_, __) => ImportJson()));
-            topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile()));
-            topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs()));
-            topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng()));
-            topBar.Children.Add(Btn("📐 Import SVG", 14, 116, 144, (_, __) => ImportSvgFile()));
-            topBar.Children.Add(Btn("🎨 Brand Kit", 162, 28, 175, (_, __) => new LocalCgBrandKitDialog(this).ShowDialog()));
-            topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog()));
+            topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage(), "Rename the current CG page"));
+            topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage(), "Create a new standard 1920×1080 CG page"));
+            topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage(), "Create a new vertical scrolling End Credits Roller page"));
+            topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage(), "Duplicate the current CG page"));
+            topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage(), "Delete the current CG page"));
+            topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile(), "Start a new CG show file"));
+            topBar.Children.Add(Btn("📂 Open", 51, 65, 85, (_, __) => ImportJson(), "Open a saved CG show file (.json)"));
+            topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile(), "Save the current CG show file (Ctrl+S)"));
+            topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs(), "Save the CG show to a new .json file"));
+            topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng(), "Export the current page as a transparent 1920×1080 PNG"));
+            topBar.Children.Add(Btn("📐 Import SVG", 14, 116, 144, (_, __) => ImportSvgFile(), "Import an SVG graphic (Figma / Illustrator) as editable shapes and text"));
+            topBar.Children.Add(Btn("🎨 Brand Kit", 162, 28, 175, (_, __) => new LocalCgBrandKitDialog(this).ShowDialog(), "Manage channel Brand Kits (shared colors, fonts, and logo tokens)"));
+            topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog(), "Link this page to a CSV file, Google Sheet, or live JSON URL"));
 
-            _btnUndo = Btn("↶ Undo", 51, 65, 85, (_, __) => PerformUndo());
-            _btnUndo.ToolTip = "Undo (Ctrl+Z)";
+            _btnUndo = Btn("↶ Undo", 51, 65, 85, (_, __) => PerformUndo(), "Undo last edit (Ctrl+Z)");
             topBar.Children.Add(_btnUndo);
 
-            _btnRedo = Btn("↷ Redo", 51, 65, 85, (_, __) => PerformRedo());
-            _btnRedo.ToolTip = "Redo (Ctrl+Y)";
+            _btnRedo = Btn("↷ Redo", 51, 65, 85, (_, __) => PerformRedo(), "Redo undone edit (Ctrl+Y)");
             topBar.Children.Add(_btnRedo);
 
             topBar.Children.Add(new TextBlock { Text = "Type:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
@@ -1709,7 +1707,7 @@ namespace DecklinkSwitcher
 
             topBar.Children.Add(_pnlRollerControls);
 
-            topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation()));
+            topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation(), "Preview page entrance/exit or roller animation on the canvas"));
 
             _chkSafeGuides = new CheckBox
             {
@@ -1746,36 +1744,36 @@ namespace DecklinkSwitcher
             var leftCard = new Border { Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 29, 44)), CornerRadius = new CornerRadius(6), Padding = new Thickness(8) };
             var leftDock = new DockPanel();
             var addStack = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            addStack.Children.Add(Btn("+ Text", 29, 78, 216, (_, __) => AddElement("Text")));
-            addStack.Children.Add(Btn("+ Box", 14, 116, 144, (_, __) => AddElement("Rect")));
-            addStack.Children.Add(Btn("+ Ellipse", 14, 116, 144, (_, __) => AddElement("Ellipse")));
-            addStack.Children.Add(Btn("+ Line", 14, 116, 144, (_, __) => AddElement("Line")));
-            addStack.Children.Add(Btn("+ Image", 124, 58, 237, (_, __) => AddImageElement()));
-            addStack.Children.Add(Btn("+ Clock", 217, 119, 6, (_, __) => AddElement("Clock")));
+            addStack.Children.Add(Btn("+ Text", 29, 78, 216, (_, __) => AddElement("Text"), "Add a Text element (supports {{Field}} data placeholders and --- slides)"));
+            addStack.Children.Add(Btn("+ Box", 14, 116, 144, (_, __) => AddElement("Rect"), "Add a Rectangle / Rounded Box shape"));
+            addStack.Children.Add(Btn("+ Ellipse", 14, 116, 144, (_, __) => AddElement("Ellipse"), "Add a Circle / Ellipse shape"));
+            addStack.Children.Add(Btn("+ Line", 14, 116, 144, (_, __) => AddElement("Line"), "Add a horizontal Line / Divider"));
+            addStack.Children.Add(Btn("+ Image", 124, 58, 237, (_, __) => AddImageElement(), "Add an Image / Logo element (file path, URL, {{Photo}}, or Brand Logo)"));
+            addStack.Children.Add(Btn("+ Clock", 217, 119, 6, (_, __) => AddElement("Clock"), "Add a live ticking Clock element"));
             DockPanel.SetDock(addStack, Dock.Top);
             leftDock.Children.Add(addStack);
 
             var alignStack = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
-            alignStack.Children.Add(Btn("⫷L", 51, 65, 85, (_, __) => AlignSelected("Left")));
-            alignStack.Children.Add(Btn("⫼C", 51, 65, 85, (_, __) => AlignSelected("CenterH")));
-            alignStack.Children.Add(Btn("⫸R", 51, 65, 85, (_, __) => AlignSelected("Right")));
-            alignStack.Children.Add(Btn("⫯T", 51, 65, 85, (_, __) => AlignSelected("Top")));
-            alignStack.Children.Add(Btn("⫰M", 51, 65, 85, (_, __) => AlignSelected("CenterV")));
-            alignStack.Children.Add(Btn("⫱B", 51, 65, 85, (_, __) => AlignSelected("Bottom")));
-            alignStack.Children.Add(Btn("⇔H", 71, 85, 105, (_, __) => DistributeSelected(true)));
-            alignStack.Children.Add(Btn("⇕V", 71, 85, 105, (_, __) => DistributeSelected(false)));
-            alignStack.Children.Add(Btn("⊞Grp", 30, 64, 175, (_, __) => GroupSelectedElements()));
-            alignStack.Children.Add(Btn("⊟Ung", 71, 85, 105, (_, __) => UngroupSelectedElements()));
+            alignStack.Children.Add(Btn("⫷L", 51, 65, 85, (_, __) => AlignSelected("Left"), "Align Left edges (selected elements or to canvas)"));
+            alignStack.Children.Add(Btn("⫼C", 51, 65, 85, (_, __) => AlignSelected("CenterH"), "Align Horizontal Centers"));
+            alignStack.Children.Add(Btn("⫸R", 51, 65, 85, (_, __) => AlignSelected("Right"), "Align Right edges"));
+            alignStack.Children.Add(Btn("⫯T", 51, 65, 85, (_, __) => AlignSelected("Top"), "Align Top edges"));
+            alignStack.Children.Add(Btn("⫰M", 51, 65, 85, (_, __) => AlignSelected("CenterV"), "Align Vertical Middles"));
+            alignStack.Children.Add(Btn("⫱B", 51, 65, 85, (_, __) => AlignSelected("Bottom"), "Align Bottom edges"));
+            alignStack.Children.Add(Btn("⇔H", 71, 85, 105, (_, __) => DistributeSelected(true), "Distribute evenly Horizontally (3+ selected)"));
+            alignStack.Children.Add(Btn("⇕V", 71, 85, 105, (_, __) => DistributeSelected(false), "Distribute evenly Vertically (3+ selected)"));
+            alignStack.Children.Add(Btn("⊞Grp", 30, 64, 175, (_, __) => GroupSelectedElements(), "Group selected elements together (Ctrl+G)"));
+            alignStack.Children.Add(Btn("⊟Ung", 71, 85, 105, (_, __) => UngroupSelectedElements(), "Ungroup selected elements (Ctrl+Shift+G)"));
             DockPanel.SetDock(alignStack, Dock.Top);
             leftDock.Children.Add(alignStack);
 
             var layerBtns = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-            layerBtns.Children.Add(Btn("All", 14, 116, 144, (_, __) => SelectAllElements()));
-            layerBtns.Children.Add(Btn("▲", 51, 65, 85, (_, __) => MoveLayer(1)));
-            layerBtns.Children.Add(Btn("▼", 51, 65, 85, (_, __) => MoveLayer(-1)));
-            layerBtns.Children.Add(Btn("⧉", 51, 65, 85, (_, __) => DuplicateLayer()));
-            layerBtns.Children.Add(Btn("👁", 51, 65, 85, (_, __) => ToggleLayerVisibility()));
-            layerBtns.Children.Add(Btn("✕", 127, 29, 29, (_, __) => DeleteLayer()));
+            layerBtns.Children.Add(Btn("All", 14, 116, 144, (_, __) => SelectAllElements(), "Select all elements on this page (Ctrl+A)"));
+            layerBtns.Children.Add(Btn("▲", 51, 65, 85, (_, __) => MoveLayer(1), "Bring selected layer forward (up in Z-order)"));
+            layerBtns.Children.Add(Btn("▼", 51, 65, 85, (_, __) => MoveLayer(-1), "Send selected layer backward (down in Z-order)"));
+            layerBtns.Children.Add(Btn("⧉", 51, 65, 85, (_, __) => DuplicateLayer(), "Duplicate selected element(s) (Ctrl+D)"));
+            layerBtns.Children.Add(Btn("👁", 51, 65, 85, (_, __) => ToggleLayerVisibility(), "Show / hide selected element(s)"));
+            layerBtns.Children.Add(Btn("✕", 127, 29, 29, (_, __) => DeleteLayer(), "Delete selected element(s) (Del)"));
             DockPanel.SetDock(layerBtns, Dock.Bottom);
             leftDock.Children.Add(layerBtns);
 
@@ -3832,7 +3830,8 @@ namespace DecklinkSwitcher
                     Content = string.IsNullOrWhiteSpace(el.ImagePath) ? "🖼 Browse Image..." : $"🖼 {System.IO.Path.GetFileName(el.ImagePath)}",
                     Height = 26, Margin = new Thickness(0, 0, 0, 6),
                     Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)),
-                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                    ToolTip = "Pick a local PNG, JPG, or BMP image file"
                 };
                 btnImg.Click += (_, __) =>
                 {
@@ -3845,7 +3844,8 @@ namespace DecklinkSwitcher
                     Content = "🎨 Use Brand Logo Token",
                     Height = 24, Margin = new Thickness(0, 0, 0, 6), FontSize = 10.5,
                     Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(126, 34, 206)),
-                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                    ToolTip = "Bind this image to the active Brand Kit's logo (updates automatically when switching kits)"
                 };
                 btnBrandLogo.Click += (_, __) => { el.ImagePath = LocalCgBrandKitStore.LogoToken; RefreshAll(true); };
                 _inspectorPanel.Children.Add(btnBrandLogo);
@@ -3965,7 +3965,7 @@ namespace DecklinkSwitcher
                 foreach (var al in new[] { "Left", "Center", "Right" })
                 {
                     string a = al;
-                    var b = new Button { Content = a, Width = 54, Height = 22, Margin = new Thickness(0, 0, 4, 0), FontSize = 10, Background = new SolidColorBrush(el.TextAlign == a ? System.Windows.Media.Color.FromRgb(37, 99, 235) : System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+                    var b = new Button { Content = a, Width = 54, Height = 22, Margin = new Thickness(0, 0, 4, 0), FontSize = 10, Background = new SolidColorBrush(el.TextAlign == a ? System.Windows.Media.Color.FromRgb(37, 99, 235) : System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = $"Horizontal text alignment: {a}" };
                     b.Click += (_, __) => { el.TextAlign = a; RefreshAll(true); };
                     alignRow.Children.Add(b);
                 }
@@ -3976,7 +3976,7 @@ namespace DecklinkSwitcher
                 foreach (var val in new[] { "Top", "Middle", "Bottom" })
                 {
                     string va = val;
-                    var b = new Button { Content = va, Width = 54, Height = 22, Margin = new Thickness(0, 0, 4, 0), FontSize = 10, Background = new SolidColorBrush(curVAlign == va ? System.Windows.Media.Color.FromRgb(37, 99, 235) : System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+                    var b = new Button { Content = va, Width = 54, Height = 22, Margin = new Thickness(0, 0, 4, 0), FontSize = 10, Background = new SolidColorBrush(curVAlign == va ? System.Windows.Media.Color.FromRgb(37, 99, 235) : System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = $"Vertical text alignment: {va}" };
                     b.Click += (_, __) => { el.VerticalAlign = va; RefreshAll(true); };
                     vAlignRow.Children.Add(b);
                 }
