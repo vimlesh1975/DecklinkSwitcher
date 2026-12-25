@@ -353,6 +353,7 @@ namespace DecklinkSwitcher
             {
                 _localCgDataEventSubscribed = true;
                 LocalCgDataBinder.DataUpdated += OnLocalCgDataUpdated;
+                LocalCgBrandKitStore.BrandKitChanged += OnLocalCgBrandKitChanged;
             }
             _localCgPages = LocalCgStore.LoadPages();
             if (_localCgPages.Count == 0)
@@ -1795,6 +1796,21 @@ namespace DecklinkSwitcher
                 page.DataAutoAdvanceSec = Math.Clamp(sec, 0, 3600);
                 SyncLocalCgDataAutoAdvanceTimer();
             }
+        }
+
+        private void OnLocalCgBrandKitChanged()
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_localCgPages.Count == 0) return;
+                foreach (var p in _localCgPages)
+                {
+                    if (_localCgLayersById.ContainsKey(p.Id) || IsLocalCgPageOnAir(p.Id))
+                        RenderAndStorePageLayer(p);
+                }
+                RebuildLocalCgOverlay();
+                RefreshLocalCgOnAirUi();
+            });
         }
 
         private void OnLocalCgDataUpdated(string sourceKey)

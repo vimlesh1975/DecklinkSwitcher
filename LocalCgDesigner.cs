@@ -49,6 +49,9 @@ namespace DecklinkSwitcher
         public double LetterSpacing { get; set; } = 0; // extra px between characters
         public bool ShrinkToFit { get; set; } = false;
         public double MinFontSize { get; set; } = 16;
+        public bool AutoSizeBackground { get; set; } = false;
+        public double BgPadX { get; set; } = 24;
+        public double BgPadY { get; set; } = 10;
 
         // Fill / Border / Shape
         public string FillHex { get; set; } = "#0F172A";
@@ -874,15 +877,90 @@ namespace DecklinkSwitcher
             return bmp;
         }
 
+        private static RectangleF ComputeAutoSizedRect(Graphics g, CgElement el, string? resolvedText, float? overrideHeight)
+        {
+            float baseX = (float)el.X;
+            float baseY = (float)el.Y;
+            float baseW = Math.Max(4f, (float)el.W);
+            float baseH = Math.Max(4f, overrideHeight ?? (float)el.H);
+            if (!el.AutoSizeBackground ||
+                (!string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)))
+                return new RectangleF(baseX, baseY, baseW, baseH);
+
+            string content = string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)
+                ? FormatClock(el.ClockFormat)
+                : (resolvedText ?? el.Text ?? "");
+            if (string.IsNullOrWhiteSpace(content))
+                return new RectangleF(baseX, baseY, baseW, baseH);
+
+            var style = System.Drawing.FontStyle.Regular;
+            if (el.Bold) style |= System.Drawing.FontStyle.Bold;
+            if (el.Italic) style |= System.Drawing.FontStyle.Italic;
+            float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
+            string fam = LocalCgBrandKitStore.ResolveFont(el.FontFamily);
+            float padX = (float)Math.Clamp(el.BgPadX, 0, 200);
+            float padY = (float)Math.Clamp(el.BgPadY, 0, 120);
+
+            try
+            {
+                using var font = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
+                bool isSingleLine = !content.Contains('\n') && !content.Contains('\r');
+                SizeF sz;
+                if (isSingleLine)
+                {
+                    sz = g.MeasureString(content, font, int.MaxValue, StringFormat.GenericTypographic);
+                    if (Math.Abs(el.LetterSpacing) > 0.1)
+                        sz.Width += (float)(Math.Max(0, content.Length - 1) * el.LetterSpacing);
+                }
+                else
+                {
+                    using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
+                    sz = g.MeasureString(content, font, 1880, sf);
+                }
+
+                float bgW = Math.Clamp(sz.Width + padX * 2f + 4f, 24f, 1920f);
+                float bgH = Math.Clamp(sz.Height + padY * 2f + 2f, 24f, 1080f);
+
+                float newX = el.TextAlign switch
+                {
+                    "Center" => baseX + (baseW - bgW) * 0.5f,
+                    "Right" => baseX + (baseW - bgW),
+                    _ => baseX
+                };
+                float newY = el.VerticalAlign switch
+                {
+                    "Top" => baseY,
+                    "Bottom" => baseY + (baseH - bgH),
+                    _ => baseY + (baseH - bgH) * 0.5f
+                };
+                return new RectangleF(newX, newY, bgW, bgH);
+            }
+            catch
+            {
+                return new RectangleF(baseX, baseY, baseW, baseH);
+            }
+        }
+
         public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null)
         {
+            string? resolved = overrideText != null && page != null ? LocalCgDataBinder.ResolveText(page, overrideText) : overrideText;
+            RectangleF bounds = new((float)el.X, (float)el.Y, Math.Max(8f, (float)el.W), Math.Max(8f, (float)el.H));
+            if (el.AutoSizeBackground && (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) || string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var tmp = new Bitmap(8, 8, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using var tg = Graphics.FromImage(tmp);
+                tg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                bounds = ComputeAutoSizedRect(tg, el, resolved, null);
+            }
+
             int shadowPad = el.DropShadow ? (int)Math.Ceiling(Math.Max(Math.Abs(el.ShadowOffsetX), Math.Abs(el.ShadowOffsetY)) + el.ShadowBlur) : 0;
             int pad = Math.Max(14, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8);
-            int ox = Math.Clamp((int)Math.Floor(el.X) - pad, 0, 1916);
-            int oy = Math.Clamp((int)Math.Floor(el.Y) - pad, 0, 1076);
+            int ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
+            int oy = Math.Clamp((int)Math.Floor(bounds.Y) - pad, 0, 1076);
             ox &= ~1; // keep even for UYVY chroma alignment
-            int right = Math.Clamp((int)Math.Ceiling(el.X + Math.Max(8.0, el.W)) + pad, ox + 4, 1920);
-            int bottom = Math.Clamp((int)Math.Ceiling(el.Y + Math.Max(8.0, el.H)) + pad, oy + 4, 1080);
+            int right = Math.Clamp((int)Math.Ceiling(bounds.Right) + pad, ox + 4, 1920);
+            int bottom = Math.Clamp((int)Math.Ceiling(bounds.Bottom) + pad, oy + 4, 1080);
             int bw = Math.Max(4, (right - ox) & ~1);
             int bh = Math.Max(4, bottom - oy);
 
@@ -892,7 +970,6 @@ namespace DecklinkSwitcher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            string? resolved = overrideText != null && page != null ? LocalCgDataBinder.ResolveText(page, overrideText) : overrideText;
             DrawElement(g, el, -ox, -oy, resolved, null, page);
             return (bmp, ox, oy);
         }
@@ -920,7 +997,7 @@ namespace DecklinkSwitcher
                             if (el.Bold) style |= System.Drawing.FontStyle.Bold;
                             if (el.Italic) style |= System.Drawing.FontStyle.Italic;
                             float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
-                            string fam = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
+                            string fam = LocalCgBrandKitStore.ResolveFont(el.FontFamily);
                             try
                             {
                                 using var font = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
@@ -970,13 +1047,24 @@ namespace DecklinkSwitcher
             int alpha = Math.Clamp((int)Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0) * 255.0), 0, 255);
             if (alpha <= 0) return;
 
-            string fillHex = page != null ? LocalCgDataBinder.ResolveText(page, el.FillHex ?? "") : (el.FillHex ?? "");
-            string gradHex = page != null ? LocalCgDataBinder.ResolveText(page, el.GradientHex ?? "") : (el.GradientHex ?? "");
-            string borderHex = page != null ? LocalCgDataBinder.ResolveText(page, el.BorderHex ?? "") : (el.BorderHex ?? "");
-            string textHex = page != null ? LocalCgDataBinder.ResolveText(page, el.TextColorHex ?? "") : (el.TextColorHex ?? "");
-            string outlineHex = page != null ? LocalCgDataBinder.ResolveText(page, el.OutlineColorHex ?? "") : (el.OutlineColorHex ?? "");
+            string fillHex = LocalCgBrandKitStore.ResolveColor(page != null ? LocalCgDataBinder.ResolveText(page, el.FillHex ?? "") : (el.FillHex ?? ""));
+            string gradHex = LocalCgBrandKitStore.ResolveColor(page != null ? LocalCgDataBinder.ResolveText(page, el.GradientHex ?? "") : (el.GradientHex ?? ""));
+            string borderHex = LocalCgBrandKitStore.ResolveColor(page != null ? LocalCgDataBinder.ResolveText(page, el.BorderHex ?? "") : (el.BorderHex ?? ""));
+            string textHex = LocalCgBrandKitStore.ResolveColor(page != null ? LocalCgDataBinder.ResolveText(page, el.TextColorHex ?? "") : (el.TextColorHex ?? ""));
+            string outlineHex = LocalCgBrandKitStore.ResolveColor(page != null ? LocalCgDataBinder.ResolveText(page, el.OutlineColorHex ?? "") : (el.OutlineColorHex ?? ""));
 
             var rect = new RectangleF(x, y, w, h);
+            if (el.AutoSizeBackground &&
+                (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)))
+            {
+                var autoR = ComputeAutoSizedRect(g, el, overrideText, overrideHeight);
+                x = autoR.X + offsetX;
+                y = autoR.Y + offsetY;
+                w = autoR.Width;
+                h = autoR.Height;
+                rect = new RectangleF(x, y, w, h);
+            }
 
             if (string.Equals(el.Kind, "Ellipse", StringComparison.OrdinalIgnoreCase))
             {
@@ -1043,7 +1131,7 @@ namespace DecklinkSwitcher
 
             if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase))
             {
-                string resolvedImg = page != null ? LocalCgDataBinder.ResolveText(page, el.ImagePath ?? "") : (el.ImagePath ?? "");
+                string resolvedImg = LocalCgBrandKitStore.ResolveImage(page != null ? LocalCgDataBinder.ResolveText(page, el.ImagePath ?? "") : (el.ImagePath ?? ""));
                 if (!string.IsNullOrWhiteSpace(resolvedImg))
                 {
                     try
@@ -1094,7 +1182,13 @@ namespace DecklinkSwitcher
                     if (el.Bold) style |= System.Drawing.FontStyle.Bold;
                     if (el.Italic) style |= System.Drawing.FontStyle.Italic;
                     float fontSize = (float)Math.Clamp(el.FontSize, 10, 260);
-                    string fam = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
+                    string fam = LocalCgBrandKitStore.ResolveFont(el.FontFamily);
+                    if (el.AutoSizeBackground)
+                    {
+                        float padX = (float)Math.Clamp(el.BgPadX, 0, 200);
+                        float padY = (float)Math.Clamp(el.BgPadY, 0, 120);
+                        rect = new RectangleF(x + padX, y + padY, Math.Max(4f, w - padX * 2f), Math.Max(4f, h - padY * 2f));
+                    }
 
                     using var sf = new StringFormat
                     {
@@ -1488,6 +1582,8 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile()));
             topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs()));
             topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng()));
+            topBar.Children.Add(Btn("📐 Import SVG", 14, 116, 144, (_, __) => ImportSvgFile()));
+            topBar.Children.Add(Btn("🎨 Brand Kit", 162, 28, 175, (_, __) => new LocalCgBrandKitDialog(this).ShowDialog()));
             topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog()));
 
             _btnUndo = Btn("↶ Undo", 51, 65, 85, (_, __) => PerformUndo());
@@ -1768,7 +1864,19 @@ namespace DecklinkSwitcher
             Content = root;
 
             PreviewKeyDown += OnDesignerKeyDown;
-            Closed += (_, __) => { _livePgmTimer?.Stop(); _testAnimTimer?.Stop(); _liveCommitTimer?.Stop(); };
+            Action onBrandKitChanged = () => Dispatcher.BeginInvoke(() =>
+            {
+                _pageThumbCache.Clear();
+                RefreshAll(false);
+            });
+            LocalCgBrandKitStore.BrandKitChanged += onBrandKitChanged;
+            Closed += (_, __) =>
+            {
+                LocalCgBrandKitStore.BrandKitChanged -= onBrandKitChanged;
+                _livePgmTimer?.Stop();
+                _testAnimTimer?.Stop();
+                _liveCommitTimer?.Stop();
+            };
             _lastSavedUndoState = CaptureUndoStateJson();
             UpdateUndoRedoButtons();
             RefreshPageDropdown();
@@ -3572,6 +3680,37 @@ namespace DecklinkSwitcher
                 DockPanel.SetDock(btnEye, Dock.Right);
                 dp.Children.Add(btnEye);
 
+                var btnToken = new Button
+                {
+                    Content = "🎨",
+                    Width = 24,
+                    Height = 22,
+                    Margin = new Thickness(3, 0, 0, 0),
+                    FontSize = 11,
+                    Padding = new Thickness(0),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(126, 34, 206)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Assign Brand Kit color token"
+                };
+                btnToken.Click += (_, __) =>
+                {
+                    var cm = new ContextMenu();
+                    foreach (var tok in LocalCgBrandKitStore.ColorTokens)
+                    {
+                        string t = tok;
+                        string hex = LocalCgBrandKitStore.ResolveColor(t);
+                        var mi = new MenuItem { Header = $"{t} ({hex})" };
+                        mi.Click += (_, ___) => { onPick(t); RefreshAll(true); };
+                        cm.Items.Add(mi);
+                    }
+                    cm.PlacementTarget = btnToken;
+                    cm.IsOpen = true;
+                };
+                DockPanel.SetDock(btnToken, Dock.Right);
+                dp.Children.Add(btnToken);
+
                 var btn = new Button
                 {
                     Content = string.IsNullOrWhiteSpace(curHex) ? "(None)" : curHex,
@@ -3579,15 +3718,16 @@ namespace DecklinkSwitcher
                     BorderThickness = new Thickness(1), BorderBrush = System.Windows.Media.Brushes.Gray, Cursor = Cursors.Hand,
                     ToolTip = "Click to open full color spectrum picker"
                 };
+                string resolvedSwatch = LocalCgBrandKitStore.ResolveColor(curHex);
                 try
                 {
-                    if (string.IsNullOrWhiteSpace(curHex))
+                    if (string.IsNullOrWhiteSpace(resolvedSwatch))
                     {
                         btn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59));
                     }
                     else
                     {
-                        var mc = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(curHex);
+                        var mc = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(resolvedSwatch);
                         btn.Background = new SolidColorBrush(mc);
                         double lum = 0.299 * mc.R + 0.587 * mc.G + 0.114 * mc.B;
                         btn.Foreground = lum > 155 ? System.Windows.Media.Brushes.Black : System.Windows.Media.Brushes.White;
@@ -3597,7 +3737,7 @@ namespace DecklinkSwitcher
                 btn.Click += (_, __) =>
                 {
                     using var cd = new System.Windows.Forms.ColorDialog { FullOpen = true, AnyColor = true };
-                    try { if (!string.IsNullOrWhiteSpace(curHex)) cd.Color = ColorTranslator.FromHtml(curHex); } catch { }
+                    try { if (!string.IsNullOrWhiteSpace(resolvedSwatch)) cd.Color = ColorTranslator.FromHtml(resolvedSwatch); } catch { }
                     if (cd.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                     {
                         string hex = $"#{cd.Color.R:X2}{cd.Color.G:X2}{cd.Color.B:X2}";
@@ -3689,6 +3829,15 @@ namespace DecklinkSwitcher
                     if (dlg.ShowDialog(this) == true) { el.ImagePath = dlg.FileName; RefreshAll(true); }
                 };
                 _inspectorPanel.Children.Add(btnImg);
+                var btnBrandLogo = new Button
+                {
+                    Content = "🎨 Use Brand Logo Token",
+                    Height = 24, Margin = new Thickness(0, 0, 0, 6), FontSize = 10.5,
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(126, 34, 206)),
+                    Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand
+                };
+                btnBrandLogo.Click += (_, __) => { el.ImagePath = LocalCgBrandKitStore.LogoToken; RefreshAll(true); };
+                _inspectorPanel.Children.Add(btnBrandLogo);
             }
 
             if (_selectedIndices.Count >= 2)
@@ -3729,6 +3878,7 @@ namespace DecklinkSwitcher
                     IsEditable = true, IsTextSearchEnabled = true,
                     ToolTip = "All installed Windows fonts (type to search, e.g., Nirmala UI, Mangal, Arial)"
                 };
+                foreach (var ft in LocalCgBrandKitStore.FontTokens) cmbFont.Items.Add(ft);
                 foreach (var f in LocalCgRenderer.InstalledFontNames) cmbFont.Items.Add(f);
                 cmbFont.Text = string.IsNullOrWhiteSpace(el.FontFamily) ? "Segoe UI" : el.FontFamily;
                 cmbFont.SelectionChanged += (_, __) =>
@@ -3841,6 +3991,13 @@ namespace DecklinkSwitcher
                 chkShrink.Unchecked += (_, __) => { el.ShrinkToFit = false; RefreshAll(true); };
                 _inspectorPanel.Children.Add(chkShrink);
                 AddNumericRow("Min Size:", el.MinFontSize > 0 ? el.MinFontSize : 16, 8, 120, 2, d => el.MinFontSize = d);
+
+                var chkAutoBg = new CheckBox { Content = "Auto-Size Background", IsChecked = el.AutoSizeBackground, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)), FontSize = 11, Margin = new Thickness(0, 4, 0, 4), ToolTip = "Automatically grow or shrink this element's background pill/bar to fit its text" };
+                chkAutoBg.Checked += (_, __) => { el.AutoSizeBackground = true; RefreshAll(true); };
+                chkAutoBg.Unchecked += (_, __) => { el.AutoSizeBackground = false; RefreshAll(true); };
+                _inspectorPanel.Children.Add(chkAutoBg);
+                AddNumericRow("Bg Pad X:", el.BgPadX, 0, 200, 4, d => el.BgPadX = d);
+                AddNumericRow("Bg Pad Y:", el.BgPadY, 0, 120, 2, d => el.BgPadY = d);
             }
 
             AddHeader("DATA VISIBILITY");
@@ -4364,6 +4521,36 @@ namespace DecklinkSwitcher
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
             RefreshPageDropdown();
             RefreshAll(true);
+        }
+
+        private void ImportSvgFile()
+        {
+            var ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import SVG (Figma / Illustrator)",
+                Filter = "SVG Files (*.svg)|*.svg|All Files (*.*)|*.*"
+            };
+            if (ofd.ShowDialog(this) != true) return;
+            try
+            {
+                var imported = LocalCgSvgImporter.ImportFile(ofd.FileName);
+                if (imported.Count == 0)
+                {
+                    MessageBox.Show(this, "No editable shapes or text were found in this SVG file.", "Import SVG", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                int startIdx = CurrentPage.Elements.Count;
+                CurrentPage.Elements.AddRange(imported);
+                _selectedIndices.Clear();
+                for (int i = startIdx; i < CurrentPage.Elements.Count; i++)
+                    _selectedIndices.Add(i);
+                _selectedElementIdx = CurrentPage.Elements.Count - 1;
+                RefreshAll(true);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not import SVG:\n{ex.Message}", "Import SVG", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void ExportPng()
