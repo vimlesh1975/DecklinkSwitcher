@@ -64,6 +64,30 @@ namespace DecklinkSwitcher
             }
         }
 
+        internal static double EvaluateEasing(double t, string? easing)
+        {
+            t = Math.Clamp(t, 0.0, 1.0);
+            return (easing ?? "EaseOutCubic") switch
+            {
+                "Linear" => t,
+                "EaseInCubic" => t * t * t,
+                "EaseInOutCubic" => t < 0.5 ? 4.0 * t * t * t : 1.0 - Math.Pow(-2.0 * t + 2.0, 3.0) / 2.0,
+                "EaseOutBack" => 1.0 + 2.70158 * Math.Pow(t - 1.0, 3.0) + 1.70158 * Math.Pow(t - 1.0, 2.0),
+                "EaseOutBounce" => EvaluateBounceOut(t),
+                _ => 1.0 - Math.Pow(1.0 - t, 3.0)
+            };
+        }
+
+        private static double EvaluateBounceOut(double t)
+        {
+            const double n1 = 7.5625, d1 = 2.75;
+            if (t < 1.0 / d1) return n1 * t * t;
+            if (t < 2.0 / d1) { t -= 1.5 / d1; return n1 * t * t + 0.75; }
+            if (t < 2.5 / d1) { t -= 2.25 / d1; return n1 * t * t + 0.9375; }
+            t -= 2.625 / d1;
+            return n1 * t * t + 0.984375;
+        }
+
         // ==================== LOCAL CG DESIGNER OVERLAY (MULTI-PAGE + PER-ELEMENT ANIM) ====================
         internal sealed class LocalCgElementLayer
         {
@@ -74,80 +98,89 @@ namespace DecklinkSwitcher
             public int Height;
             public PreparedLogoOverlay[] SlideOverlays = Array.Empty<PreparedLogoOverlay>();
             public System.Windows.Media.Imaging.BitmapSource[] SlidePreviews = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
-            public string AnimationType = "Page"; // resolved ("None", "Fade", "SlideLeft", ...)
+            public string AnimationType = "Page";
+            public string AnimationOutType = "Same";
+            public string EasingType = "EaseOutCubic";
             public int AnimationDurationMs = 450;
+            public int AnimationDelayMs = 0;
             public double LoopIntervalSec = 0;
+
+            public string GetEffectiveAnim(bool targetOn)
+            {
+                if (!targetOn && !string.IsNullOrWhiteSpace(AnimationOutType) && !string.Equals(AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase))
+                    return AnimationOutType;
+                return AnimationType ?? "None";
+            }
 
             public (double Progress, int SlideIndex) Evaluate(LocalCgLiveLayer parent, long nowTicks)
             {
                 int slideCount = Math.Max(1, SlideOverlays.Length);
-                string anim = AnimationType ?? "None";
+                bool targetOn = parent.TargetOn;
+                string anim = GetEffectiveAnim(targetOn);
                 int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
                 double durSec = durMs / 1000.0;
-                bool targetOn = parent.TargetOn;
+                double delaySec = Math.Clamp(AnimationDelayMs, 0, 5000) / 1000.0;
                 long start = Interlocked.Read(ref parent.AnimStartTicks);
 
-                // If page is OFF or animating OFF
                 if (!targetOn)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase) || start == 0)
                         return (0.0, 0);
                     double elapsedMs = (nowTicks - start) * 1000.0 / Stopwatch.Frequency;
                     double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
-                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                    double p = parent.AnimFromProgress * (1.0 - eased);
+                    double eased = EvaluateEasing(t, EasingType);
+                    double p = Math.Clamp(parent.AnimFromProgress * (1.0 - eased), 0.0, 1.0);
                     return (p, 0);
                 }
 
-                // Page is ON
                 if (start == 0)
                     return (1.0, 0);
 
                 double elapsedSec = (nowTicks - start) / (double)Stopwatch.Frequency;
+                double delayedSec = elapsedSec - delaySec;
+                if (delayedSec <= 0.0)
+                    return (0.0, 0);
+
                 bool hasLoop = LoopIntervalSec >= 1.0;
 
                 if (!hasLoop)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
                         return (1.0, 0);
-                    double t = Math.Clamp(elapsedSec / durSec, 0.0, 1.0);
-                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                    return (parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0);
+                    double t = Math.Clamp(delayedSec / durSec, 0.0, 1.0);
+                    double eased = EvaluateEasing(t, EasingType);
+                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), 0);
                 }
 
-                // Initial entrance
                 double effectiveDur = Math.Clamp(durSec, 0.15, Math.Min(2.0, LoopIntervalSec * 0.4));
-                if (elapsedSec < effectiveDur)
+                if (delayedSec < effectiveDur)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
                         return (1.0, 0);
-                    double t = Math.Clamp(elapsedSec / effectiveDur, 0.0, 1.0);
-                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                    return (parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0);
+                    double t = Math.Clamp(delayedSec / effectiveDur, 0.0, 1.0);
+                    double eased = EvaluateEasing(t, EasingType);
+                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), 0);
                 }
 
-                // Looping phase: hold steady, then animate OUT at end of cycle, then animate IN at start of next cycle
-                double tAfterIn = elapsedSec - effectiveDur;
+                double tAfterIn = delayedSec - effectiveDur;
                 double cycleSec = Math.Max(1.0, LoopIntervalSec);
                 int cycleNum = (int)Math.Floor(tAfterIn / cycleSec);
                 double inCycle = tAfterIn - cycleNum * cycleSec;
                 int slideIdx = cycleNum % slideCount;
 
-                // Cycle 1+ begins with animate-IN of the new cycle
                 if (cycleNum > 0 && inCycle < effectiveDur)
                 {
                     double t = Math.Clamp(inCycle / effectiveDur, 0.0, 1.0);
-                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                    return (eased, slideIdx);
+                    double eased = EvaluateEasing(t, EasingType);
+                    return (Math.Clamp(eased, 0.0, 1.0), slideIdx);
                 }
 
-                // Last effectiveDur of every cycle animates OUT
                 double outStart = cycleSec - effectiveDur;
                 if (inCycle >= outStart)
                 {
                     double t = Math.Clamp((inCycle - outStart) / effectiveDur, 0.0, 1.0);
-                    double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                    return (1.0 - eased, slideIdx);
+                    double eased = EvaluateEasing(t, EasingType);
+                    return (Math.Clamp(1.0 - eased, 0.0, 1.0), slideIdx);
                 }
 
                 return (1.0, slideIdx);
@@ -171,8 +204,17 @@ namespace DecklinkSwitcher
             public int RollerLastOffsetY = 1080;
             public volatile bool TargetOn;
             public volatile string AnimationType = "SlideLeft";
+            public volatile string AnimationOutType = "Same";
+            public volatile string EasingType = "EaseOutCubic";
             public volatile int AnimationDurationMs = 450;
             public long AnimStartTicks;
+
+            public string GetEffectiveAnim(bool targetOn)
+            {
+                if (!targetOn && !string.IsNullOrWhiteSpace(AnimationOutType) && !string.Equals(AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase))
+                    return AnimationOutType;
+                return AnimationType ?? "None";
+            }
             public double AnimFromProgress;
             public bool HasLiveClock;
 
@@ -210,9 +252,9 @@ namespace DecklinkSwitcher
 
             public double GetProgress()
             {
-                string anim = AnimationType ?? "None";
-                int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
                 bool targetOn = TargetOn;
+                string anim = GetEffectiveAnim(targetOn);
+                int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
                 if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
                     return targetOn ? 1.0 : 0.0;
 
@@ -223,9 +265,8 @@ namespace DecklinkSwitcher
                 double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
                 double from = AnimFromProgress;
                 double target = targetOn ? 1.0 : 0.0;
-                // Snappy cubic ease-out on both IN and OUT so CG: OFF starts moving immediately
-                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
-                return from + (target - from) * eased;
+                double eased = EvaluateEasing(t, EasingType);
+                return Math.Clamp(from + (target - from) * eased, 0.0, 1.0);
             }
 
             public bool IsVisibleOrAnimating(long nowTicks)
@@ -406,10 +447,14 @@ namespace DecklinkSwitcher
             }
 
             string pageAnim = string.IsNullOrWhiteSpace(page.AnimationType) ? "SlideLeft" : page.AnimationType;
+            string pageOutAnim = string.IsNullOrWhiteSpace(page.AnimationOutType) ? "Same" : page.AnimationOutType;
+            string pageEasing = string.IsNullOrWhiteSpace(page.EasingType) ? "EaseOutCubic" : page.EasingType;
             int pageDurMs = Math.Clamp(page.AnimationDurationMs > 0 ? page.AnimationDurationMs : 450, 150, 2000);
 
             layer.PageName = page.Name;
             layer.AnimationType = pageAnim;
+            layer.AnimationOutType = pageOutAnim;
+            layer.EasingType = pageEasing;
             layer.AnimationDurationMs = pageDurMs;
             layer.HasLiveClock = page.HasLiveClock;
 
@@ -496,7 +541,10 @@ namespace DecklinkSwitcher
                         SlideOverlays = slideOverlays,
                         SlidePreviews = slidePreviews,
                         AnimationType = resolvedAnim,
+                        AnimationOutType = string.IsNullOrWhiteSpace(el.AnimationOutType) || string.Equals(el.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase) ? pageOutAnim : el.AnimationOutType,
+                        EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
                         AnimationDurationMs = resolvedDur,
+                        AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                         LoopIntervalSec = loopSec
                     });
                 }
@@ -705,7 +753,7 @@ namespace DecklinkSwitcher
                         eImg.Visibility = Visibility.Visible;
                         double sx = Math.Min(110.0, cw * 0.6 + 20.0);
                         double sy = Math.Min(70.0, ch * 0.6 + 16.0);
-                        ApplyWpfElementAnim(eImg, el.AnimationType ?? "None", p, baseOp, cw, ch, sx, sy);
+                        ApplyWpfElementAnim(eImg, el.GetEffectiveAnim(layer.TargetOn), p, baseOp, cw, ch, sx, sy);
                     }
                 }
                 else
@@ -727,7 +775,7 @@ namespace DecklinkSwitcher
 
                     img.Source = layer.PreviewSource;
                     img.Visibility = Visibility.Visible;
-                    ApplyWpfElementAnim(img, layer.AnimationType ?? "None", p, baseOp, 480.0, 270.0, 110.0, 70.0);
+                    ApplyWpfElementAnim(img, layer.GetEffectiveAnim(layer.TargetOn), p, baseOp, 480.0, 270.0, 110.0, 70.0);
 
                     if ((layer.TargetOn && p < 0.999) || (!layer.TargetOn && p > 0.001))
                         anyAnimating = true;
@@ -866,7 +914,7 @@ namespace DecklinkSwitcher
                     if (p <= 0.001) continue;
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
-                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.AnimationType ?? "None", p, op);
+                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op);
                 }
                 return;
             }
@@ -875,7 +923,7 @@ namespace DecklinkSwitcher
             if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
             double pageP = layer.GetProgress();
             if (pageP <= 0.001) return;
-            BlendRegionAnimatedUyvy(uyvyBuffer, pageCg, 0, 0, layer.AnimationType ?? "None", pageP, LocalCgOpacityPercent);
+            BlendRegionAnimatedUyvy(uyvyBuffer, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent);
         }
 
         private static unsafe void BlendRegionAnimatedUyvy(byte* uyvyBuffer, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
@@ -994,7 +1042,7 @@ namespace DecklinkSwitcher
                     if (p <= 0.001) continue;
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
-                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.AnimationType ?? "None", p, op);
+                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op);
                 }
                 return;
             }
@@ -1003,7 +1051,7 @@ namespace DecklinkSwitcher
             if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
             double pageP = layer.GetProgress();
             if (pageP <= 0.001) return;
-            BlendRegionAnimatedBgra(bgraPtr, pageCg, 0, 0, layer.AnimationType ?? "None", pageP, LocalCgOpacityPercent);
+            BlendRegionAnimatedBgra(bgraPtr, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent);
         }
 
         private static unsafe void BlendRegionAnimatedBgra(byte* bgraPtr, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
@@ -1384,6 +1432,40 @@ namespace DecklinkSwitcher
                             TxtLocalCgDataStatus.Visibility = Visibility.Collapsed;
                         }
                     }
+
+                    // Populate row-jump dropdown & auto-advance field
+                    if (CmbLocalCgDataRowJump != null)
+                    {
+                        _updatingLocalCgRowJump = true;
+                        try
+                        {
+                            string sig = $"{page.Id}:{total}:{tbl?.Headers.FirstOrDefault()}";
+                            if (!Equals(CmbLocalCgDataRowJump.Tag, sig))
+                            {
+                                CmbLocalCgDataRowJump.Items.Clear();
+                                if (tbl != null && tbl.Rows.Count > 0)
+                                {
+                                    string firstCol = tbl.Headers.FirstOrDefault() ?? "";
+                                    for (int ri = 0; ri < tbl.Rows.Count; ri++)
+                                    {
+                                        string lbl = !string.IsNullOrEmpty(firstCol) && tbl.Rows[ri].TryGetValue(firstCol, out var v) && !string.IsNullOrWhiteSpace(v)
+                                            ? $"{ri + 1}: {v}"
+                                            : $"Row {ri + 1}";
+                                        CmbLocalCgDataRowJump.Items.Add(lbl);
+                                    }
+                                }
+                                CmbLocalCgDataRowJump.Tag = sig;
+                            }
+                            if (total > 0)
+                                CmbLocalCgDataRowJump.SelectedIndex = Math.Clamp(page.DataRowIndex, 0, total - 1);
+                        }
+                        finally { _updatingLocalCgRowJump = false; }
+                    }
+                    if (TxtLocalCgDataAutoSec != null && !TxtLocalCgDataAutoSec.IsKeyboardFocused)
+                    {
+                        TxtLocalCgDataAutoSec.Text = page.DataAutoAdvanceSec > 0 ? ((int)Math.Round(page.DataAutoAdvanceSec)).ToString() : "0";
+                    }
+                    SyncLocalCgDataAutoAdvanceTimer();
                 }
             }
 
@@ -1453,11 +1535,70 @@ namespace DecklinkSwitcher
             }
         }
 
+        private bool _updatingLocalCgRowJump = false;
+        private bool _isAnimatingLocalCgRowChange = false;
+        private System.Windows.Threading.DispatcherTimer? _localCgDataAutoTimer;
+
+        private void SyncLocalCgDataAutoAdvanceTimer()
+        {
+            var page = _localCgPages.Count > 0
+                ? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)]
+                : null;
+            bool need = page != null &&
+                        !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl) &&
+                        page.DataAutoAdvanceSec >= 1.0 &&
+                        IsLocalCgPageOnAir(page.Id);
+
+            if (need)
+            {
+                double sec = Math.Clamp(page!.DataAutoAdvanceSec, 1.0, 3600.0);
+                if (_localCgDataAutoTimer == null)
+                {
+                    _localCgDataAutoTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(sec) };
+                    _localCgDataAutoTimer.Tick += (_, __) =>
+                    {
+                        if (_localCgPages.Count == 0) return;
+                        var cur = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                        if (IsLocalCgPageOnAir(cur.Id) && cur.DataAutoAdvanceSec >= 1.0)
+                            StepLocalCgDataRow(1);
+                    };
+                    _localCgDataAutoTimer.Start();
+                }
+                else if (Math.Abs(_localCgDataAutoTimer.Interval.TotalSeconds - sec) > 0.1)
+                {
+                    _localCgDataAutoTimer.Interval = TimeSpan.FromSeconds(sec);
+                }
+            }
+            else if (_localCgDataAutoTimer != null)
+            {
+                _localCgDataAutoTimer.Stop();
+                _localCgDataAutoTimer = null;
+            }
+        }
+
+        private void CmbLocalCgDataRowJump_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingLocalCgRowJump || CmbLocalCgDataRowJump == null || CmbLocalCgDataRowJump.SelectedIndex < 0) return;
+            _ = TransitionLocalCgDataRowAsync(CmbLocalCgDataRowJump.SelectedIndex, forceReload: false);
+        }
+
+        private void TxtLocalCgDataAutoSec_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (_localCgPages.Count == 0 || TxtLocalCgDataAutoSec == null || !TxtLocalCgDataAutoSec.IsKeyboardFocused) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (double.TryParse(TxtLocalCgDataAutoSec.Text.Trim(), out double sec))
+            {
+                page.DataAutoAdvanceSec = Math.Clamp(sec, 0, 3600);
+                SyncLocalCgDataAutoAdvanceTimer();
+            }
+        }
+
         private void OnLocalCgDataUpdated(string sourceKey)
         {
             Dispatcher.BeginInvoke(() =>
             {
-                if (_localCgPages.Any(p => string.Equals(p.DataSourcePathOrUrl?.Trim(), sourceKey, StringComparison.OrdinalIgnoreCase)))
+                if (_localCgPages.Any(p => string.Equals(p.DataSourcePathOrUrl?.Trim(), sourceKey, StringComparison.OrdinalIgnoreCase) ||
+                                           p.Elements.Any(el => string.Equals(LocalCgDataBinder.ResolveText(p, el.ImagePath ?? "").Trim(), sourceKey, StringComparison.OrdinalIgnoreCase))))
                 {
                     RebuildLocalCgOverlay();
                     RefreshLocalCgOnAirUi();
@@ -1486,12 +1627,171 @@ namespace DecklinkSwitcher
                 tbl = await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: forceReload);
             }
 
-            if (tbl != null && tbl.Rows.Count > 0)
+            if (tbl == null || tbl.Rows.Count == 0)
             {
-                page.DataRowIndex = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
+                RebuildLocalCgOverlay();
+                RefreshLocalCgOnAirUi();
+                return;
             }
-            RebuildLocalCgOverlay();
-            RefreshLocalCgOnAirUi();
+
+            int nextIdx = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
+            await TransitionLocalCgDataRowAsync(nextIdx, forceReload: false, pageOverride: page);
+        }
+
+        private async Task TransitionLocalCgDataRowAsync(int targetRowIdx, bool forceReload, CgPage? pageOverride = null)
+        {
+            if (_localCgPages.Count == 0 || _isAnimatingLocalCgRowChange) return;
+            var page = pageOverride ?? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
+
+            var tbl = forceReload
+                ? await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: true)
+                : LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl);
+            if (tbl == null || tbl.Rows.Count == 0) return;
+
+            int clamped = Math.Clamp(targetRowIdx, 0, tbl.Rows.Count - 1);
+            bool animateOutIn = IsLocalCgPageOnAir(page.Id) &&
+                                !page.IsRoller &&
+                                !string.Equals(page.AnimationType, "None", StringComparison.OrdinalIgnoreCase) &&
+                                _localCgLayersById.TryGetValue(page.Id, out var liveLayer);
+
+            if (animateOutIn && _localCgLayersById.TryGetValue(page.Id, out var layer))
+            {
+                _isAnimatingLocalCgRowChange = true;
+                try
+                {
+                    layer.AnimFromProgress = 1.0;
+                    layer.TargetOn = false;
+                    Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
+                    StartLocalCgPreviewAnimTimer();
+
+                    int waitMs = Math.Clamp(layer.AnimationDurationMs, 150, 750);
+                    await Task.Delay(waitMs);
+
+                    page.DataRowIndex = clamped;
+                    RenderAndStorePageLayer(page);
+                    if (_localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)].Id == page.Id && PreviewLocalCgDedicated != null)
+                        PreviewLocalCgDedicated.Source = layer.PreviewSource;
+
+                    layer.AnimFromProgress = 0.0;
+                    layer.TargetOn = true;
+                    Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
+                    PublishActiveLocalCgLayers();
+                    StartLocalCgPreviewAnimTimer();
+                    RefreshLocalCgOnAirUi();
+                }
+                finally
+                {
+                    _isAnimatingLocalCgRowChange = false;
+                }
+            }
+            else
+            {
+                page.DataRowIndex = clamped;
+                RenderAndStorePageLayer(page);
+                PublishActiveLocalCgLayers();
+                UpdateLocalCgPreviewVisual();
+                RefreshLocalCgOnAirUi();
+            }
+        }
+
+        private CgPage? FindLocalCgPageByRef(string? pageRef)
+        {
+            if (_localCgPages.Count == 0) return null;
+            if (string.IsNullOrWhiteSpace(pageRef))
+                return _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            string r = pageRef.Trim();
+            if (int.TryParse(r, out int oneBased) && oneBased >= 1 && oneBased <= _localCgPages.Count)
+                return _localCgPages[oneBased - 1];
+            return _localCgPages.FirstOrDefault(p => string.Equals(p.Id, r, StringComparison.OrdinalIgnoreCase) ||
+                                                     string.Equals(p.Name, r, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal string BuildLocalCgPagesJson()
+        {
+            var list = _localCgPages.Select((p, idx) =>
+            {
+                var tbl = LocalCgDataBinder.GetCached(p.DataSourcePathOrUrl);
+                var st = LocalCgDataBinder.GetStatus(p.DataSourcePathOrUrl, out _);
+                return new
+                {
+                    index = idx + 1,
+                    id = p.Id,
+                    name = p.Name,
+                    onAir = IsLocalCgPageOnAir(p.Id),
+                    hasData = !string.IsNullOrWhiteSpace(p.DataSourcePathOrUrl),
+                    dataStatus = st.ToString(),
+                    rowIndex = p.DataRowIndex,
+                    rowCount = tbl?.Rows.Count ?? 0
+                };
+            }).ToList();
+            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, pages = list });
+        }
+
+        internal string HandleLocalCgToggleApi(string? pageRef, string? state)
+        {
+            var page = FindLocalCgPageByRef(pageRef);
+            if (page == null) return "{\"ok\":false,\"error\":\"Page not found\"}";
+            bool cur = IsLocalCgPageOnAir(page.Id);
+            bool next = (state ?? "toggle").Trim().ToLowerInvariant() switch
+            {
+                "on" or "true" or "1" => true,
+                "off" or "false" or "0" => false,
+                _ => !cur
+            };
+            SetLocalCgPageActiveState(page.Id, next);
+            SyncLocalCgDataAutoAdvanceTimer();
+            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, id = page.Id, name = page.Name, onAir = IsLocalCgPageOnAir(page.Id) });
+        }
+
+        internal string HandleLocalCgRowApi(string? pageRef, string? action, int rowIndex, string? rowName)
+        {
+            var page = FindLocalCgPageByRef(pageRef);
+            if (page == null) return "{\"ok\":false,\"error\":\"Page not found\"}";
+            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl))
+                return "{\"ok\":false,\"error\":\"Page has no linked data source\"}";
+
+            var tbl = LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl);
+            string act = (action ?? "next").Trim().ToLowerInvariant();
+            if (act == "reload")
+            {
+                _ = TransitionLocalCgDataRowAsync(page.DataRowIndex, forceReload: true, pageOverride: page);
+                return System.Text.Json.JsonSerializer.Serialize(new { ok = true, id = page.Id, action = "reload" });
+            }
+
+            if (tbl == null || tbl.Rows.Count == 0)
+            {
+                LocalCgDataBinder.TriggerLoadInBackground(page.DataSourcePathOrUrl);
+                return "{\"ok\":false,\"error\":\"Data not loaded yet\"}";
+            }
+
+            int target = page.DataRowIndex;
+            if (act == "prev") target = (page.DataRowIndex - 1 + tbl.Rows.Count) % tbl.Rows.Count;
+            else if (act == "next") target = (page.DataRowIndex + 1) % tbl.Rows.Count;
+            else if (act == "jump")
+            {
+                if (!string.IsNullOrWhiteSpace(rowName))
+                {
+                    int found = -1;
+                    for (int i = 0; i < tbl.Rows.Count; i++)
+                    {
+                        if (tbl.Rows[i].Values.Any(v => v != null && v.Contains(rowName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                        {
+                            found = i;
+                            break;
+                        }
+                    }
+                    if (found < 0) return "{\"ok\":false,\"error\":\"Row name not found\"}";
+                    target = found;
+                }
+                else if (rowIndex >= 0)
+                {
+                    target = Math.Clamp(rowIndex, 0, tbl.Rows.Count - 1);
+                }
+            }
+
+            _ = TransitionLocalCgDataRowAsync(target, forceReload: false, pageOverride: page);
+            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, id = page.Id, rowIndex = target, rowCount = tbl.Rows.Count });
         }
 
         private bool IsLocalCgRollerPaused(string pageId)

@@ -7058,6 +7058,9 @@ namespace DecklinkSwitcher
                         return SetVoiceControlEnabled(next, showPopupOnError: false);
                     }),
                     ExecuteVoiceAction = cmd => Dispatcher.Invoke(() => HandleVoiceCommand(cmd, "Web Voice", 1.0f)),
+                    GetLocalCgPagesJson = () => Dispatcher.Invoke(BuildLocalCgPagesJson),
+                    ToggleLocalCgPage = (pageRef, state) => Dispatcher.Invoke(() => HandleLocalCgToggleApi(pageRef, state)),
+                    ControlLocalCgRow = (pageRef, act, idx, name) => Dispatcher.Invoke(() => HandleLocalCgRowApi(pageRef, act, idx, name)),
                     GetSlidesJson = () => BuildSlideDecksJson(),
                     HandleSlideCommand = (id, act, idx) => Dispatcher.Invoke(() =>
                     {

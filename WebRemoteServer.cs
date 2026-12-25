@@ -41,6 +41,9 @@ namespace DecklinkSwitcher
         public Action<string>? ToggleOutput { get; set; }
         public Func<string, bool>? TogglePcVoice { get; set; }
         public Action<string>? ExecuteVoiceAction { get; set; }
+        public Func<string>? GetLocalCgPagesJson { get; set; }
+        public Func<string, string, string>? ToggleLocalCgPage { get; set; }
+        public Func<string, string, int, string, string>? ControlLocalCgRow { get; set; }
         public Func<string>? GetSlidesJson { get; set; }
         public Func<string, string, int, string>? HandleSlideCommand { get; set; }
         public Func<string, int, bool, Task<byte[]?>>? GetSlideImageAsync { get; set; }
@@ -460,6 +463,27 @@ namespace DecklinkSwitcher
                             string resp = $"{{\"ok\":true,\"pcVoiceOn\":{(isOn ? "true" : "false")}}}";
                             await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                         }
+                    }
+                    else if (path == "/api/localcg/pages")
+                    {
+                        string resp = GetLocalCgPagesJson?.Invoke() ?? "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/localcg/toggle" && (method == "POST" || method == "GET"))
+                    {
+                        string pageRef = ParseQueryString(query, "page");
+                        string state = ParseQueryString(query, "state");
+                        string resp = ToggleLocalCgPage?.Invoke(pageRef, state) ?? "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/localcg/row" && (method == "POST" || method == "GET"))
+                    {
+                        string pageRef = ParseQueryString(query, "page");
+                        string act = ParseQueryString(query, "action");
+                        int idx = ParseQueryInt(query, "index", -1);
+                        string name = ParseQueryString(query, "name");
+                        string resp = ControlLocalCgRow?.Invoke(pageRef, act, idx, name) ?? "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
                     else if (path == "/api/telestrator/stroke" && method == "POST")
                     {
