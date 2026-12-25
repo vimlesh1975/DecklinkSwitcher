@@ -6818,6 +6818,33 @@ namespace DecklinkSwitcher
             _ => false
         };
 
+        internal void ToggleDskKeyOnAir(string dskKey)
+        {
+            bool next = !IsDskKeyOnAir(dskKey);
+            switch (dskKey)
+            {
+                case "Ticker": SetTickerOverlayActiveState(next); break;
+                case "Breaking": SetBreakingNewsActiveState(next); break;
+                case "Clock": SetClockOverlayActiveState(next); break;
+                case "LowerThird": SetLowerThirdOverlayActiveState(next); break;
+                case "Scoreboard": SetScoreboardOverlayActiveState(next); break;
+                case "Visualizer": SetVisualizerOverlayActiveState(next); break;
+                case "Qr": SetQrOverlayActiveState(next); break;
+                case "Live": SetLiveOverlayActiveState(next); break;
+                case "Location": SetLocationOverlayActiveState(next); break;
+                case "Credits": SetCreditsOverlayActiveState(next); break;
+                case "Pip":
+                    if (next && string.IsNullOrWhiteSpace(PipSource))
+                    {
+                        var list = BuildCompositeSourceList();
+                        if (list.Count > 0) PipSource = list[0];
+                    }
+                    SetPipOverlayActiveState(next);
+                    break;
+            }
+            SaveCurrentSettings();
+        }
+
         internal unsafe System.Windows.Media.Imaging.BitmapSource? RenderSingleDskDraftOverlay480(string dskKey)
         {
             EnsureDskContentPreparedForPvw(dskKey);

@@ -21,6 +21,7 @@ namespace DecklinkSwitcher
         private readonly string _dskKey;
         private readonly CheckBox _chkLivePgm;
         private readonly CheckBox _chkSafeGuides;
+        private readonly Button _btnOnOff;
         private readonly Button _btnCollapse;
         private readonly TextBlock _txtBadge;
         private readonly Border _previewHost;
@@ -81,6 +82,29 @@ namespace DecklinkSwitcher
             header.Children.Add(_txtBadge);
 
             var leftChecks = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            _btnOnOff = new Button
+            {
+                Content = "OFF",
+                Height = 24,
+                MinWidth = 96,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 10, 0),
+                FontSize = 11,
+                FontWeight = FontWeights.Black,
+                Background = new SolidColorBrush(Color.FromRgb(66, 66, 66)),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "Toggle this DSK On / Off Air"
+            };
+            _btnOnOff.Click += (_, __) =>
+            {
+                _main.ToggleDskKeyOnAir(_dskKey);
+                RefreshFrame();
+            };
+            leftChecks.Children.Add(_btnOnOff);
+
             _chkLivePgm = new CheckBox
             {
                 Content = "📺 Live PGM",
@@ -226,6 +250,10 @@ namespace DecklinkSwitcher
             if (_previewHost.Visibility != Visibility.Visible) return;
 
             bool isOnAir = _main.IsDskKeyOnAir(_dskKey);
+            _btnOnOff.Content = isOnAir ? $"● {_dskKey.ToUpperInvariant()}: ON" : $"{_dskKey.ToUpperInvariant()}: OFF";
+            _btnOnOff.Background = new SolidColorBrush(isOnAir
+                ? Color.FromRgb(22, 163, 74)
+                : Color.FromRgb(66, 66, 66));
             _txtBadge.Text = isOnAir ? "● ON AIR" : "DRAFT (OFF AIR)";
             _txtBadge.Foreground = new SolidColorBrush(isOnAir
                 ? Color.FromRgb(239, 68, 68)
