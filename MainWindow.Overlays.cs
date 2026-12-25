@@ -2207,6 +2207,31 @@ namespace DecklinkSwitcher
             UpdateLocalCgPreviewVisual();
         }
 
+        private System.Windows.Media.Imaging.BitmapSource? CapturePgmWithDskPreviewBitmap()
+        {
+            if (PgmPreviewGrid != null && PgmPreviewGrid.ActualWidth > 0 && PgmPreviewGrid.ActualHeight > 0)
+            {
+                try
+                {
+                    var dv = new System.Windows.Media.DrawingVisual();
+                    using (var dc = dv.RenderOpen())
+                    {
+                        var vb = new System.Windows.Media.VisualBrush(PgmPreviewGrid)
+                        {
+                            Stretch = System.Windows.Media.Stretch.Fill
+                        };
+                        dc.DrawRectangle(vb, null, new Rect(0, 0, 480, 270));
+                    }
+                    var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    rtb.Render(dv);
+                    rtb.Freeze();
+                    return rtb;
+                }
+                catch { }
+            }
+            return PreviewOutput?.Source as System.Windows.Media.Imaging.BitmapSource;
+        }
+
         private void BtnOpenLocalCgDesigner_Click(object sender, RoutedEventArgs e)
         {
             if (_localCgPages.Count == 0) InitializeLocalCg();
@@ -2228,7 +2253,7 @@ namespace DecklinkSwitcher
                     RefreshLocalCgDropdown();
                     RebuildLocalCgOverlay();
                 },
-                () => PreviewOutput?.Source as System.Windows.Media.Imaging.BitmapSource,
+                () => CapturePgmWithDskPreviewBitmap(),
                 pageId => IsLocalCgRollerPaused(pageId),
                 pageId => ToggleLocalCgRollerPause(pageId),
                 pageId => RestartLocalCgRoller(pageId))
