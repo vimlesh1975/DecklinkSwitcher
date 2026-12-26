@@ -146,6 +146,11 @@ namespace DecklinkSwitcher
             || e.AnimationDelayMs > 0
             || e.LoopIntervalSec > 0.1));
 
+        public bool HasAnimatedGif => Elements.Any(e =>
+            e.Visible &&
+            string.Equals(e.Kind, "Image", StringComparison.OrdinalIgnoreCase) &&
+            LocalCgGifDecoder.IsAnimatedGif(LocalCgBrandKitStore.ResolveImage(LocalCgDataBinder.ResolveText(this, e.ImagePath ?? ""))));
+
         public CgPage Clone(string? newName = null) => new()
         {
             Id = Guid.NewGuid().ToString("N").Substring(0, 8),
@@ -165,6 +170,153 @@ namespace DecklinkSwitcher
             DataRefreshIntervalSec = DataRefreshIntervalSec,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
+    }
+
+    public sealed class DecodedGif
+    {
+        public Bitmap[] Frames { get; init; } = Array.Empty<Bitmap>();
+        public int[] DelaysMs { get; init; } = Array.Empty<int>();
+        public int TotalDurationMs { get; init; }
+    }
+
+    public static class LocalCgGifDecoder
+    {
+        private static readonly object _lock = new();
+        private static readonly Dictionary<string, (long Stamp, DecodedGif? Gif)> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Queue<string> _order = new();
+        private const int MaxCachedGifs = 12;
+        private const int MaxGifFrames = 180;
+
+        public static bool IsAnimatedGif(string? resolvedPathOrUrl)
+        {
+            var g = TryGetAnimatedGif(resolvedPathOrUrl);
+            return g != null && g.Frames.Length > 1;
+        }
+
+        public static int GetFrameIndexAtTime(DecodedGif gif, long nowTicks)
+        {
+            if (gif.Frames.Length <= 1 || gif.TotalDurationMs <= 0) return 0;
+            long ms = (long)((nowTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency) % gif.TotalDurationMs);
+            if (ms < 0) ms += gif.TotalDurationMs;
+            int acc = 0;
+            for (int i = 0; i < gif.DelaysMs.Length; i++)
+            {
+                acc += gif.DelaysMs[i];
+                if (ms < acc) return i;
+            }
+            return gif.Frames.Length - 1;
+        }
+
+        public static DecodedGif? TryGetAnimatedGif(string? resolvedPathOrUrl)
+        {
+            if (string.IsNullOrWhiteSpace(resolvedPathOrUrl)) return null;
+            bool isUrl = resolvedPathOrUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                         resolvedPathOrUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+            // Fast extension pre-check for local files to avoid opening PNG/JPG/BMP
+            if (!isUrl)
+            {
+                if (!resolvedPathOrUrl.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) return null;
+                if (!File.Exists(resolvedPathOrUrl)) return null;
+            }
+
+            long stamp = 0;
+            if (!isUrl)
+            {
+                try { stamp = File.GetLastWriteTimeUtc(resolvedPathOrUrl).Ticks; }
+                catch { return null; }
+            }
+
+            lock (_lock)
+            {
+                if (_cache.TryGetValue(resolvedPathOrUrl, out var hit) && hit.Stamp == stamp)
+                    return hit.Gif;
+            }
+
+            DecodedGif? decoded = null;
+            try
+            {
+                byte[]? bytes = isUrl
+                    ? LocalCgDataBinder.GetOrFetchImageBytes(resolvedPathOrUrl)
+                    : File.ReadAllBytes(resolvedPathOrUrl);
+                if (bytes != null && bytes.Length > 6 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
+                {
+                    using var ms = new MemoryStream(bytes);
+                    using var img = System.Drawing.Image.FromStream(ms);
+                    var dim = new FrameDimension(img.FrameDimensionsList[0]);
+                    int count = Math.Min(MaxGifFrames, img.GetFrameCount(dim));
+                    if (count > 1)
+                    {
+                        var delays = new int[count];
+                        byte[]? delayBytes = null;
+                        try
+                        {
+                            var prop = img.GetPropertyItem(0x5100); // PropertyTagFrameDelay
+                            delayBytes = prop?.Value;
+                        }
+                        catch { }
+
+                        int totalMs = 0;
+                        var frames = new Bitmap[count];
+                        for (int i = 0; i < count; i++)
+                        {
+                            int dMs = 100;
+                            if (delayBytes != null && (i * 4 + 3) < delayBytes.Length)
+                            {
+                                int centisec = BitConverter.ToInt32(delayBytes, i * 4);
+                                dMs = centisec <= 1 ? 100 : Math.Clamp(centisec * 10, 20, 10000);
+                            }
+                            delays[i] = dMs;
+                            totalMs += dMs;
+
+                            img.SelectActiveFrame(dim, i);
+                            var frameBmp = new Bitmap(img.Width, img.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                            using (var fg = Graphics.FromImage(frameBmp))
+                            {
+                                fg.Clear(System.Drawing.Color.Transparent);
+                                fg.DrawImage(img, 0, 0, img.Width, img.Height);
+                            }
+                            frames[i] = frameBmp;
+                        }
+
+                        decoded = new DecodedGif
+                        {
+                            Frames = frames,
+                            DelaysMs = delays,
+                            TotalDurationMs = Math.Max(20, totalMs)
+                        };
+                    }
+                }
+            }
+            catch
+            {
+                decoded = null;
+            }
+
+            lock (_lock)
+            {
+                if (_cache.TryGetValue(resolvedPathOrUrl, out var old) && old.Gif != null)
+                {
+                    foreach (var f in old.Gif.Frames) { try { f.Dispose(); } catch { } }
+                }
+                else
+                {
+                    _order.Enqueue(resolvedPathOrUrl);
+                    while (_order.Count > MaxCachedGifs)
+                    {
+                        string evict = _order.Dequeue();
+                        if (_cache.TryGetValue(evict, out var ev) && ev.Gif != null)
+                        {
+                            foreach (var f in ev.Gif.Frames) { try { f.Dispose(); } catch { } }
+                        }
+                        _cache.Remove(evict);
+                    }
+                }
+                _cache[resolvedPathOrUrl] = (stamp, decoded);
+            }
+
+            return decoded;
+        }
     }
 
     public sealed class CgDataTable
@@ -952,7 +1104,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null)
+        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null, int gifFrameIndex = -1)
         {
             string? resolved = overrideText != null && page != null ? LocalCgDataBinder.ResolveText(page, overrideText) : overrideText;
             RectangleF bounds = new((float)el.X, (float)el.Y, Math.Max(8f, (float)el.W), Math.Max(8f, (float)el.H));
@@ -992,7 +1144,7 @@ namespace DecklinkSwitcher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            DrawElement(g, el, -ox, -oy, resolved, null, page);
+            DrawElement(g, el, -ox, -oy, resolved, null, page, gifFrameIndex);
             return (bmp, ox, oy);
         }
 
@@ -1133,7 +1285,7 @@ namespace DecklinkSwitcher
             return bmp;
         }
 
-        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null)
+        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null, int gifFrameIndex = -1)
         {
             if (page != null && !string.IsNullOrWhiteSpace(el.VisibleWhenColumn) && !LocalCgDataBinder.IsColumnNonEmpty(page, el.VisibleWhenColumn))
                 return;
@@ -1246,33 +1398,53 @@ namespace DecklinkSwitcher
                 {
                     try
                     {
-                        Bitmap? img = null;
-                        if (resolvedImg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                            resolvedImg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        var animGif = LocalCgGifDecoder.TryGetAnimatedGif(resolvedImg);
+                        if (animGif != null && animGif.Frames.Length > 1)
                         {
-                            byte[]? bytes = LocalCgDataBinder.GetOrFetchImageBytes(resolvedImg);
-                            if (bytes != null && bytes.Length > 0)
+                            int fi = gifFrameIndex >= 0
+                                ? (gifFrameIndex % animGif.Frames.Length)
+                                : LocalCgGifDecoder.GetFrameIndexAtTime(animGif, System.Diagnostics.Stopwatch.GetTimestamp());
+                            var frameBmp = animGif.Frames[fi];
+                            using var attrs = new ImageAttributes();
+                            var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
+                            attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                            g.DrawImage(frameBmp,
+                                new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
+                                0, 0, frameBmp.Width, frameBmp.Height,
+                                GraphicsUnit.Pixel, attrs);
+                        }
+                        else
+                        {
+                            Bitmap? img = null;
+                            if (resolvedImg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                resolvedImg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                             {
+                                byte[]? bytes = LocalCgDataBinder.GetOrFetchImageBytes(resolvedImg);
+                                if (bytes != null && bytes.Length > 0)
+                                {
+                                    using var ms = new MemoryStream(bytes);
+                                    img = new Bitmap(ms);
+                                }
+                            }
+                            else if (File.Exists(resolvedImg))
+                            {
+                                byte[] bytes = File.ReadAllBytes(resolvedImg);
                                 using var ms = new MemoryStream(bytes);
                                 img = new Bitmap(ms);
                             }
-                        }
-                        else if (File.Exists(resolvedImg))
-                        {
-                            img = new Bitmap(resolvedImg);
-                        }
 
-                        if (img != null)
-                        {
-                            using (img)
-                            using (var attrs = new ImageAttributes())
+                            if (img != null)
                             {
-                                var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
-                                attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                                g.DrawImage(img,
-                                    new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
-                                    0, 0, img.Width, img.Height,
-                                    GraphicsUnit.Pixel, attrs);
+                                using (img)
+                                using (var attrs = new ImageAttributes())
+                                {
+                                    var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
+                                    attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                                    g.DrawImage(img,
+                                        new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
+                                        0, 0, img.Width, img.Height,
+                                        GraphicsUnit.Pixel, attrs);
+                                }
                             }
                         }
                     }
@@ -1640,6 +1812,7 @@ namespace DecklinkSwitcher
         private System.Windows.Point _marqueeCurrent;
         private readonly HashSet<int> _marqueeBaseSelection = new();
         private double _origW, _origH;
+        private System.Windows.Threading.DispatcherTimer? _gifPreviewTimer;
         private bool _updatingUi;
 
         private CgPage CurrentPage => _pages[Math.Clamp(_pageIndex, 0, _pages.Count - 1)];
@@ -2077,6 +2250,7 @@ namespace DecklinkSwitcher
                 _livePgmTimer?.Stop();
                 _testAnimTimer?.Stop();
                 _liveCommitTimer?.Stop();
+                _gifPreviewTimer?.Stop();
             };
             _lastSavedUndoState = CaptureUndoStateJson();
             UpdateUndoRedoButtons();
@@ -2286,6 +2460,7 @@ namespace DecklinkSwitcher
             RenderCanvasPreview();
             RedrawSelectionOverlay();
             BuildInspector();
+            SyncGifPreviewTimer();
 
             if (notifyLive)
             {
@@ -2508,6 +2683,33 @@ namespace DecklinkSwitcher
             {
                 _imgRender.Width = cw;
                 _imgRender.Height = ch;
+            }
+        }
+
+        private void SyncGifPreviewTimer()
+        {
+            bool needGif = _pages.Count > 0 && CurrentPage.HasAnimatedGif;
+            if (needGif)
+            {
+                if (_gifPreviewTimer == null)
+                {
+                    _gifPreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+                    _gifPreviewTimer.Tick += (_, __) =>
+                    {
+                        if (_testAnimTimer != null && _testAnimTimer.IsEnabled) return;
+                        if (_pages.Count == 0 || !CurrentPage.HasAnimatedGif)
+                        {
+                            _gifPreviewTimer?.Stop();
+                            return;
+                        }
+                        QueueFastPreviewRender();
+                    };
+                }
+                if (!_gifPreviewTimer.IsEnabled) _gifPreviewTimer.Start();
+            }
+            else
+            {
+                _gifPreviewTimer?.Stop();
             }
         }
 
@@ -4407,11 +4609,11 @@ namespace DecklinkSwitcher
                     Height = 26, Margin = new Thickness(0, 0, 0, 6),
                     Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235)),
                     Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
-                    ToolTip = "Pick a local PNG, JPG, or BMP image file"
+                    ToolTip = "Pick a local PNG, JPG, GIF (animated supported), or BMP image file"
                 };
                 btnImg.Click += (_, __) =>
                 {
-                    var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|All Files (*.*)|*.*" };
+                    var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|All Files (*.*)|*.*" };
                     if (dlg.ShowDialog(this) == true) { el.ImagePath = dlg.FileName; RefreshAll(true); }
                 };
                 _inspectorPanel.Children.Add(btnImg);
@@ -4922,7 +5124,7 @@ namespace DecklinkSwitcher
 
         private void AddImageElement()
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|All Files (*.*)|*.*" };
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp|All Files (*.*)|*.*" };
             if (dlg.ShowDialog(this) != true) return;
             var el = new CgElement
             {

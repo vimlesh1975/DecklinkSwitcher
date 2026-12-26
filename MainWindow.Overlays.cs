@@ -98,6 +98,8 @@ namespace DecklinkSwitcher
             public int Height;
             public PreparedLogoOverlay[] SlideOverlays = Array.Empty<PreparedLogoOverlay>();
             public System.Windows.Media.Imaging.BitmapSource[] SlidePreviews = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
+            public int[]? GifFrameDelaysMs;
+            public int GifTotalDurationMs;
             public string AnimationType = "Page";
             public string AnimationOutType = "Same";
             public string EasingType = "EaseOutCubic";
@@ -113,9 +115,27 @@ namespace DecklinkSwitcher
                 return AnimationType ?? "None";
             }
 
+            private int ResolveGifFrameIndex(long nowTicks)
+            {
+                var delays = GifFrameDelaysMs;
+                int total = GifTotalDurationMs;
+                if (delays == null || delays.Length <= 1 || total <= 0) return 0;
+                long ms = (long)((nowTicks * 1000.0 / Stopwatch.Frequency) % total);
+                if (ms < 0) ms += total;
+                int acc = 0;
+                for (int i = 0; i < delays.Length; i++)
+                {
+                    acc += delays[i];
+                    if (ms < acc) return i;
+                }
+                return delays.Length - 1;
+            }
+
             public (double Progress, int SlideIndex) Evaluate(LocalCgLiveLayer parent, long nowTicks)
             {
                 int slideCount = Math.Max(1, SlideOverlays.Length);
+                bool isGif = GifFrameDelaysMs != null && GifFrameDelaysMs.Length > 1 && GifTotalDurationMs > 0;
+                int gifIdx = isGif ? ResolveGifFrameIndex(nowTicks) : 0;
                 bool targetOn = parent.TargetOn;
                 string anim = GetEffectiveAnim(targetOn);
                 int durMs = Math.Clamp(AnimationDurationMs, 150, 2000);
@@ -126,48 +146,48 @@ namespace DecklinkSwitcher
                 if (!targetOn)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase) || start == 0)
-                        return (0.0, 0);
+                        return (0.0, gifIdx);
                     double elapsedMs = (nowTicks - start) * 1000.0 / Stopwatch.Frequency;
                     double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
                     double eased = EvaluateEasing(t, EasingType);
                     double p = Math.Clamp(parent.AnimFromProgress * (1.0 - eased), 0.0, 1.0);
-                    return (p, 0);
+                    return (p, gifIdx);
                 }
 
                 if (start == 0)
-                    return (1.0, 0);
+                    return (1.0, gifIdx);
 
                 double elapsedSec = (nowTicks - start) / (double)Stopwatch.Frequency;
                 double delayedSec = elapsedSec - delaySec;
                 if (delayedSec <= 0.0)
-                    return (0.0, 0);
+                    return (0.0, gifIdx);
 
                 bool hasLoop = LoopIntervalSec >= 1.0;
 
                 if (!hasLoop)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
-                        return (1.0, 0);
+                        return (1.0, gifIdx);
                     double t = Math.Clamp(delayedSec / durSec, 0.0, 1.0);
                     double eased = EvaluateEasing(t, EasingType);
-                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), 0);
+                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), gifIdx);
                 }
 
                 double effectiveDur = Math.Clamp(durSec, 0.15, Math.Min(2.0, LoopIntervalSec * 0.4));
                 if (delayedSec < effectiveDur)
                 {
                     if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
-                        return (1.0, 0);
+                        return (1.0, gifIdx);
                     double t = Math.Clamp(delayedSec / effectiveDur, 0.0, 1.0);
                     double eased = EvaluateEasing(t, EasingType);
-                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), 0);
+                    return (Math.Clamp(parent.AnimFromProgress + (1.0 - parent.AnimFromProgress) * eased, 0.0, 1.0), gifIdx);
                 }
 
                 double tAfterIn = delayedSec - effectiveDur;
                 double cycleSec = Math.Max(1.0, LoopIntervalSec);
                 int cycleNum = (int)Math.Floor(tAfterIn / cycleSec);
                 double inCycle = tAfterIn - cycleNum * cycleSec;
-                int slideIdx = cycleNum % slideCount;
+                int slideIdx = isGif ? gifIdx : (cycleNum % slideCount);
 
                 if (cycleNum > 0 && inCycle < effectiveDur)
                 {
@@ -602,7 +622,7 @@ namespace DecklinkSwitcher
             layer.IsRoller = false;
             layer.IsCrawl = false;
 
-            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
+            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || page.HasAnimatedGif || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
             if (usePerElement)
             {
                 // Skip full 1920x1080 GDI+ render & bake; compositor uses tight per-element overlays directly
@@ -630,23 +650,56 @@ namespace DecklinkSwitcher
                             resolvedAnim = "Fade";
                     }
 
-                    string[] slides = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
-                        ? el.GetTextSlides()
-                        : new[] { "" };
+                    DecodedGif? animGif = null;
+                    if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string resolvedImg = LocalCgBrandKitStore.ResolveImage(LocalCgDataBinder.ResolveText(page, el.ImagePath ?? ""));
+                        animGif = LocalCgGifDecoder.TryGetAnimatedGif(resolvedImg);
+                    }
 
-                    var slideOverlays = new PreparedLogoOverlay[slides.Length];
-                    var slidePreviews = new System.Windows.Media.Imaging.BitmapSource[slides.Length];
+                    PreparedLogoOverlay[] slideOverlays;
+                    System.Windows.Media.Imaging.BitmapSource[] slidePreviews;
+                    int[]? gifDelays = null;
+                    int gifTotalMs = 0;
                     int ox = 0, oy = 0, bw = 0, bh = 0;
 
-                    for (int si = 0; si < slides.Length; si++)
+                    if (animGif != null && animGif.Frames.Length > 1)
                     {
-                        string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
-                        var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page);
-                        using (ebmp)
+                        anyLoop = true;
+                        gifDelays = animGif.DelaysMs;
+                        gifTotalMs = animGif.TotalDurationMs;
+                        slideOverlays = new PreparedLogoOverlay[animGif.Frames.Length];
+                        slidePreviews = new System.Windows.Media.Imaging.BitmapSource[animGif.Frames.Length];
+                        for (int fi = 0; fi < animGif.Frames.Length; fi++)
                         {
-                            ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
-                            slideOverlays[si] = BakePreparedLogoOverlay(ebmp, bw, bh);
-                            slidePreviews[si] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                            var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, null, page, gifFrameIndex: fi);
+                            using (ebmp)
+                            {
+                                ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
+                                slideOverlays[fi] = BakePreparedLogoOverlay(ebmp, bw, bh);
+                                slidePreviews[fi] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        string[] slides = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                            ? el.GetTextSlides()
+                            : new[] { "" };
+
+                        slideOverlays = new PreparedLogoOverlay[slides.Length];
+                        slidePreviews = new System.Windows.Media.Imaging.BitmapSource[slides.Length];
+
+                        for (int si = 0; si < slides.Length; si++)
+                        {
+                            string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
+                            var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page);
+                            using (ebmp)
+                            {
+                                ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
+                                slideOverlays[si] = BakePreparedLogoOverlay(ebmp, bw, bh);
+                                slidePreviews[si] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                            }
                         }
                     }
 
@@ -659,6 +712,8 @@ namespace DecklinkSwitcher
                         Height = bh,
                         SlideOverlays = slideOverlays,
                         SlidePreviews = slidePreviews,
+                        GifFrameDelaysMs = gifDelays,
+                        GifTotalDurationMs = gifTotalMs,
                         AnimationType = resolvedAnim,
                         AnimationOutType = string.IsNullOrWhiteSpace(el.AnimationOutType) || string.Equals(el.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase) ? pageOutAnim : el.AnimationOutType,
                         EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
@@ -896,7 +951,7 @@ namespace DecklinkSwitcher
                         var el = elems[i];
                         var eImg = (System.Windows.Controls.Image)canvas.Children[i];
                         var (p, slideIdx) = el.Evaluate(layer, now);
-                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0)) || (!layer.TargetOn && p > 0.001))
+                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)) || (!layer.TargetOn && p > 0.001))
                             anyAnimating = true;
                         if (p <= 0.001)
                         {
