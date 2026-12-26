@@ -83,6 +83,7 @@ namespace DecklinkSwitcher
         public int AnimationDurationMs { get; set; } = 450;
         public int AnimationDelayMs { get; set; } = 0; // staggered entrance delay (ms)
         public double LoopIntervalSec { get; set; } = 0; // 0 = no loop, >0 = animate out & back in every N seconds
+        public bool StayStaticOnRoller { get; set; } = false; // on Roller pages, keep this element pinned instead of scrolling
 
         public string[] GetTextSlides()
         {
@@ -976,7 +977,7 @@ namespace DecklinkSwitcher
 
         public static Bitmap RenderRollerStrip(CgPage page)
         {
-            // Measure full height needed so long multiline end-credit lists never clip
+            // Measure full height needed so long multiline end-credit lists never clip (excludes static pinned elements)
             var measuredHeights = new Dictionary<string, float>();
             double maxBottom = 1080.0;
 
@@ -986,7 +987,7 @@ namespace DecklinkSwitcher
                 mg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 foreach (var el in page.Elements)
                 {
-                    if (!el.Visible) continue;
+                    if (!el.Visible || el.StayStaticOnRoller) continue;
                     double effectiveH = Math.Max(8.0, el.H);
                     if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1024,7 +1025,7 @@ namespace DecklinkSwitcher
 
             foreach (var el in page.Elements)
             {
-                if (!el.Visible) continue;
+                if (!el.Visible || el.StayStaticOnRoller) continue;
                 string? resolved = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
                     ? LocalCgDataBinder.ResolveText(page, el.Text ?? "")
                     : null;
@@ -1033,6 +1034,53 @@ namespace DecklinkSwitcher
             }
 
             return bmp;
+        }
+
+        public static (Bitmap? BackStatic1080, Bitmap? FrontStatic1080) RenderRollerStaticLayers(CgPage page)
+        {
+            int firstScrollIdx = -1;
+            for (int i = 0; i < page.Elements.Count; i++)
+            {
+                var el = page.Elements[i];
+                if (el.Visible && !el.StayStaticOnRoller)
+                {
+                    firstScrollIdx = i;
+                    break;
+                }
+            }
+
+            var backElems = new List<CgElement>();
+            var frontElems = new List<CgElement>();
+            for (int i = 0; i < page.Elements.Count; i++)
+            {
+                var el = page.Elements[i];
+                if (!el.Visible || !el.StayStaticOnRoller) continue;
+                if (firstScrollIdx >= 0 && i < firstScrollIdx)
+                    backElems.Add(el);
+                else
+                    frontElems.Add(el);
+            }
+
+            Bitmap? RenderSubset(List<CgElement> list)
+            {
+                if (list.Count == 0) return null;
+                var bmp = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using var g = Graphics.FromImage(bmp);
+                g.Clear(System.Drawing.Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                foreach (var el in list)
+                {
+                    string? resolved = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                        ? LocalCgDataBinder.ResolveText(page, el.GetTextSlides()[0])
+                        : null;
+                    DrawElement(g, el, 0f, 0f, resolved, null, page);
+                }
+                return bmp;
+            }
+
+            return (RenderSubset(backElems), RenderSubset(frontElems));
         }
 
         private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null)
@@ -1473,7 +1521,9 @@ namespace DecklinkSwitcher
         private readonly CheckBox _chkLivePgm;
         private readonly ListBox _lstLayers;
         private readonly System.Windows.Controls.Image _imgLiveBg;
+        private readonly System.Windows.Controls.Image _imgRollerTestBack;
         private readonly System.Windows.Controls.Image _imgRender;
+        private readonly System.Windows.Controls.Image _imgRollerTestFront;
         private readonly Canvas _overlayCanvas;
         private readonly StackPanel _inspectorPanel;
         private readonly StackPanel _pnlPageThumbs;
@@ -1824,14 +1874,18 @@ namespace DecklinkSwitcher
             var viewbox = new Viewbox { Stretch = Stretch.Uniform, Margin = new Thickness(8) };
             var stage = new Grid { Width = CanvasW, Height = CanvasH, ClipToBounds = true, Background = BuildCheckerBrush() };
             _imgLiveBg = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            _imgRollerTestBack = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             _imgRender = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false };
+            _imgRollerTestFront = new System.Windows.Controls.Image { Width = CanvasW, Height = CanvasH, Stretch = Stretch.Fill, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             _overlayCanvas = new Canvas { Width = CanvasW, Height = CanvasH, Background = System.Windows.Media.Brushes.Transparent };
             _overlayCanvas.MouseLeftButtonDown += Canvas_MouseDown;
             _overlayCanvas.MouseMove += Canvas_MouseMove;
             _overlayCanvas.MouseLeftButtonUp += Canvas_MouseUp;
             _overlayCanvas.MouseRightButtonUp += Canvas_MouseRightButtonUp;
             stage.Children.Add(_imgLiveBg);
+            stage.Children.Add(_imgRollerTestBack);
             stage.Children.Add(_imgRender);
+            stage.Children.Add(_imgRollerTestFront);
             stage.Children.Add(_overlayCanvas);
             viewbox.Child = stage;
             canvasHolder.Child = viewbox;
@@ -2065,10 +2119,11 @@ namespace DecklinkSwitcher
             {
                 var el = CurrentPage.Elements[i];
                 string icon = el.Kind == "Rect" ? "▭" : el.Kind == "Image" ? "🖼" : el.Kind == "Clock" ? "🕒" : "T";
+                string pin = (CurrentPage.IsRoller && el.StayStaticOnRoller) ? "  📌" : "";
                 string vis = el.Visible ? "" : " (hidden)";
                 _lstLayers.Items.Add(new ListBoxItem
                 {
-                    Content = $"{icon}  {el.Name}{vis}",
+                    Content = $"{icon}  {el.Name}{pin}{vis}",
                     Tag = i,
                     IsSelected = _selectedIndices.Contains(i)
                 });
@@ -2311,12 +2366,20 @@ namespace DecklinkSwitcher
                 _imgRender.Clip = null;
                 _imgRender.Height = CanvasH;
                 _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                _imgRollerTestFront.Visibility = Visibility.Collapsed;
                 RenderCanvasPreview();
                 return;
             }
 
             if (CurrentPage.IsRoller)
             {
+                var (backBmp, frontBmp) = LocalCgRenderer.RenderRollerStaticLayers(CurrentPage);
+                if (backBmp != null) { using (backBmp) _imgRollerTestBack.Source = LocalCgRenderer.ToWpfBitmapSource(backBmp); _imgRollerTestBack.Visibility = Visibility.Visible; }
+                else _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                if (frontBmp != null) { using (frontBmp) _imgRollerTestFront.Source = LocalCgRenderer.ToWpfBitmapSource(frontBmp); _imgRollerTestFront.Visibility = Visibility.Visible; }
+                else _imgRollerTestFront.Visibility = Visibility.Collapsed;
+
                 using var stripBmp = LocalCgRenderer.RenderRollerStrip(CurrentPage);
                 int stripH = stripBmp.Height;
                 _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(stripBmp);
@@ -2350,6 +2413,8 @@ namespace DecklinkSwitcher
                             _imgRender.RenderTransform = Transform.Identity;
                             _imgRender.Height = CanvasH;
                             _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                            _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                            _imgRollerTestFront.Visibility = Visibility.Collapsed;
                             RenderCanvasPreview();
                             return;
                         }
@@ -4040,6 +4105,32 @@ namespace DecklinkSwitcher
             AddNumericRow("Y:", el.Y, -1080, 1080, 5, d => el.Y = d);
             AddNumericRow("Width:", el.W, 16, 1920, 10, d => el.W = Math.Max(16, d));
             AddNumericRow("Height:", el.H, 16, 1080, 10, d => el.H = Math.Max(16, d));
+
+            if (CurrentPage.IsRoller)
+            {
+                AddHeader("ROLLER BEHAVIOR");
+                var chkStatic = new CheckBox
+                {
+                    Content = "📌 Keep Static (Don't Scroll)",
+                    IsChecked = el.StayStaticOnRoller,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 3),
+                    ToolTip = "Pin this element in place while the rest of the Roller page scrolls upward"
+                };
+                chkStatic.Checked += (_, __) => { el.StayStaticOnRoller = true; RefreshAll(true); };
+                chkStatic.Unchecked += (_, __) => { el.StayStaticOnRoller = false; RefreshAll(true); };
+                _inspectorPanel.Children.Add(chkStatic);
+                _inspectorPanel.Children.Add(new TextBlock
+                {
+                    Text = "Tip: Place static layers below scrolling items to sit behind credits, or above to stay in front (e.g. logo/header).",
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+            }
 
             AddHeader("ANIMATION (PER ELEMENT)");
             var animRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
