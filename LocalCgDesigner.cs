@@ -3949,9 +3949,7 @@ namespace DecklinkSwitcher
 
         private Border CreateNumericBox(double initialVal, double min, double max, double step, Action<double> onChange, out TextBox textBox, double width = 0, double height = 24, string? tooltip = null, UIElement? scrubLabel = null, Action? onScrubCommit = null)
         {
-            string tip = string.IsNullOrWhiteSpace(tooltip)
-                ? "Drag left/right to scrub value (Shift = 5×), scroll wheel, or click to type"
-                : tooltip + " (Drag left/right to scrub, Shift = 5×)";
+            string? tip = string.IsNullOrWhiteSpace(tooltip) ? null : tooltip;
             var border = new Border
             {
                 Height = height,
@@ -4214,7 +4212,7 @@ namespace DecklinkSwitcher
                 return tb;
             }
 
-            void AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange)
+            void AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange, string? tooltip = null)
             {
                 var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
                 var lblTb = new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
@@ -4225,7 +4223,7 @@ namespace DecklinkSwitcher
                     QueueFastPreviewRender();
                     RedrawSelectionOverlay();
                     ScheduleLiveCommit();
-                }, out _, height: 24, scrubLabel: lblTb, onScrubCommit: FlushLiveCommit);
+                }, out _, height: 24, tooltip: tooltip, scrubLabel: lblTb, onScrubCommit: FlushLiveCommit);
                 dp.Children.Add(numBox);
                 _inspectorPanel.Children.Add(dp);
             }
@@ -4505,7 +4503,7 @@ namespace DecklinkSwitcher
                     RedrawSelectionOverlay();
                     ScheduleLiveCommit();
                     syncingFontSize = false;
-                }, out tbFontSize, height: 24, scrubLabel: lblFontSize, onScrubCommit: FlushLiveCommit);
+                }, out tbFontSize, height: 24, tooltip: "Text font size in pixels (10 – 260)", scrubLabel: lblFontSize, onScrubCommit: FlushLiveCommit);
                 fontSizeRow.Children.Add(fontSizeNum);
                 _inspectorPanel.Children.Add(fontSizeRow);
 
@@ -4537,7 +4535,7 @@ namespace DecklinkSwitcher
                 _inspectorPanel.Children.Add(sldFontSize);
                 AddColorRow("Text Color:", el.TextColorHex, h => el.TextColorHex = h);
                 AddColorRow("Outline:", el.OutlineColorHex, h => el.OutlineColorHex = h);
-                AddNumericRow("Outline px:", el.OutlineWidth, 0, 12, 1, d => el.OutlineWidth = Math.Clamp(d, 0, 12));
+                AddNumericRow("Outline px:", el.OutlineWidth, 0, 12, 1, d => el.OutlineWidth = Math.Clamp(d, 0, 12), "Text stroke/outline thickness in pixels (0 = no outline)");
 
                 var alignRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 5) };
                 foreach (var al in new[] { "Left", "Center", "Right" })
@@ -4570,23 +4568,23 @@ namespace DecklinkSwitcher
                 chkShadow.Unchecked += (_, __) => { el.DropShadow = false; RefreshAll(true); };
                 _inspectorPanel.Children.Add(chkShadow);
 
-                AddNumericRow("Shadow X:", el.ShadowOffsetX, -30, 30, 1, d => el.ShadowOffsetX = d);
-                AddNumericRow("Shadow Y:", el.ShadowOffsetY, -30, 30, 1, d => el.ShadowOffsetY = d);
-                AddNumericRow("Shad Blur:", el.ShadowBlur, 0, 12, 1, d => el.ShadowBlur = d);
-                AddNumericRow("Tracking:", el.LetterSpacing, -5, 40, 1, d => el.LetterSpacing = d);
+                AddNumericRow("Shadow X:", el.ShadowOffsetX, -30, 30, 1, d => el.ShadowOffsetX = d, "Horizontal drop-shadow offset in pixels (negative = left, positive = right)");
+                AddNumericRow("Shadow Y:", el.ShadowOffsetY, -30, 30, 1, d => el.ShadowOffsetY = d, "Vertical drop-shadow offset in pixels (negative = up, positive = down)");
+                AddNumericRow("Shad Blur:", el.ShadowBlur, 0, 12, 1, d => el.ShadowBlur = d, "Drop-shadow softness / blur radius in pixels (0 = sharp)");
+                AddNumericRow("Tracking:", el.LetterSpacing, -5, 40, 1, d => el.LetterSpacing = d, "Extra spacing between letters in pixels (single-line text)");
 
                 var chkShrink = new CheckBox { Content = "Shrink-to-Fit", IsChecked = el.ShrinkToFit, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
                 chkShrink.Checked += (_, __) => { el.ShrinkToFit = true; RefreshAll(true); };
                 chkShrink.Unchecked += (_, __) => { el.ShrinkToFit = false; RefreshAll(true); };
                 _inspectorPanel.Children.Add(chkShrink);
-                AddNumericRow("Min Size:", el.MinFontSize > 0 ? el.MinFontSize : 16, 8, 120, 2, d => el.MinFontSize = d);
+                AddNumericRow("Min Size:", el.MinFontSize > 0 ? el.MinFontSize : 16, 8, 120, 2, d => el.MinFontSize = d, "Smallest font size allowed when Shrink-to-Fit reduces long text");
 
                 var chkAutoBg = new CheckBox { Content = "Auto-Size Background", IsChecked = el.AutoSizeBackground, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)), FontSize = 11, Margin = new Thickness(0, 4, 0, 4), ToolTip = "Automatically grow or shrink this element's background pill/bar to fit its text" };
                 chkAutoBg.Checked += (_, __) => { el.AutoSizeBackground = true; RefreshAll(true); };
                 chkAutoBg.Unchecked += (_, __) => { el.AutoSizeBackground = false; RefreshAll(true); };
                 _inspectorPanel.Children.Add(chkAutoBg);
-                AddNumericRow("Bg Pad X:", el.BgPadX, 0, 200, 4, d => el.BgPadX = d);
-                AddNumericRow("Bg Pad Y:", el.BgPadY, 0, 120, 2, d => el.BgPadY = d);
+                AddNumericRow("Bg Pad X:", el.BgPadX, 0, 200, 4, d => el.BgPadX = d, "Left & right padding (px) around text when Auto-Size Background is enabled");
+                AddNumericRow("Bg Pad Y:", el.BgPadY, 0, 120, 2, d => el.BgPadY = d, "Top & bottom padding (px) around text when Auto-Size Background is enabled");
             }
 
             AddHeader("DATA VISIBILITY");
@@ -4596,8 +4594,8 @@ namespace DecklinkSwitcher
             AddColorRow("Fill:", el.FillHex, h => el.FillHex = h, allowClear: true);
             AddColorRow("Gradient:", el.GradientHex, h => el.GradientHex = h, allowClear: true);
             AddColorRow("Border:", el.BorderHex, h => el.BorderHex = h, allowClear: true);
-            AddNumericRow("Border px:", el.BorderWidth, 0, 20, 1, d => el.BorderWidth = d);
-            AddNumericRow("Radius px:", el.CornerRadius, 0, 80, 2, d => el.CornerRadius = d);
+            AddNumericRow("Border px:", el.BorderWidth, 0, 20, 1, d => el.BorderWidth = d, "Element box border thickness in pixels (0 = no border)");
+            AddNumericRow("Radius px:", el.CornerRadius, 0, 80, 2, d => el.CornerRadius = d, "Corner rounding radius in pixels (0 = sharp square corners)");
 
             var txtOpLabel = new TextBlock { Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):", FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
             var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, IsMoveToPointEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
@@ -4616,11 +4614,11 @@ namespace DecklinkSwitcher
             int maxW = EffectiveDesignWidth;
             int maxH = EffectiveDesignHeight;
             AddHeader($"GEOMETRY ({maxW}×{maxH})");
-            AddNumericRow("X:", el.X, -1920, maxW, 5, d => el.X = d);
-            AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => el.Y = d);
-            AddNumericRow("Width:", el.W, 16, maxW, 10, d => el.W = Math.Max(16, d));
-            AddNumericRow("Height:", el.H, 16, maxH, 10, d => el.H = Math.Max(16, d));
-            AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => el.RotationDeg = Math.Clamp(d, -360, 360));
+            AddNumericRow("X:", el.X, -1920, maxW, 5, d => el.X = d, "Horizontal position on canvas in pixels (left edge)");
+            AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => el.Y = d, "Vertical position on canvas in pixels (top edge)");
+            AddNumericRow("Width:", el.W, 16, maxW, 10, d => el.W = Math.Max(16, d), "Element width in pixels");
+            AddNumericRow("Height:", el.H, 16, maxH, 10, d => el.H = Math.Max(16, d), "Element height in pixels");
+            AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => el.RotationDeg = Math.Clamp(d, -360, 360), "Element rotation angle in degrees (-360° to +360° clockwise)");
 
             if (CurrentPage.IsScrollingPage)
             {
@@ -4694,9 +4692,9 @@ namespace DecklinkSwitcher
             easeRow.Children.Add(cmbElEase);
             _inspectorPanel.Children.Add(easeRow);
 
-            AddNumericRow("Dur ms:", el.AnimationDurationMs > 0 ? el.AnimationDurationMs : 450, 150, 2000, 50, d => el.AnimationDurationMs = Math.Clamp((int)Math.Round(d), 150, 2000));
-            AddNumericRow("Delay ms:", el.AnimationDelayMs, 0, 5000, 50, d => el.AnimationDelayMs = Math.Clamp((int)Math.Round(d), 0, 5000));
-            AddNumericRow("Loop (s):", el.LoopIntervalSec, 0, 60, 1, d => el.LoopIntervalSec = Math.Clamp(d, 0, 60));
+            AddNumericRow("Dur ms:", el.AnimationDurationMs > 0 ? el.AnimationDurationMs : 450, 150, 2000, 50, d => el.AnimationDurationMs = Math.Clamp((int)Math.Round(d), 150, 2000), "Duration of this element's entrance/exit animation in milliseconds");
+            AddNumericRow("Delay ms:", el.AnimationDelayMs, 0, 5000, 50, d => el.AnimationDelayMs = Math.Clamp((int)Math.Round(d), 0, 5000), "Stagger delay in milliseconds before this element starts animating in");
+            AddNumericRow("Loop (s):", el.LoopIntervalSec, 0, 60, 1, d => el.LoopIntervalSec = Math.Clamp(d, 0, 60), "Re-animate this element every N seconds (0 = stay steady; use --- in Text to cycle lines)");
             _inspectorPanel.Children.Add(new TextBlock
             {
                 Text = "Loop = 0: steady. Loop = 5: re-animates every 5s (use --- in Text to cycle lines).",
