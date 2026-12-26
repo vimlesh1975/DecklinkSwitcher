@@ -119,9 +119,10 @@ namespace DecklinkSwitcher
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N").Substring(0, 8);
         public string Name { get; set; } = "Untitled CG";
-        public string PageType { get; set; } = "Standard"; // "Standard", "Roller"
+        public string PageType { get; set; } = "Standard"; // "Standard", "Roller", "Crawl"
         public double RollerSpeedPxPerSec { get; set; } = 90; // 20..400 px/sec
         public int RollerHeightPx { get; set; } = 2160; // 1080..12000 px tall canvas for Roller pages
+        public int CrawlWidthPx { get; set; } = 3840; // 1920..16000 px wide canvas for Crawl pages
         public bool RollerLoop { get; set; } = false;
         public string AnimationType { get; set; } = "SlideLeft";
         public string AnimationOutType { get; set; } = "Same";
@@ -134,8 +135,10 @@ namespace DecklinkSwitcher
         public List<CgElement> Elements { get; set; } = new();
 
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
+        public bool IsCrawl => string.Equals(PageType, "Crawl", StringComparison.OrdinalIgnoreCase);
+        public bool IsScrollingPage => IsRoller || IsCrawl;
         public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
-        public bool HasPerElementAnimation => !IsRoller && Elements.Any(e => e.Visible && (
+        public bool HasPerElementAnimation => !IsScrollingPage && Elements.Any(e => e.Visible && (
             (!string.IsNullOrWhiteSpace(e.AnimationType) && !string.Equals(e.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(e.AnimationOutType) && !string.Equals(e.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(e.EasingType) && !string.Equals(e.EasingType, "Page", StringComparison.OrdinalIgnoreCase))
@@ -149,6 +152,7 @@ namespace DecklinkSwitcher
             PageType = PageType,
             RollerSpeedPxPerSec = RollerSpeedPxPerSec,
             RollerHeightPx = RollerHeightPx,
+            CrawlWidthPx = CrawlWidthPx,
             RollerLoop = RollerLoop,
             AnimationType = AnimationType,
             AnimationOutType = AnimationOutType,
@@ -1085,6 +1089,35 @@ namespace DecklinkSwitcher
             return (RenderSubset(backElems), RenderSubset(frontElems));
         }
 
+        public static Bitmap RenderCrawlStrip(CgPage page)
+        {
+            double maxRight = Math.Clamp(page.CrawlWidthPx > 0 ? page.CrawlWidthPx : 3840, 1920, 16000);
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible || el.StayStaticOnRoller) continue;
+                double r = el.X + Math.Max(8.0, el.W) + 60.0;
+                if (r > maxRight) maxRight = r;
+            }
+
+            int totalW = Math.Clamp(((int)Math.Ceiling(maxRight) + 1) & ~1, 1920, 16000);
+            var bmp = new Bitmap(totalW, 1080, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(System.Drawing.Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+            foreach (var el in page.Elements)
+            {
+                if (!el.Visible || el.StayStaticOnRoller) continue;
+                string? resolved = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                    ? LocalCgDataBinder.ResolveText(page, el.Text ?? "")
+                    : null;
+                DrawElement(g, el, 0f, 0f, resolved, null, page);
+            }
+            return bmp;
+        }
+
         private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null)
         {
             if (page != null && !string.IsNullOrWhiteSpace(el.VisibleWhenColumn) && !LocalCgDataBinder.IsColumnNonEmpty(page, el.VisibleWhenColumn))
@@ -1390,7 +1423,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        public static Bitmap RenderPageScaled(CgPage page, int width, int height, int designHeight = 1080)
+        public static Bitmap RenderPageScaled(CgPage page, int width, int height, int designHeight = 1080, int designWidth = 1920)
         {
             var bmp = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using var g = Graphics.FromImage(bmp);
@@ -1398,7 +1431,7 @@ namespace DecklinkSwitcher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBilinear;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            g.ScaleTransform(width / 1920f, height / (float)Math.Max(1080, designHeight));
+            g.ScaleTransform(width / (float)Math.Max(1920, designWidth), height / (float)Math.Max(1080, designHeight));
 
             foreach (var el in page.Elements)
             {
@@ -1505,7 +1538,10 @@ namespace DecklinkSwitcher
         private readonly StackPanel _pnlStandardAnim;
         private readonly StackPanel _pnlRollerControls;
         private readonly TextBox _txtRollerSpeed;
+        private readonly StackPanel _pnlRollerHeightBox;
         private readonly TextBox _txtRollerHeight;
+        private readonly StackPanel _pnlCrawlWidthBox;
+        private readonly TextBox _txtCrawlWidth;
         private readonly CheckBox _chkRollerLoop;
         private readonly Button _btnRollerPause;
         private readonly Button _btnRollerRestart;
@@ -1533,9 +1569,13 @@ namespace DecklinkSwitcher
         private readonly System.Windows.Controls.Image _imgRollerTestFront;
         private readonly Canvas _overlayCanvas;
 
+        private int EffectiveDesignWidth => CurrentPage.IsCrawl
+            ? Math.Clamp(CurrentPage.CrawlWidthPx > 0 ? CurrentPage.CrawlWidthPx : 3840, 1920, 16000)
+            : 1920;
         private int EffectiveDesignHeight => CurrentPage.IsRoller
             ? Math.Clamp(CurrentPage.RollerHeightPx > 0 ? CurrentPage.RollerHeightPx : 2160, 1080, 12000)
             : 1080;
+        private double EffectiveCanvasW => EffectiveDesignWidth * Scale;
         private double EffectiveCanvasH => EffectiveDesignHeight * Scale;
         private readonly StackPanel _inspectorPanel;
         private readonly StackPanel _pnlPageThumbs;
@@ -1666,6 +1706,7 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage(), "Rename the current CG page"));
             topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage(), "Create a new standard 1920×1080 CG page"));
             topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage(), "Create a new vertical scrolling End Credits Roller page"));
+            topBar.Children.Add(Btn("+ New Crawl", 124, 58, 237, (_, __) => CreateNewCrawlPage(), "Create a new horizontal scrolling End Credits Crawl page"));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage(), "Duplicate the current CG page"));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage(), "Delete the current CG page"));
             topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile(), "Start a new CG show file"));
@@ -1684,9 +1725,10 @@ namespace DecklinkSwitcher
             topBar.Children.Add(_btnRedo);
 
             topBar.Children.Add(new TextBlock { Text = "Type:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
-            _cmbPageType = new ComboBox { Width = 88, Height = 28, Margin = new Thickness(0, 0, 5, 4), FontSize = 11, ToolTip = "Standard = static/animated page, Roller = vertical scrolling end credits" };
+            _cmbPageType = new ComboBox { Width = 88, Height = 28, Margin = new Thickness(0, 0, 5, 4), FontSize = 11, ToolTip = "Standard = static/animated page, Roller = vertical credits, Crawl = horizontal scrolling credits" };
             _cmbPageType.Items.Add("Standard");
             _cmbPageType.Items.Add("Roller");
+            _cmbPageType.Items.Add("Crawl");
             _cmbPageType.SelectionChanged += (_, __) =>
             {
                 if (_updatingUi || _cmbPageType.SelectedItem == null) return;
@@ -1734,7 +1776,8 @@ namespace DecklinkSwitcher
             _pnlRollerControls.Children.Add(rollerSpeedBox);
             _pnlRollerControls.Children.Add(new TextBlock { Text = "px/s", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
 
-            _pnlRollerControls.Children.Add(new TextBlock { Text = "Height:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
+            _pnlRollerHeightBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _pnlRollerHeightBox.Children.Add(new TextBlock { Text = "Height:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
             var rollerHeightBox = CreateNumericBox(2160, 1080, 12000, 270, v =>
             {
                 if (_updatingUi) return;
@@ -1746,8 +1789,26 @@ namespace DecklinkSwitcher
                 _onPageChanged(CurrentPage, _pageIndex);
             }, out _txtRollerHeight, width: 72, height: 28, tooltip: "Vertical canvas height in pixels (1080 = 1 screen, 2160 = 2 screens, 3240 = 3 screens, up to 12000)");
             rollerHeightBox.Margin = new Thickness(0, 0, 4, 4);
-            _pnlRollerControls.Children.Add(rollerHeightBox);
-            _pnlRollerControls.Children.Add(new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            _pnlRollerHeightBox.Children.Add(rollerHeightBox);
+            _pnlRollerHeightBox.Children.Add(new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            _pnlRollerControls.Children.Add(_pnlRollerHeightBox);
+
+            _pnlCrawlWidthBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            _pnlCrawlWidthBox.Children.Add(new TextBlock { Text = "Width:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253)) });
+            var crawlWidthBox = CreateNumericBox(3840, 1920, 16000, 480, v =>
+            {
+                if (_updatingUi) return;
+                CurrentPage.CrawlWidthPx = Math.Clamp((int)Math.Round(v), 1920, 16000);
+                UpdateCanvasDimensions();
+                RenderCanvasPreview();
+                RedrawSelectionOverlay();
+                LocalCgStore.SavePages(_pages);
+                _onPageChanged(CurrentPage, _pageIndex);
+            }, out _txtCrawlWidth, width: 72, height: 28, tooltip: "Horizontal canvas width in pixels (1920 = 1 screen, 3840 = 2 screens, 5760 = 3 screens, up to 16000)");
+            crawlWidthBox.Margin = new Thickness(0, 0, 4, 4);
+            _pnlCrawlWidthBox.Children.Add(crawlWidthBox);
+            _pnlCrawlWidthBox.Children.Add(new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
+            _pnlRollerControls.Children.Add(_pnlCrawlWidthBox);
             _chkRollerLoop = new CheckBox
             {
                 Content = "Loop", IsChecked = false, Foreground = System.Windows.Media.Brushes.LightGray,
@@ -1760,7 +1821,7 @@ namespace DecklinkSwitcher
 
             _btnRollerPause = Btn("⏸ Pause", 217, 119, 6, (_, __) =>
             {
-                if (_testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsRoller)
+                if (_testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsScrollingPage)
                 {
                     long now = System.Diagnostics.Stopwatch.GetTimestamp();
                     if (!_testRollerPaused) { _testRollerPausedAtTicks = now; _testRollerPaused = true; }
@@ -2119,7 +2180,7 @@ namespace DecklinkSwitcher
             _btnAllOff.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (_btnRollerPause != null)
             {
-                bool testRunning = _testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsRoller;
+                bool testRunning = _testAnimTimer != null && _testAnimTimer.IsEnabled && CurrentPage.IsScrollingPage;
                 bool paused = testRunning ? _testRollerPaused : (_getRollerPaused?.Invoke(CurrentPage.Id) ?? false);
                 _btnRollerPause.Content = paused ? "▶ Resume" : "⏸ Pause";
                 _btnRollerPause.Background = new SolidColorBrush(paused
@@ -2152,7 +2213,7 @@ namespace DecklinkSwitcher
             {
                 var el = CurrentPage.Elements[i];
                 string icon = el.Kind == "Rect" ? "▭" : el.Kind == "Image" ? "🖼" : el.Kind == "Clock" ? "🕒" : "T";
-                string pin = (CurrentPage.IsRoller && el.StayStaticOnRoller) ? "  📌" : "";
+                string pin = (CurrentPage.IsScrollingPage && el.StayStaticOnRoller) ? "  📌" : "";
                 string vis = el.Visible ? "" : " (hidden)";
                 _lstLayers.Items.Add(new ListBoxItem
                 {
@@ -2162,11 +2223,13 @@ namespace DecklinkSwitcher
                 });
             }
             if (_cmbPageType != null)
-                _cmbPageType.SelectedItem = CurrentPage.IsRoller ? "Roller" : "Standard";
+                _cmbPageType.SelectedItem = CurrentPage.IsRoller ? "Roller" : CurrentPage.IsCrawl ? "Crawl" : "Standard";
             if (_txtRollerSpeed != null)
                 _txtRollerSpeed.Text = ((int)Math.Round(Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400))).ToString();
             if (_txtRollerHeight != null)
                 _txtRollerHeight.Text = Math.Clamp(CurrentPage.RollerHeightPx > 0 ? CurrentPage.RollerHeightPx : 2160, 1080, 12000).ToString();
+            if (_txtCrawlWidth != null)
+                _txtCrawlWidth.Text = Math.Clamp(CurrentPage.CrawlWidthPx > 0 ? CurrentPage.CrawlWidthPx : 3840, 1920, 16000).ToString();
             if (_chkRollerLoop != null)
                 _chkRollerLoop.IsChecked = CurrentPage.RollerLoop;
             SyncPageTypeControls();
@@ -2254,17 +2317,19 @@ namespace DecklinkSwitcher
                         Child = new TextBlock { Text = "● LIVE", FontSize = 8.5, FontWeight = FontWeights.Black, Foreground = System.Windows.Media.Brushes.White }
                     });
                 }
-                if (p.IsRoller)
+                if (p.IsRoller || p.IsCrawl)
                 {
                     imgGrid.Children.Add(new Border
                     {
-                        Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 14, 116, 144)),
+                        Background = new SolidColorBrush(p.IsCrawl
+                            ? System.Windows.Media.Color.FromArgb(215, 124, 58, 237)
+                            : System.Windows.Media.Color.FromArgb(215, 14, 116, 144)),
                         CornerRadius = new CornerRadius(3),
                         Padding = new Thickness(4, 1, 4, 1),
                         HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
                         VerticalAlignment = VerticalAlignment.Top,
                         Margin = new Thickness(3),
-                        Child = new TextBlock { Text = "🎞 ROLL", FontSize = 8, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White }
+                        Child = new TextBlock { Text = p.IsCrawl ? "↔ CRAWL" : "🎞 ROLL", FontSize = 8, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White }
                     });
                 }
 
@@ -2350,10 +2415,11 @@ namespace DecklinkSwitcher
         private void UpdateCanvasDimensions(bool force16x9Test = false)
         {
             if (_stage == null || _canvasHolder == null) return;
-            bool tallRoller = CurrentPage.IsRoller && !force16x9Test;
-            double ch = tallRoller ? EffectiveCanvasH : CanvasH;
+            bool scrollable = CurrentPage.IsScrollingPage && !force16x9Test;
+            double cw = scrollable ? EffectiveCanvasW : CanvasW;
+            double ch = scrollable ? EffectiveCanvasH : CanvasH;
 
-            if (tallRoller)
+            if (scrollable)
             {
                 if (!ReferenceEquals(_canvasHolder.Child, _canvasScroll))
                 {
@@ -2361,6 +2427,7 @@ namespace DecklinkSwitcher
                     _canvasScroll.Content = _stage;
                     _canvasHolder.Child = _canvasScroll;
                 }
+                _stage.HorizontalAlignment = CurrentPage.IsCrawl ? System.Windows.HorizontalAlignment.Left : System.Windows.HorizontalAlignment.Center;
             }
             else
             {
@@ -2370,19 +2437,27 @@ namespace DecklinkSwitcher
                     _canvasViewbox.Child = _stage;
                     _canvasHolder.Child = _canvasViewbox;
                 }
+                _stage.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
             }
 
+            _stage.Width = cw;
             _stage.Height = ch;
+            _overlayCanvas.Width = cw;
             _overlayCanvas.Height = ch;
             if (!force16x9Test)
+            {
+                _imgRender.Width = cw;
                 _imgRender.Height = ch;
+            }
         }
 
         private void RenderCanvasPreview()
         {
+            int dw = EffectiveDesignWidth;
             int dh = EffectiveDesignHeight;
+            int cw = Math.Max((int)CanvasW, (int)Math.Round(dw * Scale));
             int ch = Math.Max((int)CanvasH, (int)Math.Round(dh * Scale));
-            using var bmp = LocalCgRenderer.RenderPageScaled(CurrentPage, (int)CanvasW, ch, dh);
+            using var bmp = LocalCgRenderer.RenderPageScaled(CurrentPage, cw, ch, dh, dw);
             _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(bmp);
         }
 
@@ -2419,9 +2494,11 @@ namespace DecklinkSwitcher
 
         private void SyncPageTypeControls()
         {
-            bool roller = CurrentPage.IsRoller;
-            if (_pnlStandardAnim != null) _pnlStandardAnim.Visibility = roller ? Visibility.Collapsed : Visibility.Visible;
-            if (_pnlRollerControls != null) _pnlRollerControls.Visibility = roller ? Visibility.Visible : Visibility.Collapsed;
+            bool scrolling = CurrentPage.IsScrollingPage;
+            if (_pnlStandardAnim != null) _pnlStandardAnim.Visibility = scrolling ? Visibility.Collapsed : Visibility.Visible;
+            if (_pnlRollerControls != null) _pnlRollerControls.Visibility = scrolling ? Visibility.Visible : Visibility.Collapsed;
+            if (_pnlRollerHeightBox != null) _pnlRollerHeightBox.Visibility = CurrentPage.IsRoller ? Visibility.Visible : Visibility.Collapsed;
+            if (_pnlCrawlWidthBox != null) _pnlCrawlWidthBox.Visibility = CurrentPage.IsCrawl ? Visibility.Visible : Visibility.Collapsed;
             UpdateCanvasDimensions();
         }
 
@@ -2433,12 +2510,74 @@ namespace DecklinkSwitcher
                 _imgRender.Opacity = 1.0;
                 _imgRender.RenderTransform = Transform.Identity;
                 _imgRender.Clip = null;
+                _imgRender.Width = CanvasW;
                 _imgRender.Height = CanvasH;
+                _imgRender.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
                 _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
                 _imgRollerTestBack.Visibility = Visibility.Collapsed;
                 _imgRollerTestFront.Visibility = Visibility.Collapsed;
                 UpdateCanvasDimensions(force16x9Test: false);
                 RenderCanvasPreview();
+                return;
+            }
+
+            if (CurrentPage.IsCrawl)
+            {
+                UpdateCanvasDimensions(force16x9Test: true);
+                var (backBmp, frontBmp) = LocalCgRenderer.RenderRollerStaticLayers(CurrentPage);
+                if (backBmp != null) { using (backBmp) _imgRollerTestBack.Source = LocalCgRenderer.ToWpfBitmapSource(backBmp); _imgRollerTestBack.Visibility = Visibility.Visible; }
+                else _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                if (frontBmp != null) { using (frontBmp) _imgRollerTestFront.Source = LocalCgRenderer.ToWpfBitmapSource(frontBmp); _imgRollerTestFront.Visibility = Visibility.Visible; }
+                else _imgRollerTestFront.Visibility = Visibility.Collapsed;
+
+                using var stripBmp = LocalCgRenderer.RenderCrawlStrip(CurrentPage);
+                int stripW = stripBmp.Width;
+                _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(stripBmp);
+                _imgRender.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+                _imgRender.VerticalAlignment = VerticalAlignment.Top;
+                _imgRender.Width = stripW * Scale;
+                _imgRender.Height = CanvasH;
+                _imgRender.Opacity = 1.0;
+                _imgRender.Clip = null;
+
+                double speed = Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400);
+                double travel = 1920.0 + stripW;
+                _testRollerPaused = false;
+                _testRollerPausedAtTicks = 0;
+                _testRollerPausedAccumTicks = 0;
+                long crawlStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                _testAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _testAnimTimer.Tick += (_, __) =>
+                {
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long effNow = _testRollerPaused ? _testRollerPausedAtTicks : now;
+                    double elapsedSec = Math.Max(0.0, (effNow - crawlStartTicks - _testRollerPausedAccumTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
+                    double dist = elapsedSec * speed;
+                    if (dist >= travel)
+                    {
+                        if (CurrentPage.RollerLoop)
+                        {
+                            dist %= travel;
+                        }
+                        else
+                        {
+                            _testAnimTimer?.Stop();
+                            _imgRender.RenderTransform = Transform.Identity;
+                            _imgRender.Width = CanvasW;
+                            _imgRender.Height = CanvasH;
+                            _imgRender.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+                            _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                            _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                            _imgRollerTestFront.Visibility = Visibility.Collapsed;
+                            UpdateCanvasDimensions(force16x9Test: false);
+                            RenderCanvasPreview();
+                            return;
+                        }
+                    }
+                    double offsetX = (1920.0 - dist) * Scale;
+                    _imgRender.RenderTransform = new TranslateTransform(offsetX, 0);
+                };
+                _testAnimTimer.Start();
                 return;
             }
 
@@ -2613,6 +2752,35 @@ namespace DecklinkSwitcher
                     };
                     Canvas.SetLeft(lbl, 8);
                     Canvas.SetTop(lbl, cy + 3);
+                    _overlayCanvas.Children.Add(lbl);
+                }
+            }
+            else if (CurrentPage.IsCrawl)
+            {
+                // Draw vertical screen-width markers every 1920 px across the wide Crawl canvas
+                int dw = EffectiveDesignWidth;
+                for (int sx = 1920; sx < dw; sx += 1920)
+                {
+                    double cx = sx * Scale;
+                    var sepLine = new System.Windows.Shapes.Line
+                    {
+                        X1 = cx, Y1 = 0, X2 = cx, Y2 = CanvasH,
+                        Stroke = new SolidColorBrush(System.Windows.Media.Color.FromArgb(140, 196, 181, 253)),
+                        StrokeThickness = 1,
+                        StrokeDashArray = new DoubleCollection { 6, 4 },
+                        IsHitTestVisible = false
+                    };
+                    _overlayCanvas.Children.Add(sepLine);
+                    var lbl = new TextBlock
+                    {
+                        Text = $"Screen {(sx / 1920) + 1} (X={sx})",
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 196, 181, 253)),
+                        IsHitTestVisible = false
+                    };
+                    Canvas.SetLeft(lbl, cx + 6);
+                    Canvas.SetTop(lbl, 8);
                     _overlayCanvas.Children.Add(lbl);
                 }
             }
@@ -3001,18 +3169,19 @@ namespace DecklinkSwitcher
                     }
                 }
 
+                int maxDesignW = EffectiveDesignWidth;
                 int maxDesignH = EffectiveDesignHeight;
                 foreach (var (idx, ox, oy) in _dragOrigins)
                 {
                     if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
                     var el = CurrentPage.Elements[idx];
-                    el.X = Math.Round(Math.Clamp(ox + snapDx, -el.W + 20, 1920 - 20));
+                    el.X = Math.Round(Math.Clamp(ox + snapDx, -el.W + 20, maxDesignW - 20));
                     el.Y = Math.Round(Math.Clamp(oy + snapDy, -el.H + 20, maxDesignH - 20));
                 }
             }
             else if (_isResizing && SelectedElement is CgElement el)
             {
-                el.W = Math.Round(Math.Clamp(_origW + dx, 20, 1920));
+                el.W = Math.Round(Math.Clamp(_origW + dx, 20, EffectiveDesignWidth));
                 el.H = Math.Round(Math.Clamp(_origH + dy, 16, EffectiveDesignHeight));
             }
 
@@ -4203,16 +4372,17 @@ namespace DecklinkSwitcher
             _inspectorPanel.Children.Add(txtOpLabel);
             _inspectorPanel.Children.Add(sldOp);
 
+            int maxW = EffectiveDesignWidth;
             int maxH = EffectiveDesignHeight;
-            AddHeader($"GEOMETRY (1920×{maxH})");
-            AddNumericRow("X:", el.X, -1920, 1920, 5, d => el.X = d);
+            AddHeader($"GEOMETRY ({maxW}×{maxH})");
+            AddNumericRow("X:", el.X, -1920, maxW, 5, d => el.X = d);
             AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => el.Y = d);
-            AddNumericRow("Width:", el.W, 16, 1920, 10, d => el.W = Math.Max(16, d));
+            AddNumericRow("Width:", el.W, 16, maxW, 10, d => el.W = Math.Max(16, d));
             AddNumericRow("Height:", el.H, 16, maxH, 10, d => el.H = Math.Max(16, d));
 
-            if (CurrentPage.IsRoller)
+            if (CurrentPage.IsScrollingPage)
             {
-                AddHeader("ROLLER BEHAVIOR");
+                AddHeader(CurrentPage.IsCrawl ? "CRAWL BEHAVIOR" : "ROLLER BEHAVIOR");
                 var chkStatic = new CheckBox
                 {
                     Content = "📌 Keep Static (Don't Scroll)",
@@ -4221,14 +4391,14 @@ namespace DecklinkSwitcher
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(0, 0, 0, 3),
-                    ToolTip = "Pin this element in place while the rest of the Roller page scrolls upward"
+                    ToolTip = "Pin this element in place while the rest of the page scrolls"
                 };
                 chkStatic.Checked += (_, __) => { el.StayStaticOnRoller = true; RefreshAll(true); };
                 chkStatic.Unchecked += (_, __) => { el.StayStaticOnRoller = false; RefreshAll(true); };
                 _inspectorPanel.Children.Add(chkStatic);
                 _inspectorPanel.Children.Add(new TextBlock
                 {
-                    Text = "Tip: Place static layers below scrolling items to sit behind credits, or above to stay in front (e.g. logo/header).",
+                    Text = "Tip: Place static layers below scrolling items to sit behind credits, or above to stay in front (e.g. logo/badge).",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 9.5,
                     Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
@@ -4484,6 +4654,9 @@ namespace DecklinkSwitcher
         private void AddElement(string kind)
         {
             bool isShape = kind == "Rect" || kind == "Ellipse";
+            double spawnX = CurrentPage.IsCrawl && _canvasScroll != null
+                ? Math.Round(Math.Clamp((_canvasScroll.HorizontalOffset / Scale) + 200.0, 40, Math.Max(40, EffectiveDesignWidth - 260)))
+                : 200;
             double spawnY = CurrentPage.IsRoller && _canvasScroll != null
                 ? Math.Round(Math.Clamp((_canvasScroll.VerticalOffset / Scale) + 200.0, 40, Math.Max(40, EffectiveDesignHeight - 140)))
                 : 400;
@@ -4491,7 +4664,7 @@ namespace DecklinkSwitcher
             {
                 Kind = kind,
                 Name = $"{kind} {CurrentPage.Elements.Count + 1}",
-                X = 200,
+                X = spawnX,
                 Y = spawnY,
                 W = kind == "Clock" ? 260 : (kind == "Ellipse" ? 180 : 520),
                 H = kind == "Line" ? 12 : (kind == "Ellipse" ? 180 : (kind == "Rect" ? 120 : 80)),
@@ -4707,6 +4880,71 @@ namespace DecklinkSwitcher
             _pageIndex = _pages.Count - 1;
             _selectedIndices.Clear();
             _selectedElementIdx = page.Elements.Count - 1;
+            _selectedIndices.Add(_selectedElementIdx);
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
+        private void CreateNewCrawlPage()
+        {
+            string? pageName = PromptForPageName("New Horizontal Credits Crawl Page", $"Credits Crawl {_pages.Count + 1}");
+            if (string.IsNullOrWhiteSpace(pageName)) return;
+            var page = new CgPage
+            {
+                Name = pageName,
+                PageType = "Crawl",
+                RollerSpeedPxPerSec = 140,
+                CrawlWidthPx = 3840,
+                RollerLoop = true,
+                Elements = new List<CgElement>
+                {
+                    new CgElement
+                    {
+                        Name = "Crawl BG Strip (Static)",
+                        Kind = "Rect",
+                        X = 0, Y = 940, W = 1920, H = 90,
+                        FillHex = "#0F172A", GradientHex = "#1E293B",
+                        BorderHex = "#38BDF8", BorderWidth = 2, CornerRadius = 0, Opacity = 0.92,
+                        StayStaticOnRoller = true
+                    },
+                    new CgElement
+                    {
+                        Name = "Crawling Credits Text",
+                        Kind = "Text",
+                        X = 40, Y = 950, W = 3760, H = 70,
+                        Text = "PRODUCED BY: Studio Broadcast Team   •   DIRECTED BY: Alex Rivera   •   TECHNICAL DIRECTOR: Sam Patel   •   CAMERAS: Priya Sharma, Rohan Kulkarni, Maya Nair   •   AUDIO: Vikram Joshi   •   THANK YOU FOR WATCHING",
+                        FontFamily = "Segoe UI", FontSize = 36, Bold = true,
+                        TextAlign = "Left", VerticalAlign = "Middle",
+                        TextColorHex = "#FFFFFF", OutlineColorHex = "#000000", OutlineWidth = 1,
+                        FillHex = "", DropShadow = true,
+                        StayStaticOnRoller = false
+                    },
+                    new CgElement
+                    {
+                        Name = "Left Badge BG (Static)",
+                        Kind = "Rect",
+                        X = 0, Y = 940, W = 250, H = 90,
+                        FillHex = "#0E7490", GradientHex = "#155E75",
+                        CornerRadius = 0, Opacity = 1.0,
+                        StayStaticOnRoller = true
+                    },
+                    new CgElement
+                    {
+                        Name = "Left Badge Label (Static)",
+                        Kind = "Text",
+                        X = 0, Y = 946, W = 250, H = 78,
+                        Text = "CREDITS",
+                        FontFamily = "Segoe UI", FontSize = 34, Bold = true,
+                        TextAlign = "Center", VerticalAlign = "Middle",
+                        TextColorHex = "#FFFFFF", FillHex = "", DropShadow = true,
+                        StayStaticOnRoller = true
+                    }
+                }
+            };
+            _pages.Add(page);
+            _pageIndex = _pages.Count - 1;
+            _selectedIndices.Clear();
+            _selectedElementIdx = 1;
             _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);

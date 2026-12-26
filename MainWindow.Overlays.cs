@@ -201,12 +201,14 @@ namespace DecklinkSwitcher
             public volatile LocalCgElementLayer[]? Elements; // non-null when page uses per-element animation or loop
             public volatile bool HasAnyLoop;
             public volatile bool IsRoller;
+            public volatile bool IsCrawl;
             public double RollerSpeedPxPerSec = 90.0;
             public volatile bool RollerLoop;
             public volatile bool RollerPaused;
             public long RollerPausedAtTicks;
             public long RollerAccumulatedPausedTicks;
             public int RollerLastOffsetY = 1080;
+            public int CrawlLastOffsetX = 1920;
             public volatile bool TargetOn;
             public volatile string AnimationType = "SlideLeft";
             public volatile string AnimationOutType = "Same";
@@ -263,6 +265,46 @@ namespace DecklinkSwitcher
                 return (oy, 1.0, staticOp, true);
             }
 
+            public (int OffsetX, double OpacityScale, double StaticOpacityScale, bool Visible) EvaluateCrawl(long nowTicks)
+            {
+                var cg = Overlay;
+                bool hasStatic = RollerStaticBackOverlay != null || RollerStaticFrontOverlay != null;
+                if (cg == null && !hasStatic) return (1920, 0.0, 0.0, false);
+
+                long start = Interlocked.Read(ref AnimStartTicks);
+                if (!TargetOn)
+                {
+                    if (start == 0) return (CrawlLastOffsetX, 0.0, 0.0, false);
+                    double offElapsedMs = (nowTicks - start) * 1000.0 / Stopwatch.Frequency;
+                    double t = Math.Clamp(offElapsedMs / 350.0, 0.0, 1.0);
+                    double fade = 1.0 - (1.0 - Math.Pow(1.0 - t, 3.0));
+                    return (CrawlLastOffsetX, fade, fade, fade > 0.001);
+                }
+
+                double staticFadeIn = start == 0 ? 1.0 : Math.Clamp(((nowTicks - start) * 1000.0 / Stopwatch.Frequency) / 350.0, 0.0, 1.0);
+                double staticOp = 1.0 - Math.Pow(1.0 - staticFadeIn, 3.0);
+
+                if (cg == null || cg.Width <= 0)
+                    return (1920, 0.0, staticOp, hasStatic);
+
+                double speed = Math.Clamp(RollerSpeedPxPerSec > 0 ? RollerSpeedPxPerSec : 120.0, 20.0, 400.0);
+                long effectiveNow = RollerPaused ? Interlocked.Read(ref RollerPausedAtTicks) : nowTicks;
+                long pausedAccum = Interlocked.Read(ref RollerAccumulatedPausedTicks);
+                double elapsedSec = start == 0 ? 0.0 : Math.Max(0.0, (effectiveNow - start - pausedAccum) / (double)Stopwatch.Frequency);
+                double travel = 1920.0 + cg.Width;
+                double dist = elapsedSec * speed;
+                if (dist >= travel)
+                {
+                    if (RollerLoop)
+                        dist %= travel;
+                    else
+                        return (-cg.Width, 0.0, staticOp, hasStatic);
+                }
+                int ox = (int)Math.Round(1920.0 - dist);
+                CrawlLastOffsetX = ox;
+                return (ox, 1.0, staticOp, true);
+            }
+
             public double GetProgress()
             {
                 bool targetOn = TargetOn;
@@ -285,7 +327,9 @@ namespace DecklinkSwitcher
             public bool IsVisibleOrAnimating(long nowTicks)
             {
                 if (IsRoller)
-                    return Overlay != null && (TargetOn || EvaluateRoller(nowTicks).Visible);
+                    return (Overlay != null || RollerStaticBackOverlay != null || RollerStaticFrontOverlay != null) && (TargetOn || EvaluateRoller(nowTicks).Visible);
+                if (IsCrawl)
+                    return (Overlay != null || RollerStaticBackOverlay != null || RollerStaticFrontOverlay != null) && (TargetOn || EvaluateCrawl(nowTicks).Visible);
                 if (TargetOn) return Overlay != null || (Elements != null && Elements.Length > 0);
                 var els = Elements;
                 if (els != null && els.Length > 0)
@@ -472,9 +516,11 @@ namespace DecklinkSwitcher
             layer.AnimationDurationMs = pageDurMs;
             layer.HasLiveClock = page.HasLiveClock;
 
-            if (page.IsRoller)
+            if (page.IsRoller || page.IsCrawl)
             {
-                using var stripBmp = LocalCgRenderer.RenderRollerStrip(page);
+                using var stripBmp = page.IsCrawl
+                    ? LocalCgRenderer.RenderCrawlStrip(page)
+                    : LocalCgRenderer.RenderRollerStrip(page);
                 layer.Overlay = BakePreparedLogoOverlay(stripBmp, stripBmp.Width, stripBmp.Height);
                 layer.PreviewSource = LocalCgRenderer.ToWpfBitmapSource(stripBmp);
 
@@ -507,7 +553,8 @@ namespace DecklinkSwitcher
                     layer.RollerStaticFrontPreview = null;
                 }
 
-                layer.IsRoller = true;
+                layer.IsRoller = page.IsRoller;
+                layer.IsCrawl = page.IsCrawl;
                 layer.RollerSpeedPxPerSec = Math.Clamp(page.RollerSpeedPxPerSec > 0 ? page.RollerSpeedPxPerSec : 90.0, 20.0, 400.0);
                 layer.RollerLoop = page.RollerLoop;
                 layer.Elements = null;
@@ -525,12 +572,13 @@ namespace DecklinkSwitcher
             layer.RollerStaticBackPreview = null;
             layer.RollerStaticFrontPreview = null;
 
-            if (layer.IsRoller && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldRollerVis) && PreviewLocalCgContainer != null)
+            if ((layer.IsRoller || layer.IsCrawl) && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldRollerVis) && PreviewLocalCgContainer != null)
             {
                 PreviewLocalCgContainer.Children.Remove(oldRollerVis);
                 _localCgPreviewVisuals.Remove(page.Id);
             }
             layer.IsRoller = false;
+            layer.IsCrawl = false;
 
             bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
             if (usePerElement)
@@ -637,7 +685,7 @@ namespace DecklinkSwitcher
             var layer = RenderAndStorePageLayer(page);
             if (PreviewLocalCgDedicated != null)
             {
-                if (page.IsRoller)
+                if (page.IsScrollingPage)
                 {
                     using var thumbBmp = LocalCgRenderer.RenderPageScaled(page, 480, 270);
                     PreviewLocalCgDedicated.Source = LocalCgRenderer.ToWpfBitmapSource(thumbBmp);
@@ -740,9 +788,16 @@ namespace DecklinkSwitcher
                 if (layer.TargetOn && layer.HasAnyLoop)
                     anyAnimating = true;
 
-                if (layer.IsRoller)
+                if (layer.IsRoller || layer.IsCrawl)
                 {
-                    var (oy, fadeOp, staticOp, visOk) = layer.EvaluateRoller(now);
+                    int ox = 0, oy = 0;
+                    double fadeOp, staticOp;
+                    bool visOk;
+                    if (layer.IsCrawl)
+                        (ox, fadeOp, staticOp, visOk) = layer.EvaluateCrawl(now);
+                    else
+                        (oy, fadeOp, staticOp, visOk) = layer.EvaluateRoller(now);
+
                     if (visOk)
                     {
                         anyAnimating = true;
@@ -751,7 +806,7 @@ namespace DecklinkSwitcher
                             if (rVis != null) PreviewLocalCgContainer.Children.Remove(rVis);
                             rCanvas = new System.Windows.Controls.Canvas { Width = 480, Height = 270, IsHitTestVisible = false, ClipToBounds = true };
                             var rBack = new System.Windows.Controls.Image { Width = 480, Height = 270, Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
-                            var rImg = new System.Windows.Controls.Image { Width = 480, Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
+                            var rImg = new System.Windows.Controls.Image { Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
                             var rFront = new System.Windows.Controls.Image { Width = 480, Height = 270, Stretch = System.Windows.Media.Stretch.Fill, IsHitTestVisible = false };
                             rCanvas.Children.Add(rBack);
                             rCanvas.Children.Add(rImg);
@@ -775,10 +830,11 @@ namespace DecklinkSwitcher
                         if (layer.Overlay != null && fadeOp > 0.001)
                         {
                             imgRoller.Source = layer.PreviewSource;
+                            imgRoller.Width = layer.Overlay.Width * 0.25;
                             imgRoller.Height = layer.Overlay.Height * 0.25;
                             imgRoller.Opacity = baseOp * fadeOp;
                             imgRoller.Visibility = Visibility.Visible;
-                            System.Windows.Controls.Canvas.SetLeft(imgRoller, 0);
+                            System.Windows.Controls.Canvas.SetLeft(imgRoller, ox * 0.25);
                             System.Windows.Controls.Canvas.SetTop(imgRoller, oy * 0.25);
                         }
                         else imgRoller.Visibility = Visibility.Collapsed;
@@ -976,16 +1032,22 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerUyvy(byte* uyvyBuffer, LocalCgLiveLayer layer)
         {
-            if (layer.IsRoller)
+            if (layer.IsRoller || layer.IsCrawl)
             {
-                var (oy, fadeOp, staticOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
+                int ox = 0, oy = 0;
+                double fadeOp, staticOp;
+                bool vis;
+                if (layer.IsCrawl)
+                    (ox, fadeOp, staticOp, vis) = layer.EvaluateCrawl(Stopwatch.GetTimestamp());
+                else
+                    (oy, fadeOp, staticOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
                 if (!vis) return;
                 var backCg = layer.RollerStaticBackOverlay;
                 if (backCg != null && staticOp > 0.001)
                     BlendShiftedRegionUyvy(uyvyBuffer, 0, 0, backCg.Width, backCg.Height, backCg.Y, backCg.U, backCg.V, backCg.A, LocalCgOpacityPercent * staticOp);
                 var rcg = layer.Overlay;
                 if (rcg != null && rcg.Width > 0 && rcg.Height > 0 && fadeOp > 0.001)
-                    BlendShiftedRegionUyvy(uyvyBuffer, 0, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
+                    BlendShiftedRegionUyvy(uyvyBuffer, ox, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
                 var frontCg = layer.RollerStaticFrontOverlay;
                 if (frontCg != null && staticOp > 0.001)
                     BlendShiftedRegionUyvy(uyvyBuffer, 0, 0, frontCg.Width, frontCg.Height, frontCg.Y, frontCg.U, frontCg.V, frontCg.A, LocalCgOpacityPercent * staticOp);
@@ -1110,16 +1172,22 @@ namespace DecklinkSwitcher
 
         private static unsafe void BlendSingleLocalCgLayerBgra(byte* bgraPtr, LocalCgLiveLayer layer)
         {
-            if (layer.IsRoller)
+            if (layer.IsRoller || layer.IsCrawl)
             {
-                var (oy, fadeOp, staticOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
+                int ox = 0, oy = 0;
+                double fadeOp, staticOp;
+                bool vis;
+                if (layer.IsCrawl)
+                    (ox, fadeOp, staticOp, vis) = layer.EvaluateCrawl(Stopwatch.GetTimestamp());
+                else
+                    (oy, fadeOp, staticOp, vis) = layer.EvaluateRoller(Stopwatch.GetTimestamp());
                 if (!vis) return;
                 var backCg = layer.RollerStaticBackOverlay;
                 if (backCg != null && staticOp > 0.001)
                     BlendShiftedRegionBgra(bgraPtr, 0, 0, backCg.Width, backCg.Height, backCg.Y, backCg.U, backCg.V, backCg.A, LocalCgOpacityPercent * staticOp);
                 var rcg = layer.Overlay;
                 if (rcg != null && rcg.Width > 0 && rcg.Height > 0 && fadeOp > 0.001)
-                    BlendShiftedRegionBgra(bgraPtr, 0, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
+                    BlendShiftedRegionBgra(bgraPtr, ox, oy, rcg.Width, rcg.Height, rcg.Y, rcg.U, rcg.V, rcg.A, LocalCgOpacityPercent * fadeOp);
                 var frontCg = layer.RollerStaticFrontOverlay;
                 if (frontCg != null && staticOp > 0.001)
                     BlendShiftedRegionBgra(bgraPtr, 0, 0, frontCg.Width, frontCg.Height, frontCg.Y, frontCg.U, frontCg.V, frontCg.A, LocalCgOpacityPercent * staticOp);
@@ -1576,10 +1644,10 @@ namespace DecklinkSwitcher
 
         private void RefreshLocalCgQuickTextAndDataUi(CgPage? page)
         {
-            // Roller Pause / Resume / Restart bar
+            // Roller / Crawl Pause / Resume / Restart bar
             if (BdrLocalCgRollerControls != null && BtnLocalCgRollerPause != null)
             {
-                if (page != null && page.IsRoller)
+                if (page != null && page.IsScrollingPage)
                 {
                     BdrLocalCgRollerControls.Visibility = Visibility.Visible;
                     bool paused = IsLocalCgRollerPaused(page.Id);
@@ -2137,7 +2205,7 @@ namespace DecklinkSwitcher
 
         internal void ToggleLocalCgRollerPause(string pageId)
         {
-            if (!_localCgLayersById.TryGetValue(pageId, out var l) || !l.IsRoller || !l.TargetOn) return;
+            if (!_localCgLayersById.TryGetValue(pageId, out var l) || (!l.IsRoller && !l.IsCrawl) || !l.TargetOn) return;
             long now = Stopwatch.GetTimestamp();
             if (!l.RollerPaused)
             {
@@ -2158,7 +2226,7 @@ namespace DecklinkSwitcher
 
         internal void RestartLocalCgRoller(string pageId)
         {
-            if (!_localCgLayersById.TryGetValue(pageId, out var l) || !l.IsRoller) return;
+            if (!_localCgLayersById.TryGetValue(pageId, out var l) || (!l.IsRoller && !l.IsCrawl)) return;
             l.RollerPaused = false;
             Interlocked.Exchange(ref l.RollerPausedAtTicks, 0);
             Interlocked.Exchange(ref l.RollerAccumulatedPausedTicks, 0);
