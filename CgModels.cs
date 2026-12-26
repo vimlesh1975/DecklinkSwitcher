@@ -99,6 +99,16 @@ namespace DecklinkSwitcher
         public string ImagePath { get; set; } = "";
         public string PathPoints { get; set; } = "";
 
+        // Element Masking (vector shape clip or custom grayscale/alpha PNG mask)
+        public static readonly string[] MaskShapeTypes =
+        {
+            "None", "Circle", "RoundedRect", "Slanted", "Triangle", "Star", "Diamond", "CustomPNG"
+        };
+        public string MaskShape { get; set; } = "None";
+        public string MaskImagePath { get; set; } = "";
+        public bool HasMask => !string.IsNullOrWhiteSpace(MaskShape) &&
+                               !string.Equals(MaskShape, "None", StringComparison.OrdinalIgnoreCase);
+
         // Countdown / Stopwatch Timer & ProgressBar
         public int TimerDurationSec { get; set; } = 300; // default 5:00
         public bool TimerCountUp { get; set; } = false;  // false = Countdown, true = Count-up Stopwatch

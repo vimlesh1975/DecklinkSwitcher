@@ -711,6 +711,153 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static GraphicsPath? BuildMaskShapePath(string maskShape, RectangleF rect, double cornerRadius)
+        {
+            if (string.IsNullOrWhiteSpace(maskShape) ||
+                string.Equals(maskShape, "None", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(maskShape, "CustomPNG", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            float x = rect.X, y = rect.Y, w = rect.Width, h = rect.Height;
+            var path = new GraphicsPath();
+            switch (maskShape)
+            {
+                case "Circle":
+                    path.AddEllipse(rect);
+                    return path;
+                case "RoundedRect":
+                {
+                    float r = (float)Math.Clamp(cornerRadius > 0 ? cornerRadius : Math.Min(w, h) * 0.16f, 2f, Math.Min(w, h) * 0.5f);
+                    path.Dispose();
+                    return BuildRoundedRectPath(rect, r);
+                }
+                case "Slanted":
+                {
+                    float slant = Math.Min(w * 0.14f, h * 0.35f);
+                    path.AddPolygon(new[]
+                    {
+                        new PointF(x + slant, y),
+                        new PointF(x + w, y),
+                        new PointF(x + w - slant, y + h),
+                        new PointF(x, y + h)
+                    });
+                    return path;
+                }
+                case "Triangle":
+                    path.AddPolygon(new[]
+                    {
+                        new PointF(x + w * 0.5f, y),
+                        new PointF(x + w, y + h),
+                        new PointF(x, y + h)
+                    });
+                    return path;
+                case "Diamond":
+                    path.AddPolygon(new[]
+                    {
+                        new PointF(x + w * 0.5f, y),
+                        new PointF(x + w, y + h * 0.5f),
+                        new PointF(x + w * 0.5f, y + h),
+                        new PointF(x, y + h * 0.5f)
+                    });
+                    return path;
+                case "Star":
+                {
+                    var pts = new PointF[10];
+                    float cxS = x + w * 0.5f, cyS = y + h * 0.5f;
+                    float rxO = w * 0.5f, ryO = h * 0.5f;
+                    float rxI = rxO * 0.42f, ryI = ryO * 0.42f;
+                    for (int i = 0; i < 10; i++)
+                    {
+                        double ang = -Math.PI * 0.5 + i * Math.PI / 5.0;
+                        float rx = (i % 2 == 0) ? rxO : rxI;
+                        float ry = (i % 2 == 0) ? ryO : ryI;
+                        pts[i] = new PointF(cxS + (float)(Math.Cos(ang) * rx), cyS + (float)(Math.Sin(ang) * ry));
+                    }
+                    path.AddPolygon(pts);
+                    return path;
+                }
+                default:
+                    path.Dispose();
+                    return null;
+            }
+        }
+
+        private static readonly object _cgMaskCacheLock = new();
+        private static readonly Dictionary<string, (long Stamp, byte[] Alpha, int W, int H)> _cgMaskPngCache = new(StringComparer.OrdinalIgnoreCase);
+
+        private static byte[]? LoadMaskAlpha(string maskPath, int w, int h)
+        {
+            if (string.IsNullOrWhiteSpace(maskPath) || !File.Exists(maskPath) || w < 2 || h < 2) return null;
+            long stamp;
+            try { stamp = File.GetLastWriteTimeUtc(maskPath).Ticks; } catch { return null; }
+            string key = $"{maskPath}|{w}x{h}";
+            lock (_cgMaskCacheLock)
+            {
+                if (_cgMaskPngCache.TryGetValue(key, out var hit) && hit.Stamp == stamp)
+                    return hit.Alpha;
+            }
+            try
+            {
+                byte[] raw = File.ReadAllBytes(maskPath);
+                using var ms = new MemoryStream(raw);
+                using var src = new Bitmap(ms);
+                using var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var sg = Graphics.FromImage(scaled))
+                {
+                    sg.Clear(System.Drawing.Color.Transparent);
+                    sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    sg.DrawImage(src, 0, 0, w, h);
+                }
+                var alpha = new byte[w * h];
+                var bd = scaled.LockBits(new System.Drawing.Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    unsafe
+                    {
+                        byte* p = (byte*)bd.Scan0;
+                        // Detect if mask has meaningful transparency or is an opaque grayscale B&W mask
+                        bool hasTransparency = false;
+                        for (int y = 0; y < h && !hasTransparency; y += Math.Max(1, h / 16))
+                        {
+                            byte* row = p + y * bd.Stride;
+                            for (int x = 0; x < w; x += Math.Max(1, w / 16))
+                            {
+                                if (row[x * 4 + 3] < 250) { hasTransparency = true; break; }
+                            }
+                        }
+                        for (int y = 0; y < h; y++)
+                        {
+                            byte* row = p + y * bd.Stride;
+                            int dstOff = y * w;
+                            for (int x = 0; x < w; x++)
+                            {
+                                byte a = row[x * 4 + 3];
+                                if (hasTransparency)
+                                {
+                                    alpha[dstOff + x] = a;
+                                }
+                                else
+                                {
+                                    // Opaque grayscale mask: white (255) = visible, black (0) = hidden
+                                    int lum = (row[x * 4 + 2] * 77 + row[x * 4 + 1] * 150 + row[x * 4] * 29) >> 8;
+                                    alpha[dstOff + x] = (byte)Math.Clamp(lum, 0, 255);
+                                }
+                            }
+                        }
+                    }
+                }
+                finally { scaled.UnlockBits(bd); }
+
+                lock (_cgMaskCacheLock)
+                {
+                    if (_cgMaskPngCache.Count > 24) _cgMaskPngCache.Clear();
+                    _cgMaskPngCache[key] = (stamp, alpha, w, h);
+                }
+                return alpha;
+            }
+            catch { return null; }
+        }
+
         private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null, int gifFrameIndex = -1, double? flarePhaseOverride = null)
         {
             if (page != null && !string.IsNullOrWhiteSpace(el.VisibleWhenColumn) && !LocalCgDataBinder.IsColumnNonEmpty(page, el.VisibleWhenColumn))
@@ -743,17 +890,78 @@ namespace DecklinkSwitcher
             }
 
             GraphicsState? rotState = null;
-            if (Math.Abs(el.RotationDeg) > 0.05)
+            GraphicsPath? vectorMaskPath = null;
+            bool isCustomPngMask = string.Equals(el.MaskShape, "CustomPNG", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(el.MaskImagePath);
+            if (!isCustomPngMask && el.HasMask)
+            {
+                vectorMaskPath = BuildMaskShapePath(el.MaskShape, rect, el.CornerRadius);
+            }
+
+            if (Math.Abs(el.RotationDeg) > 0.05 || vectorMaskPath != null)
             {
                 rotState = g.Save();
-                float cx = x + w * 0.5f;
-                float cy = y + h * 0.5f;
-                g.TranslateTransform(cx, cy);
-                g.RotateTransform((float)el.RotationDeg);
-                g.TranslateTransform(-cx, -cy);
+                if (Math.Abs(el.RotationDeg) > 0.05)
+                {
+                    float cx = x + w * 0.5f;
+                    float cy = y + h * 0.5f;
+                    g.TranslateTransform(cx, cy);
+                    g.RotateTransform((float)el.RotationDeg);
+                    g.TranslateTransform(-cx, -cy);
+                }
+                if (vectorMaskPath != null)
+                {
+                    g.SetClip(vectorMaskPath, CombineMode.Intersect);
+                }
             }
             try
             {
+            if (isCustomPngMask)
+            {
+                int mw = Math.Clamp((int)Math.Ceiling(w), 4, 1920);
+                int mh = Math.Clamp((int)Math.Ceiling(h), 4, 1080);
+                byte[]? maskAlpha = LoadMaskAlpha(el.MaskImagePath, mw, mh);
+                if (maskAlpha != null)
+                {
+                    var unmasked = el.Clone();
+                    unmasked.MaskShape = "None";
+                    unmasked.RotationDeg = 0;
+                    unmasked.X = 0;
+                    unmasked.Y = 0;
+                    unmasked.W = mw;
+                    unmasked.H = mh;
+                    using var tmpBmp = new Bitmap(mw, mh, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    using (var tg = Graphics.FromImage(tmpBmp))
+                    {
+                        tg.Clear(System.Drawing.Color.Transparent);
+                        tg.SmoothingMode = SmoothingMode.AntiAlias;
+                        tg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        tg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                        DrawElement(tg, unmasked, 0f, 0f, overrideText, overrideHeight, page, gifFrameIndex, flarePhaseOverride);
+                    }
+                    var bd = tmpBmp.LockBits(new System.Drawing.Rectangle(0, 0, mw, mh), ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        unsafe
+                        {
+                            byte* p = (byte*)bd.Scan0;
+                            for (int my = 0; my < mh; my++)
+                            {
+                                byte* row = p + my * bd.Stride;
+                                int mOff = my * mw;
+                                for (int mx = 0; mx < mw; mx++)
+                                {
+                                    int ma = maskAlpha[mOff + mx];
+                                    if (ma < 255)
+                                        row[mx * 4 + 3] = (byte)((row[mx * 4 + 3] * ma) >> 8);
+                                }
+                            }
+                        }
+                    }
+                    finally { tmpBmp.UnlockBits(bd); }
+                    g.DrawImage(tmpBmp, x, y, w, h);
+                    return;
+                }
+            }
             if (string.Equals(el.Kind, "Ellipse", StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.IsNullOrWhiteSpace(fillHex))
@@ -1175,6 +1383,18 @@ namespace DecklinkSwitcher
             }
             finally
             {
+                if (vectorMaskPath != null)
+                {
+                    // Draw optional crisp border around the vector mask shape (e.g. ring around circular avatar photo)
+                    if (string.Equals(el.Kind, "Image", StringComparison.OrdinalIgnoreCase) && el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex))
+                    {
+                        g.ResetClip();
+                        var bc = ParseColor(borderHex, System.Drawing.Color.White, alpha);
+                        using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20)) { LineJoin = LineJoin.Round };
+                        g.DrawPath(pen, vectorMaskPath);
+                    }
+                    vectorMaskPath.Dispose();
+                }
                 if (rotState != null) g.Restore(rotState);
             }
         }

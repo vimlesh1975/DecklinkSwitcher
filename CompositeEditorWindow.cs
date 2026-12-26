@@ -64,6 +64,7 @@ namespace DecklinkSwitcher
             public ComboBox CmbSource = null!;
             public TextBox TxtLabel = null!;
             public TextBox TxtBorder = null!;
+            public ComboBox CmbMask = null!;
         }
 
         public CompositeEditorWindow(
@@ -398,7 +399,7 @@ namespace DecklinkSwitcher
             _layerTableGrid.ColumnDefinitions.Clear();
             _rows.Clear();
 
-            double[] widths = { 28, 44, 48, 170, 0, 52, 54, 28 };
+            double[] widths = { 28, 44, 48, 155, 0, 48, 96, 50, 28 };
             for (int ci = 0; ci < widths.Length; ci++)
             {
                 _layerTableGrid.ColumnDefinitions.Add(new ColumnDefinition
@@ -407,7 +408,7 @@ namespace DecklinkSwitcher
                 });
             }
 
-            string[] headers = { "On", "Z", "Layer", "Source", "Title / Name (use $$ for loop)", "Border", "Crop", "" };
+            string[] headers = { "On", "Z", "Layer", "Source", "Title / Name (use $$ for loop)", "Border", "Mask", "Crop", "" };
             _layerTableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (int c = 0; c < headers.Length; c++)
             {
@@ -493,6 +494,38 @@ namespace DecklinkSwitcher
 
                 row.TxtBorder = MakeNumBox(_layerTableGrid, rowIdx, 5);
 
+                row.CmbMask = new ComboBox
+                {
+                    Height = 24,
+                    FontSize = 10.5,
+                    Margin = new Thickness(2, 0, 2, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = "Clip this video layer to a shape (Circle, RoundedRect, Slanted, SoftEdge) or CustomPNG mask"
+                };
+                foreach (var mt in CompositeLayerConfig.MaskShapeTypes) row.CmbMask.Items.Add(mt);
+                row.CmbMask.SelectionChanged += (_, _) =>
+                {
+                    if (_isUpdatingUi || idx >= _layers.Count) return;
+                    string sel = row.CmbMask.SelectedItem?.ToString() ?? "None";
+                    if (string.Equals(sel, "CustomPNG", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var dlg = new Microsoft.Win32.OpenFileDialog
+                        {
+                            Title = $"Select Mask PNG for Box {idx + 1}",
+                            Filter = "Image Masks (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|All Files (*.*)|*.*"
+                        };
+                        if (dlg.ShowDialog(this) == true)
+                            _layers[idx].MaskImagePath = dlg.FileName;
+                        else if (string.IsNullOrWhiteSpace(_layers[idx].MaskImagePath))
+                            sel = "None";
+                    }
+                    _layers[idx].MaskShape = sel;
+                    SyncFromUi();
+                };
+                Grid.SetRow(row.CmbMask, rowIdx);
+                Grid.SetColumn(row.CmbMask, 6);
+                _layerTableGrid.Children.Add(row.CmbMask);
+
                 var btnResetCrop = new Button
                 {
                     Content = "Reset",
@@ -517,7 +550,7 @@ namespace DecklinkSwitcher
                     }
                 };
                 Grid.SetRow(btnResetCrop, rowIdx);
-                Grid.SetColumn(btnResetCrop, 6);
+                Grid.SetColumn(btnResetCrop, 7);
                 _layerTableGrid.Children.Add(btnResetCrop);
 
                 var btnRemove = new Button
@@ -534,7 +567,7 @@ namespace DecklinkSwitcher
                 };
                 btnRemove.Click += (_, _) => RemoveBox(idx);
                 Grid.SetRow(btnRemove, rowIdx);
-                Grid.SetColumn(btnRemove, 7);
+                Grid.SetColumn(btnRemove, 8);
                 _layerTableGrid.Children.Add(btnRemove);
 
                 _rows.Add(row);
@@ -844,6 +877,8 @@ namespace DecklinkSwitcher
                     r.CmbSource.SelectedItem = l.SourceKey ?? "";
                     r.TxtLabel.Text = l.Label ?? "";
                     r.TxtBorder.Text = l.BorderPx.ToString(CultureInfo.InvariantCulture);
+                    string curMask = string.IsNullOrWhiteSpace(l.MaskShape) ? "None" : l.MaskShape;
+                    r.CmbMask.SelectedItem = r.CmbMask.Items.Contains(curMask) ? curMask : "None";
                 }
             }
             finally

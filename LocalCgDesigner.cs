@@ -3247,6 +3247,42 @@ namespace DecklinkSwitcher
             _inspectorPanel.Children.Add(txtOpLabel);
             _inspectorPanel.Children.Add(sldOp);
 
+            if (el.Kind != "Line")
+            {
+                AddHeader("MASK / CLIP SHAPE");
+                var maskRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+                maskRow.Children.Add(new TextBlock { Text = "Mask:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var cmbMask = new ComboBox { Height = 24, FontSize = 11, ToolTip = "Clip this element to a shape (Circle, RoundedRect, Slanted, Triangle, Star, Diamond) or a custom grayscale/alpha PNG mask" };
+                foreach (var mt in CgElement.MaskShapeTypes) cmbMask.Items.Add(mt);
+                string curMask = string.IsNullOrWhiteSpace(el.MaskShape) ? "None" : el.MaskShape;
+                cmbMask.SelectedItem = cmbMask.Items.Contains(curMask) ? curMask : "None";
+                cmbMask.SelectionChanged += (_, __) =>
+                {
+                    el.MaskShape = cmbMask.SelectedItem?.ToString() ?? "None";
+                    RefreshAll(true);
+                };
+                maskRow.Children.Add(cmbMask);
+                _inspectorPanel.Children.Add(maskRow);
+
+                if (string.Equals(el.MaskShape, "CustomPNG", StringComparison.OrdinalIgnoreCase))
+                {
+                    var btnMaskPng = new Button
+                    {
+                        Content = string.IsNullOrWhiteSpace(el.MaskImagePath) ? "🎭 Browse Mask PNG..." : $"🎭 {System.IO.Path.GetFileName(el.MaskImagePath)}",
+                        Height = 25, Margin = new Thickness(0, 0, 0, 6), FontSize = 10.5,
+                        Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 116, 144)),
+                        Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                        ToolTip = "Pick a PNG mask (transparent PNG or white=visible / black=hidden grayscale PNG)"
+                    };
+                    btnMaskPng.Click += (_, __) =>
+                    {
+                        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "PNG/Image Masks (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp|All Files (*.*)|*.*" };
+                        if (dlg.ShowDialog(this) == true) { el.MaskImagePath = dlg.FileName; RefreshAll(true); }
+                    };
+                    _inspectorPanel.Children.Add(btnMaskPng);
+                }
+            }
+
             if (el.Kind == "Rect" || el.Kind == "Ellipse" || el.Kind == "Triangle" || el.Kind == "Star" || el.Kind == "Polygon" || el.Kind == "Badge" || el.Kind == "ProgressBar" || el.Kind == "Text" || el.Kind == "Clock" || el.Kind == "Timer")
             {
                 AddHeader("FLARE / SHEEN");

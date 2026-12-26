@@ -18,6 +18,9 @@ namespace DecklinkSwitcher
         public double CropBottomPct { get; set; } = 0;
         public int BorderPx { get; set; } = 2;
         public string Label { get; set; } = "";
+        public static readonly string[] MaskShapeTypes = { "None", "Circle", "RoundedRect", "Slanted", "SoftEdge", "CustomPNG" };
+        public string MaskShape { get; set; } = "None";
+        public string MaskImagePath { get; set; } = "";
     }
 
     public class CompositeSceneConfig
@@ -35,6 +38,158 @@ namespace DecklinkSwitcher
         public const int UyvyBytes = Width * Height * 2;
         public const int Preview480Bytes = 480 * 270 * 4;
         public static volatile bool ActiveSpeakerGlowEnabled = true;
+
+        private static readonly object _maskCacheLock = new();
+        private static readonly Dictionary<string, (long Stamp, byte[] Alpha)> _layerMaskCache = new(StringComparer.OrdinalIgnoreCase);
+
+        private static byte[]? GetOrBuildLayerMaskAlpha(string? maskShape, string? maskImagePath, int w, int h)
+        {
+            if (string.IsNullOrWhiteSpace(maskShape) || string.Equals(maskShape, "None", StringComparison.OrdinalIgnoreCase) || w < 2 || h < 2)
+                return null;
+
+            bool isPng = string.Equals(maskShape, "CustomPNG", StringComparison.OrdinalIgnoreCase);
+            long stamp = 0;
+            if (isPng)
+            {
+                if (string.IsNullOrWhiteSpace(maskImagePath) || !System.IO.File.Exists(maskImagePath)) return null;
+                try { stamp = System.IO.File.GetLastWriteTimeUtc(maskImagePath).Ticks; } catch { return null; }
+            }
+
+            string key = $"{maskShape}|{maskImagePath ?? ""}|{w}x{h}";
+            lock (_maskCacheLock)
+            {
+                if (_layerMaskCache.TryGetValue(key, out var hit) && hit.Stamp == stamp)
+                    return hit.Alpha;
+            }
+
+            byte[]? alpha = new byte[w * h];
+            if (isPng)
+            {
+                try
+                {
+                    byte[] raw = System.IO.File.ReadAllBytes(maskImagePath!);
+                    using var ms = new System.IO.MemoryStream(raw);
+                    using var src = new System.Drawing.Bitmap(ms);
+                    using var scaled = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    using (var sg = System.Drawing.Graphics.FromImage(scaled))
+                    {
+                        sg.Clear(System.Drawing.Color.Transparent);
+                        sg.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        sg.DrawImage(src, 0, 0, w, h);
+                    }
+                    var bd = scaled.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        unsafe
+                        {
+                            byte* p = (byte*)bd.Scan0;
+                            bool hasTrans = false;
+                            for (int y = 0; y < h && !hasTrans; y += Math.Max(1, h / 16))
+                            {
+                                byte* row = p + y * bd.Stride;
+                                for (int x = 0; x < w; x += Math.Max(1, w / 16))
+                                    if (row[x * 4 + 3] < 250) { hasTrans = true; break; }
+                            }
+                            for (int y = 0; y < h; y++)
+                            {
+                                byte* row = p + y * bd.Stride;
+                                int off = y * w;
+                                for (int x = 0; x < w; x++)
+                                {
+                                    alpha[off + x] = hasTrans
+                                        ? row[x * 4 + 3]
+                                        : (byte)Math.Clamp((row[x * 4 + 2] * 77 + row[x * 4 + 1] * 150 + row[x * 4] * 29) >> 8, 0, 255);
+                                }
+                            }
+                        }
+                    }
+                    finally { scaled.UnlockBits(bd); }
+                }
+                catch { alpha = null; }
+            }
+            else if (string.Equals(maskShape, "SoftEdge", StringComparison.OrdinalIgnoreCase))
+            {
+                float featherX = Math.Max(12f, w * 0.12f);
+                float featherY = Math.Max(12f, h * 0.12f);
+                for (int y = 0; y < h; y++)
+                {
+                    float fy = Math.Min(1f, Math.Min((y + 0.5f) / featherY, (h - y - 0.5f) / featherY));
+                    int off = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        float fx = Math.Min(1f, Math.Min((x + 0.5f) / featherX, (w - x - 0.5f) / featherX));
+                        float f = Math.Clamp(fx * fy, 0f, 1f);
+                        // Smoothstep
+                        f = f * f * (3f - 2f * f);
+                        alpha[off + x] = (byte)Math.Round(f * 255f);
+                    }
+                }
+            }
+            else
+            {
+                // Vector shape mask (Circle, RoundedRect, Slanted) rendered anti-aliased with GDI+
+                using var mb = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var mg = System.Drawing.Graphics.FromImage(mb))
+                {
+                    mg.Clear(System.Drawing.Color.Transparent);
+                    mg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using var wb = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+                    if (string.Equals(maskShape, "Circle", StringComparison.OrdinalIgnoreCase))
+                    {
+                        mg.FillEllipse(wb, 1, 1, w - 2, h - 2);
+                    }
+                    else if (string.Equals(maskShape, "Slanted", StringComparison.OrdinalIgnoreCase))
+                    {
+                        float slant = Math.Min(w * 0.12f, h * 0.30f);
+                        mg.FillPolygon(wb, new[]
+                        {
+                            new System.Drawing.PointF(slant, 0),
+                            new System.Drawing.PointF(w, 0),
+                            new System.Drawing.PointF(w - slant, h),
+                            new System.Drawing.PointF(0, h)
+                        });
+                    }
+                    else // RoundedRect
+                    {
+                        float r = Math.Clamp(Math.Min(w, h) * 0.12f, 8f, 90f);
+                        float d = r * 2f;
+                        using var rp = new System.Drawing.Drawing2D.GraphicsPath();
+                        rp.AddArc(0, 0, d, d, 180, 90);
+                        rp.AddArc(w - d, 0, d, d, 270, 90);
+                        rp.AddArc(w - d, h - d, d, d, 0, 90);
+                        rp.AddArc(0, h - d, d, d, 90, 90);
+                        rp.CloseFigure();
+                        mg.FillPath(wb, rp);
+                    }
+                }
+                var bd = mb.LockBits(new System.Drawing.Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    unsafe
+                    {
+                        byte* p = (byte*)bd.Scan0;
+                        for (int y = 0; y < h; y++)
+                        {
+                            byte* row = p + y * bd.Stride;
+                            int off = y * w;
+                            for (int x = 0; x < w; x++)
+                                alpha[off + x] = row[x * 4 + 3];
+                        }
+                    }
+                }
+                finally { mb.UnlockBits(bd); }
+            }
+
+            if (alpha != null)
+            {
+                lock (_maskCacheLock)
+                {
+                    if (_layerMaskCache.Count > 24) _layerMaskCache.Clear();
+                    _layerMaskCache[key] = (stamp, alpha);
+                }
+            }
+            return alpha;
+        }
 
         public static List<CompositeLayerConfig> CreateDefaultLayers()
         {
@@ -136,12 +291,16 @@ namespace DecklinkSwitcher
                     uint borderMacro = isSpeaking ? 0xCD3ECDA8u : 0xEB80EB80u;
                     int meterBarW = isSpeaking ? (Math.Clamp((int)Math.Round(visW * Math.Min(1.0, speakerPeak * 1.45)), 8, visW) & ~1) : 0;
 
+                    byte[]? maskAlpha = GetOrBuildLayerMaskAlpha(layer.MaskShape, layer.MaskImagePath, visW, visH);
+
                     fixed (byte* pSrcBase = srcUyvy)
+                    fixed (byte* pMaskBase = maskAlpha)
                     {
                         byte* srcPtr = pSrcBase;
+                        byte* maskPtr = pMaskBase;
                         int capDstX = dstX, capDstY = dstY, capDstW = dstW, capDstH = dstH;
                         int capVisX = visX, capVisY = visY, capVisW = visW, capVisH = visH;
-                        int capBorder = effectiveBorder;
+                        int capBorder = maskPtr != null ? 0 : effectiveBorder;
                         uint capBorderMacro = borderMacro;
                         int capMeterW = meterBarW;
 
@@ -151,6 +310,48 @@ namespace DecklinkSwitcher
                             int sy = Math.Clamp((boxY * Height) / capDstH, 0, Height - 1);
                             byte* sRow = srcPtr + sy * strideBytes;
                             byte* dRow = dstPtr + (capVisY + vy) * strideBytes + capVisX * 2;
+
+                            if (maskPtr != null)
+                            {
+                                byte* mRow = maskPtr + vy * capVisW;
+                                int boxXOff = capVisX - capDstX;
+                                for (int dx = 0; dx < capVisW; dx += 2)
+                                {
+                                    int a0 = mRow[dx];
+                                    int a1 = mRow[dx + 1];
+                                    if ((a0 | a1) == 0) continue;
+
+                                    int sx0 = Math.Clamp(((boxXOff + dx) * Width) / capDstW, 0, Width - 1);
+                                    int sx1 = Math.Clamp(((boxXOff + dx + 1) * Width) / capDstW, 0, Width - 1);
+                                    int mp0 = (sx0 >> 1) << 2;
+                                    int mp1 = (sx1 >> 1) << 2;
+                                    byte su = sRow[mp0 + 0];
+                                    byte sy0 = sRow[mp0 + ((sx0 & 1) == 0 ? 1 : 3)];
+                                    byte sv = sRow[mp0 + 2];
+                                    byte sy1 = sRow[mp1 + ((sx1 & 1) == 0 ? 1 : 3)];
+
+                                    int dOff = dx * 2;
+                                    if (a0 == 255 && a1 == 255)
+                                    {
+                                        dRow[dOff + 0] = su;
+                                        dRow[dOff + 1] = sy0;
+                                        dRow[dOff + 2] = sv;
+                                        dRow[dOff + 3] = sy1;
+                                    }
+                                    else
+                                    {
+                                        int am = (a0 + a1) >> 1;
+                                        int invM = 255 - am;
+                                        int inv0 = 255 - a0;
+                                        int inv1 = 255 - a1;
+                                        dRow[dOff + 0] = (byte)((su * am + dRow[dOff + 0] * invM) >> 8);
+                                        dRow[dOff + 1] = (byte)((sy0 * a0 + dRow[dOff + 1] * inv0) >> 8);
+                                        dRow[dOff + 2] = (byte)((sv * am + dRow[dOff + 2] * invM) >> 8);
+                                        dRow[dOff + 3] = (byte)((sy1 * a1 + dRow[dOff + 3] * inv1) >> 8);
+                                    }
+                                }
+                                return;
+                            }
 
                             bool isBorderRow = capBorder > 0 && (vy < capBorder || vy >= capVisH - capBorder);
                             if (isBorderRow)
@@ -456,7 +657,9 @@ namespace DecklinkSwitcher
             CropRightPct = l.CropRightPct,
             CropBottomPct = l.CropBottomPct,
             BorderPx = l.BorderPx,
-            Label = l.Label
+            Label = l.Label,
+            MaskShape = l.MaskShape,
+            MaskImagePath = l.MaskImagePath
         };
 
         public static List<CompositeLayerConfig> CloneLayers(IReadOnlyList<CompositeLayerConfig> src)
@@ -643,7 +846,9 @@ namespace DecklinkSwitcher
                         CropRightPct = Lerp(p.From.CropRightPct, p.To.CropRightPct, t),
                         CropBottomPct = Lerp(p.From.CropBottomPct, p.To.CropBottomPct, t),
                         BorderPx = (int)Math.Round(Lerp(p.From.BorderPx, p.To.BorderPx, t)),
-                        Label = p.IsExiting ? p.From.Label : p.To.Label
+                        Label = p.IsExiting ? p.From.Label : p.To.Label,
+                        MaskShape = p.IsExiting ? p.From.MaskShape : p.To.MaskShape,
+                        MaskImagePath = p.IsExiting ? p.From.MaskImagePath : p.To.MaskImagePath
                     };
                 }
                 animatedBgHex = LerpHex(_fromBg, _toBg, t);
