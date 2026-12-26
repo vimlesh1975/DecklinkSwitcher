@@ -424,6 +424,38 @@ namespace DecklinkSwitcher
             RefreshLocalCgOnAirUi();
         }
 
+        private void RefreshLocalCgDropdownIfChanged()
+        {
+            if (CmbLocalCgPages == null) return;
+            int targetIdx = _localCgPages.Count > 0 ? Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1) : -1;
+            bool same = CmbLocalCgPages.Items.Count == _localCgPages.Count;
+            if (same)
+            {
+                for (int i = 0; i < _localCgPages.Count; i++)
+                {
+                    var p = _localCgPages[i];
+                    string expected = IsLocalCgPageOnAir(p.Id) ? $"● {p.Name}" : p.Name;
+                    if (!string.Equals(CmbLocalCgPages.Items[i]?.ToString(), expected, StringComparison.Ordinal))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (!same)
+            {
+                RefreshLocalCgDropdown();
+                return;
+            }
+            if (targetIdx >= 0 && CmbLocalCgPages.SelectedIndex != targetIdx)
+            {
+                _updatingLocalCgUi = true;
+                CmbLocalCgPages.SelectedIndex = targetIdx;
+                SyncLocalCgAnimUiFromPage(_localCgPages[targetIdx]);
+                _updatingLocalCgUi = false;
+            }
+        }
+
         private void RefreshLocalCgDropdown()
         {
             if (CmbLocalCgPages == null) return;
@@ -559,11 +591,6 @@ namespace DecklinkSwitcher
                 layer.RollerLoop = page.RollerLoop;
                 layer.Elements = null;
                 layer.HasAnyLoop = true;
-                if (_localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
-                {
-                    PreviewLocalCgContainer.Children.Remove(oldVis);
-                    _localCgPreviewVisuals.Remove(page.Id);
-                }
                 return layer;
             }
 
@@ -572,11 +599,6 @@ namespace DecklinkSwitcher
             layer.RollerStaticBackPreview = null;
             layer.RollerStaticFrontPreview = null;
 
-            if ((layer.IsRoller || layer.IsCrawl) && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldRollerVis) && PreviewLocalCgContainer != null)
-            {
-                PreviewLocalCgContainer.Children.Remove(oldRollerVis);
-                _localCgPreviewVisuals.Remove(page.Id);
-            }
             layer.IsRoller = false;
             layer.IsCrawl = false;
 
@@ -648,12 +670,6 @@ namespace DecklinkSwitcher
                 }
                 layer.Elements = elemLayers.ToArray();
                 layer.HasAnyLoop = anyLoop;
-                // Force preview container rebuild when switching between whole-page and per-element mode
-                if (_localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
-                {
-                    PreviewLocalCgContainer.Children.Remove(oldVis);
-                    _localCgPreviewVisuals.Remove(page.Id);
-                }
             }
             else
             {
@@ -663,18 +679,13 @@ namespace DecklinkSwitcher
                 layer.Overlay = overlay;
                 layer.PreviewSource = wpfSrc;
 
-                if (layer.Elements != null && _localCgPreviewVisuals.TryGetValue(page.Id, out var oldVis) && PreviewLocalCgContainer != null)
-                {
-                    PreviewLocalCgContainer.Children.Remove(oldVis);
-                    _localCgPreviewVisuals.Remove(page.Id);
-                }
                 layer.Elements = null;
                 layer.HasAnyLoop = false;
             }
             return layer;
         }
 
-        private void RebuildLocalCgOverlay()
+        private void RebuildLocalCgOverlay(bool fromDesignerLiveEdit = false)
         {
             if (_localCgPages.Count == 0) return;
             var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
@@ -710,7 +721,16 @@ namespace DecklinkSwitcher
                 StartLocalCgPreviewAnimTimer();
             else
                 UpdateLocalCgPreviewVisual();
-            RefreshLocalCgOnAirUi();
+
+            if (fromDesignerLiveEdit)
+            {
+                RefreshLocalCgQuickTextAndDataUi(page);
+                UpdateMainCgThumbInPlace(page);
+            }
+            else
+            {
+                RefreshLocalCgOnAirUi();
+            }
             SyncLocalCgClockTimer();
         }
 
@@ -1504,8 +1524,23 @@ namespace DecklinkSwitcher
         private int _quickTextBuiltElemCount = -1;
         private bool _updatingQuickText = false;
         private readonly Dictionary<string, System.Windows.Media.Imaging.BitmapSource> _mainCgThumbCache = new();
+        private readonly Dictionary<string, System.Windows.Controls.Image> _mainCgThumbImages = new();
         private System.Windows.Point _mainCgThumbDragStart;
         private int _mainCgThumbDragSrcIdx = -1;
+
+        private void UpdateMainCgThumbInPlace(CgPage page)
+        {
+            if (PnlLocalCgThumbGrid == null) return;
+            if (_mainCgThumbImages.Count != _localCgPages.Count || !_mainCgThumbImages.TryGetValue(page.Id, out var img))
+            {
+                RefreshLocalCgThumbGrid(page.Id);
+                return;
+            }
+            using var tbmp = LocalCgRenderer.RenderPageScaled(page, 160, 90);
+            var thumbSrc = LocalCgRenderer.ToWpfBitmapSource(tbmp);
+            _mainCgThumbCache[page.Id] = thumbSrc;
+            img.Source = thumbSrc;
+        }
 
         private void RefreshLocalCgThumbGrid(string? dirtyPageId = null)
         {
@@ -1514,6 +1549,7 @@ namespace DecklinkSwitcher
                 _mainCgThumbCache.Remove(dirtyPageId);
 
             PnlLocalCgThumbGrid.Children.Clear();
+            _mainCgThumbImages.Clear();
             for (int i = 0; i < _localCgPages.Count; i++)
             {
                 int pageIdx = i;
@@ -1558,7 +1594,9 @@ namespace DecklinkSwitcher
                     Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 26, 38)),
                     ClipToBounds = true
                 };
-                imgGrid.Children.Add(new System.Windows.Controls.Image { Source = thumbSrc, Stretch = System.Windows.Media.Stretch.Uniform });
+                var thumbImg = new System.Windows.Controls.Image { Source = thumbSrc, Stretch = System.Windows.Media.Stretch.Uniform };
+                _mainCgThumbImages[p.Id] = thumbImg;
+                imgGrid.Children.Add(thumbImg);
 
                 if (isLive)
                 {
@@ -2405,8 +2443,8 @@ namespace DecklinkSwitcher
                 (page, idx) =>
                 {
                     _activeLocalCgPageIndex = idx;
-                    RefreshLocalCgDropdown();
-                    RebuildLocalCgOverlay();
+                    RefreshLocalCgDropdownIfChanged();
+                    RebuildLocalCgOverlay(fromDesignerLiveEdit: true);
                 },
                 () => CapturePgmWithDskPreviewBitmap(),
                 pageId => IsLocalCgRollerPaused(pageId),

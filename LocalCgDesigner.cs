@@ -1610,6 +1610,7 @@ namespace DecklinkSwitcher
         private readonly StackPanel _inspectorPanel;
         private readonly StackPanel _pnlPageThumbs;
         private readonly Dictionary<string, BitmapSource> _pageThumbCache = new();
+        private readonly Dictionary<string, System.Windows.Controls.Image> _pageThumbImages = new();
         private System.Windows.Point _thumbDragStart;
         private int _thumbDragSourceIdx = -1;
         private System.Windows.Point _layerDragStart;
@@ -1788,56 +1789,55 @@ namespace DecklinkSwitcher
             {
                 if (_updatingUi) return;
                 CurrentPage.AnimationDurationMs = Math.Clamp((int)Math.Round(v), 150, 2000);
-                LocalCgStore.SavePages(_pages);
-                _onPageChanged(CurrentPage, _pageIndex);
-            }, out _txtAnimMs, width: 66, height: 28, tooltip: "Animation duration in milliseconds (150 - 2000)");
+                ScheduleLiveCommit();
+            }, out _txtAnimMs, width: 66, height: 28, tooltip: "Animation duration in milliseconds (150 - 2000)", onScrubCommit: FlushLiveCommit);
             animMsBox.Margin = new Thickness(0, 0, 4, 4);
             _pnlStandardAnim.Children.Add(animMsBox);
             _pnlStandardAnim.Children.Add(new TextBlock { Text = "ms", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
             topBar.Children.Add(_pnlStandardAnim);
 
             _pnlRollerControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-            _pnlRollerControls.Children.Add(new TextBlock { Text = "Speed:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
+            var lblRollerSpeed = new TextBlock { Text = "Speed:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) };
+            _pnlRollerControls.Children.Add(lblRollerSpeed);
             var rollerSpeedBox = CreateNumericBox(90, 20, 400, 10, v =>
             {
                 if (_updatingUi) return;
                 CurrentPage.RollerSpeedPxPerSec = Math.Clamp(v, 20, 400);
-                LocalCgStore.SavePages(_pages);
-                _onPageChanged(CurrentPage, _pageIndex);
-            }, out _txtRollerSpeed, width: 64, height: 28, tooltip: "Vertical scroll speed in pixels per second (20 - 400)");
+                ScheduleLiveCommit();
+            }, out _txtRollerSpeed, width: 64, height: 28, tooltip: "Scroll speed in pixels per second (20 - 400)", scrubLabel: lblRollerSpeed, onScrubCommit: FlushLiveCommit);
             rollerSpeedBox.Margin = new Thickness(0, 0, 4, 4);
             _pnlRollerControls.Children.Add(rollerSpeedBox);
             _pnlRollerControls.Children.Add(new TextBlock { Text = "px/s", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
 
             _pnlRollerHeightBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _pnlRollerHeightBox.Children.Add(new TextBlock { Text = "Height:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
+            var lblRollerHeight = new TextBlock { Text = "Height:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) };
+            _pnlRollerHeightBox.Children.Add(lblRollerHeight);
             var rollerHeightBox = CreateNumericBox(2160, 1080, 12000, 270, v =>
             {
                 if (_updatingUi) return;
                 CurrentPage.RollerHeightPx = Math.Clamp((int)Math.Round(v), 1080, 12000);
                 UpdateCanvasDimensions();
-                RenderCanvasPreview();
+                QueueFastPreviewRender();
                 RedrawSelectionOverlay();
-                LocalCgStore.SavePages(_pages);
-                _onPageChanged(CurrentPage, _pageIndex);
-            }, out _txtRollerHeight, width: 72, height: 28, tooltip: "Vertical canvas height in pixels (1080 = 1 screen, 2160 = 2 screens, 3240 = 3 screens, up to 12000)");
+                ScheduleLiveCommit();
+            }, out _txtRollerHeight, width: 72, height: 28, tooltip: "Vertical canvas height in pixels (1080 = 1 screen, 2160 = 2 screens, 3240 = 3 screens, up to 12000)", scrubLabel: lblRollerHeight, onScrubCommit: FlushLiveCommit);
             rollerHeightBox.Margin = new Thickness(0, 0, 4, 4);
             _pnlRollerHeightBox.Children.Add(rollerHeightBox);
             _pnlRollerHeightBox.Children.Add(new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
             _pnlRollerControls.Children.Add(_pnlRollerHeightBox);
 
             _pnlCrawlWidthBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-            _pnlCrawlWidthBox.Children.Add(new TextBlock { Text = "Width:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253)) });
+            var lblCrawlWidth = new TextBlock { Text = "Width:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253)) };
+            _pnlCrawlWidthBox.Children.Add(lblCrawlWidth);
             var crawlWidthBox = CreateNumericBox(3840, 1920, 16000, 480, v =>
             {
                 if (_updatingUi) return;
                 CurrentPage.CrawlWidthPx = Math.Clamp((int)Math.Round(v), 1920, 16000);
                 UpdateCanvasDimensions();
-                RenderCanvasPreview();
+                QueueFastPreviewRender();
                 RedrawSelectionOverlay();
-                LocalCgStore.SavePages(_pages);
-                _onPageChanged(CurrentPage, _pageIndex);
-            }, out _txtCrawlWidth, width: 72, height: 28, tooltip: "Horizontal canvas width in pixels (1920 = 1 screen, 3840 = 2 screens, 5760 = 3 screens, up to 16000)");
+                ScheduleLiveCommit();
+            }, out _txtCrawlWidth, width: 72, height: 28, tooltip: "Horizontal canvas width in pixels (1920 = 1 screen, 3840 = 2 screens, 5760 = 3 screens, up to 16000)", scrubLabel: lblCrawlWidth, onScrubCommit: FlushLiveCommit);
             crawlWidthBox.Margin = new Thickness(0, 0, 4, 4);
             _pnlCrawlWidthBox.Children.Add(crawlWidthBox);
             _pnlCrawlWidthBox.Children.Add(new TextBlock { Text = "px", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 4), FontSize = 10.5, Foreground = System.Windows.Media.Brushes.Gray });
@@ -2292,6 +2292,19 @@ namespace DecklinkSwitcher
             RefreshPageThumbnailStrip(rebuildActiveThumb: true);
         }
 
+        private void UpdateActivePageThumbInPlace()
+        {
+            if (_pnlPageThumbs == null || _pages.Count == 0) return;
+            var cur = CurrentPage;
+            if (_pageThumbImages.TryGetValue(cur.Id, out var img))
+            {
+                using var tbmp = LocalCgRenderer.RenderPageScaled(cur, 192, 108);
+                var src = LocalCgRenderer.ToWpfBitmapSource(tbmp);
+                _pageThumbCache[cur.Id] = src;
+                img.Source = src;
+            }
+        }
+
         private void RefreshPageThumbnailStrip(bool rebuildActiveThumb)
         {
             if (_pnlPageThumbs == null) return;
@@ -2303,6 +2316,7 @@ namespace DecklinkSwitcher
             }
 
             _pnlPageThumbs.Children.Clear();
+            _pageThumbImages.Clear();
             var checker = BuildCheckerBrush();
             for (int i = 0; i < _pages.Count; i++)
             {
@@ -2342,7 +2356,9 @@ namespace DecklinkSwitcher
 
                 var sp = new StackPanel();
                 var imgGrid = new Grid { Width = 138, Height = 76, Background = checker, ClipToBounds = true };
-                imgGrid.Children.Add(new System.Windows.Controls.Image { Source = thumbSrc, Stretch = Stretch.Uniform });
+                var thumbImg = new System.Windows.Controls.Image { Source = thumbSrc, Stretch = Stretch.Uniform };
+                _pageThumbImages[p.Id] = thumbImg;
+                imgGrid.Children.Add(thumbImg);
 
                 if (isLive)
                 {
@@ -2516,7 +2532,7 @@ namespace DecklinkSwitcher
         {
             if (_liveCommitTimer == null)
             {
-                _liveCommitTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+                _liveCommitTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
                 _liveCommitTimer.Tick += (_, __) => FlushLiveCommit();
             }
             _liveCommitTimer.Stop();
@@ -2530,6 +2546,7 @@ namespace DecklinkSwitcher
             PushUndoSnapshot();
             LocalCgStore.SavePages(_pages);
             _onPageChanged(CurrentPage, _pageIndex);
+            UpdateActivePageThumbInPlace();
         }
 
         private void SyncPageTypeControls()
@@ -3961,9 +3978,12 @@ namespace DecklinkSwitcher
             };
             textBox = tb;
 
+            double lastCommittedVal = Math.Clamp(Math.Round(initialVal), min, max);
             void setValue(double target)
             {
                 double next = Math.Clamp(Math.Round(target), min, max);
+                if (Math.Abs(next - lastCommittedVal) < 0.0001) return;
+                lastCommittedVal = next;
                 internalUpdate = true;
                 tb.Text = ((int)next).ToString();
                 internalUpdate = false;
@@ -4062,7 +4082,10 @@ namespace DecklinkSwitcher
                 if (internalUpdate) return;
                 if (double.TryParse(tb.Text.Trim(), out double parsed))
                 {
-                    onChange(Math.Clamp(parsed, min, max));
+                    double clamped = Math.Clamp(parsed, min, max);
+                    if (Math.Abs(clamped - lastCommittedVal) < 0.0001) return;
+                    lastCommittedVal = clamped;
+                    onChange(clamped);
                 }
             };
             tb.PreviewKeyDown += (_, e) =>
@@ -4181,7 +4204,7 @@ namespace DecklinkSwitcher
                     Foreground = System.Windows.Media.Brushes.White,
                     BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85))
                 };
-                tb.TextChanged += (_, __) => { onChange(tb.Text); RenderCanvasPreview(); RedrawSelectionOverlay(); LocalCgStore.SavePages(_pages); _onPageChanged(CurrentPage, _pageIndex); };
+                tb.TextChanged += (_, __) => { onChange(tb.Text); QueueFastPreviewRender(); RedrawSelectionOverlay(); ScheduleLiveCommit(); };
                 dp.Children.Add(tb);
                 _inspectorPanel.Children.Add(dp);
                 return tb;
@@ -4364,10 +4387,9 @@ namespace DecklinkSwitcher
                 {
                     el.Text = tbMulti.Text;
                     UpdatePlaceholderWarning(el.Text);
-                    RenderCanvasPreview();
+                    QueueFastPreviewRender();
                     RedrawSelectionOverlay();
-                    LocalCgStore.SavePages(_pages);
-                    _onPageChanged(CurrentPage, _pageIndex);
+                    ScheduleLiveCommit();
                 };
                 _inspectorPanel.Children.Add(tbMulti);
                 _inspectorPanel.Children.Add(txtPlaceholderWarn);
@@ -4467,19 +4489,19 @@ namespace DecklinkSwitcher
                 TextBox? tbFontSize = null;
 
                 var fontSizeRow = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
-                fontSizeRow.Children.Add(new TextBlock { Text = "Font Size:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var lblFontSize = new TextBlock { Text = "Font Size:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
+                fontSizeRow.Children.Add(lblFontSize);
                 var fontSizeNum = CreateNumericBox(el.FontSize, 10, 260, 2, d =>
                 {
                     if (syncingFontSize) return;
                     syncingFontSize = true;
                     el.FontSize = d;
                     if (sldFontSize != null) sldFontSize.Value = Math.Clamp(d, 10, 260);
-                    RenderCanvasPreview();
+                    QueueFastPreviewRender();
                     RedrawSelectionOverlay();
-                    LocalCgStore.SavePages(_pages);
-                    _onPageChanged(CurrentPage, _pageIndex);
+                    ScheduleLiveCommit();
                     syncingFontSize = false;
-                }, out tbFontSize, height: 24);
+                }, out tbFontSize, height: 24, scrubLabel: lblFontSize, onScrubCommit: FlushLiveCommit);
                 fontSizeRow.Children.Add(fontSizeNum);
                 _inspectorPanel.Children.Add(fontSizeRow);
 
