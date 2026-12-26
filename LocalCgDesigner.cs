@@ -2812,6 +2812,14 @@ namespace DecklinkSwitcher
                     }
                 }
                 _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
+                // Highlight all groupmates in the list box too
+                _updatingUi = true;
+                foreach (var obj in _lstLayers.Items)
+                {
+                    if (obj is ListBoxItem lbi && lbi.Tag is int idx)
+                        lbi.IsSelected = _selectedIndices.Contains(idx);
+                }
+                _updatingUi = false;
                 RedrawSelectionOverlay();
                 BuildInspector();
             };
@@ -3098,10 +3106,11 @@ namespace DecklinkSwitcher
                     _ => "T"
                 };
                 string pin = (CurrentPage.IsScrollingPage && el.StayStaticOnRoller) ? "  📌" : "";
+                string grp = string.IsNullOrWhiteSpace(el.GroupId) ? "" : "  ⊞";
                 string vis = el.Visible ? "" : " (hidden)";
                 _lstLayers.Items.Add(new ListBoxItem
                 {
-                    Content = $"{icon}  {el.Name}{pin}{vis}",
+                    Content = $"{icon}  {el.Name}{grp}{pin}{vis}",
                     Tag = i,
                     IsSelected = _selectedIndices.Contains(i)
                 });
@@ -3911,10 +3920,24 @@ namespace DecklinkSwitcher
 
             if (toggleMod && hit >= 0)
             {
-                if (_selectedIndices.Contains(hit))
-                    _selectedIndices.Remove(hit);
+                string hitGid = CurrentPage.Elements[hit].GroupId;
+                bool removing = _selectedIndices.Contains(hit);
+                if (!string.IsNullOrWhiteSpace(hitGid))
+                {
+                    for (int gi = 0; gi < CurrentPage.Elements.Count; gi++)
+                    {
+                        if (string.Equals(CurrentPage.Elements[gi].GroupId, hitGid, StringComparison.Ordinal))
+                        {
+                            if (removing) _selectedIndices.Remove(gi);
+                            else _selectedIndices.Add(gi);
+                        }
+                    }
+                }
                 else
-                    _selectedIndices.Add(hit);
+                {
+                    if (removing) _selectedIndices.Remove(hit);
+                    else _selectedIndices.Add(hit);
+                }
                 _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
                 RefreshAll(false);
                 return;
@@ -3945,7 +3968,19 @@ namespace DecklinkSwitcher
             {
                 _selectedIndices.Clear();
                 _selectedElementIdx = hit;
-                if (hit >= 0) _selectedIndices.Add(hit);
+                if (hit >= 0)
+                {
+                    _selectedIndices.Add(hit);
+                    string gid = CurrentPage.Elements[hit].GroupId;
+                    if (!string.IsNullOrWhiteSpace(gid))
+                    {
+                        for (int gi = 0; gi < CurrentPage.Elements.Count; gi++)
+                        {
+                            if (string.Equals(CurrentPage.Elements[gi].GroupId, gid, StringComparison.Ordinal))
+                                _selectedIndices.Add(gi);
+                        }
+                    }
+                }
             }
 
             if (_selectedIndices.Count > 0)
@@ -4389,6 +4424,16 @@ namespace DecklinkSwitcher
                 AddSep();
                 AddMi($"⇔  Center Horizontally{suffix}", CenterSelectionHorizontally);
                 AddMi($"⇕  Center Vertically{suffix}", CenterSelectionVertically);
+
+                if (selCount >= 2)
+                {
+                    AddSep();
+                    AddMi("⊞  Group Selected (Ctrl+G)", GroupSelectedElements);
+                }
+                if (_selectedIndices.Any(i => i >= 0 && i < CurrentPage.Elements.Count && !string.IsNullOrWhiteSpace(CurrentPage.Elements[i].GroupId)))
+                {
+                    AddMi("⊟  Ungroup (Ctrl+Shift+G)", UngroupSelectedElements);
+                }
 
                 if (selCount >= 2)
                 {
