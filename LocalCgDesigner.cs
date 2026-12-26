@@ -917,18 +917,20 @@ namespace DecklinkSwitcher
                 SizeF sz;
                 if (isSingleLine)
                 {
-                    sz = g.MeasureString(content, font, int.MaxValue, StringFormat.GenericTypographic);
+                    using var sfMeasure = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces);
+                    sz = g.MeasureString(content, font, int.MaxValue, sfMeasure);
                     if (Math.Abs(el.LetterSpacing) > 0.1)
                         sz.Width += (float)(Math.Max(0, content.Length - 1) * el.LetterSpacing);
                 }
                 else
                 {
-                    using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
+                    using var sf = new StringFormat(StringFormatFlags.MeasureTrailingSpaces) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
                     sz = g.MeasureString(content, font, 1880, sf);
                 }
 
-                float bgW = Math.Clamp(sz.Width + padX * 2f + 4f, 24f, 1920f);
-                float bgH = Math.Clamp(sz.Height + padY * 2f + 2f, 24f, 1080f);
+                float outlineExtra = el.OutlineWidth > 0.2 ? (float)(el.OutlineWidth * 2.0) : 0f;
+                float bgW = Math.Clamp((float)Math.Ceiling(sz.Width) + padX * 2f + outlineExtra + 8f, 24f, 16000f);
+                float bgH = Math.Clamp((float)Math.Ceiling(sz.Height) + padY * 2f + outlineExtra + 4f, 24f, 12000f);
 
                 float newX = el.TextAlign switch
                 {
@@ -1298,7 +1300,8 @@ namespace DecklinkSwitcher
                         rect = new RectangleF(x + padX, y + padY, Math.Max(4f, w - padX * 2f), Math.Max(4f, h - padY * 2f));
                     }
 
-                    using var sf = new StringFormat
+                    bool autoSingleLine = el.AutoSizeBackground && !content.Contains('\n') && !content.Contains('\r');
+                    using var sf = new StringFormat(autoSingleLine ? StringFormatFlags.NoWrap : 0)
                     {
                         Alignment = el.TextAlign switch
                         {
@@ -1312,18 +1315,19 @@ namespace DecklinkSwitcher
                             "Bottom" => StringAlignment.Far,
                             _ => StringAlignment.Center
                         },
-                        Trimming = StringTrimming.EllipsisCharacter
+                        Trimming = el.AutoSizeBackground ? StringTrimming.None : StringTrimming.EllipsisCharacter
                     };
 
-                    if (el.ShrinkToFit)
+                    if (el.ShrinkToFit && !el.AutoSizeBackground)
                     {
                         float minSz = (float)Math.Clamp(el.MinFontSize, 8, fontSize);
                         bool isSingleLine = !content.Contains('\n') && !content.Contains('\r');
+                        using var sfFit = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces);
                         while (fontSize > minSz)
                         {
                             using var testFont = new Font(fam, fontSize, style, GraphicsUnit.Pixel);
                             var sz = isSingleLine
-                                ? g.MeasureString(content, testFont, int.MaxValue, StringFormat.GenericTypographic)
+                                ? g.MeasureString(content, testFont, int.MaxValue, sfFit)
                                 : g.MeasureString(content, testFont, (int)Math.Max(16f, w), sf);
                             float extraTrack = isSingleLine && Math.Abs(el.LetterSpacing) > 0.1
                                 ? (float)(Math.Max(0, content.Length - 1) * el.LetterSpacing)
