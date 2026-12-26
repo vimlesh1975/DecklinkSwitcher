@@ -2078,7 +2078,16 @@ namespace DecklinkSwitcher
 
 
         private bool _updatingAuxUi = false;
-        private volatile string[] _cachedAuxGridSources = Array.Empty<string>();
+        private volatile (int Number, string Name)[] _cachedAuxMultiviewCells = Array.Empty<(int, string)>();
+
+        private void RefreshAuxMultiviewGridCache()
+        {
+            var cells = GetMultiviewerSourceCells();
+            var arr = new (int Number, string Name)[cells.Count];
+            for (int i = 0; i < cells.Count; i++)
+                arr[i] = (cells[i].Number, cells[i].Name);
+            _cachedAuxMultiviewCells = arr;
+        }
 
         private void InitializeAuxOutputSelectors(System.Collections.Generic.List<DeckLinkDeviceInfo> devices, string[] outFormats, AppSettings settings)
         {
@@ -2129,7 +2138,6 @@ namespace DecklinkSwitcher
             cmb.Items.Add(OutputManager.CleanFeedSourceKey);
             cmb.Items.Add(DeckLinkAuxOutputManager.SourceMultiviewer);
             var srcs = BuildIsoSelectableSourceList();
-            _cachedAuxGridSources = srcs.ToArray();
             foreach (var s in srcs)
             {
                 if (!string.IsNullOrWhiteSpace(s))
@@ -2140,21 +2148,23 @@ namespace DecklinkSwitcher
                 cmb.SelectedIndex = 0;
         }
 
-        private string ResolveActiveSourceDisplayName(int srcType, DeckLinkDevice? dl, ScreenInputViewModel? scr, WebcamInputViewModel? cam, DynamicExtraSource? extra)
+        private string ResolveActiveSourceDisplayName(int srcType, DeckLinkDevice? dl, ScreenInputViewModel? scr, WebcamInputViewModel? cam, string? compSceneId, DynamicExtraSource? extra)
         {
             return srcType switch
             {
-                0 => dl?._roleName ?? "",
+                0 => DynamicInputs.FirstOrDefault(d => d.Device == dl)?.DisplayName ?? dl?._roleName ?? "",
                 1 => "Color Bars",
-                2 => "Matte",
+                2 => "Matte Color",
                 3 => "Local Video",
                 4 => scr?.DisplayName ?? "Screen",
                 5 => cam?.DisplayName ?? "Webcam",
                 6 => "YouTube Live",
-                7 => "NDI Source",
-                8 => extra?.Config.Name ?? "",
-                9 => "Zoom / Call",
-                10 => "YouTube Live",
+                7 => "HTML / Web",
+                8 => "NDI Source",
+                9 => !string.IsNullOrEmpty(compSceneId)
+                        ? (_extraCompositeScenes.FirstOrDefault(s => string.Equals(s.Config.Id, compSceneId, StringComparison.OrdinalIgnoreCase))?.Config.Name ?? "Multi-Box")
+                        : "Multi-Box",
+                10 => extra?.Config.Name ?? "",
                 11 => "SRT Input",
                 12 => "Instant Replay",
                 13 => "Spout2 Input",
@@ -2163,13 +2173,14 @@ namespace DecklinkSwitcher
             };
         }
 
-        private (string PgmName, string PvwName, string[] GridSources) GetAuxMultiviewInfo()
+        private (string PgmName, string PvwName, (int Number, string Name)[] GridCells) GetAuxMultiviewInfo()
         {
-            string pgm = ResolveActiveSourceDisplayName(_activeSourceType, _activeInput, _activeScreen, _activeWebcam, _activeExtraSource);
+            string pgm = ResolveActiveSourceDisplayName(_activeSourceType, _activeInput, _activeScreen, _activeWebcam, _activeCompositeSceneId, _activeExtraSource);
             string pvw = _isPvwModeEnabled
-                ? ResolveActiveSourceDisplayName(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwExtraSource)
+                ? ResolveActiveSourceDisplayName(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource)
                 : "";
-            return (pgm, pvw, _cachedAuxGridSources);
+            var cells = _cachedAuxMultiviewCells;
+            return (pgm, pvw, cells);
         }
 
         private void CmbAux1Source_DropDownOpened(object? sender, EventArgs e)
@@ -2251,7 +2262,7 @@ namespace DecklinkSwitcher
 
             string fmtStr = cmbFmt?.SelectedItem?.ToString() ?? "1080i 50";
             string srcKey = cmbSrc?.SelectedItem?.ToString() ?? DeckLinkAuxOutputManager.SourcePgm;
-            _cachedAuxGridSources = BuildIsoSelectableSourceList().ToArray();
+            RefreshAuxMultiviewGridCache();
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveIsoOrReturnUyvy1080;
             DeckLinkAuxOutputManager.MultiviewInfoProvider = GetAuxMultiviewInfo;
 

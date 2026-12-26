@@ -832,7 +832,20 @@ namespace DecklinkSwitcher
 
         internal byte[]? ResolveIsoOrReturnUyvy1080(string sourceKey)
         {
-            if (string.Equals(sourceKey, "Multi-Box", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(sourceKey)) return null;
+
+            // Normalize display names from SwitcherPanel / Multiviewer to internal compositor keys
+            string key = sourceKey.Trim();
+            if (string.Equals(key, "Local Video", StringComparison.OrdinalIgnoreCase)) key = "Media";
+            else if (string.Equals(key, "YouTube Live", StringComparison.OrdinalIgnoreCase)) key = "YouTube";
+            else if (string.Equals(key, "SRT Input", StringComparison.OrdinalIgnoreCase)) key = "SRT";
+            else if (string.Equals(key, "HTML / Web", StringComparison.OrdinalIgnoreCase)) key = "HTML";
+            else if (string.Equals(key, "NDI Source", StringComparison.OrdinalIgnoreCase)) key = "NDI";
+            else if (string.Equals(key, "Spout2 Input", StringComparison.OrdinalIgnoreCase)) key = "Spout2";
+            else if (string.Equals(key, "OMT Input", StringComparison.OrdinalIgnoreCase)) key = "OMT";
+            else if (string.Equals(key, "Matte Color", StringComparison.OrdinalIgnoreCase)) key = "Matte";
+
+            if (string.Equals(key, "Multi-Box", StringComparison.OrdinalIgnoreCase))
             {
                 CompositeLayerConfig[] snapshot;
                 lock (_compositeLock) snapshot = CompositeLayers.ToArray();
@@ -844,8 +857,8 @@ namespace DecklinkSwitcher
             }
 
             var extraComp = _extraCompositeScenes.FirstOrDefault(s =>
-                string.Equals(s.Config.Name, sourceKey, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(s.Config.Id, sourceKey, StringComparison.OrdinalIgnoreCase));
+                string.Equals(s.Config.Name, key, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s.Config.Id, key, StringComparison.OrdinalIgnoreCase));
             if (extraComp != null)
             {
                 CompositeLayerConfig[] snapshot;
@@ -857,7 +870,7 @@ namespace DecklinkSwitcher
                 }
             }
 
-            return ResolveCompositeSourceUyvy1080(sourceKey);
+            return ResolveCompositeSourceUyvy1080(key);
         }
 
         private System.Collections.Generic.List<string> BuildIsoSelectableSourceList()
@@ -6859,6 +6872,7 @@ namespace DecklinkSwitcher
                 int? pvwNum = FindSourceNumberForSpec(_pvwSourceType, _pvwInput, _pvwScreen, _pvwWebcam, _pvwCompositeSceneId, _pvwExtraSource);
                 TxtPvwSourceNumber.Text = pvwNum.HasValue ? $"#{pvwNum.Value}" : "";
             }
+            RefreshAuxMultiviewGridCache();
         }
 
         private int? GetActiveSourceNumber()

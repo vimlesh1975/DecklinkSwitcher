@@ -264,7 +264,7 @@ namespace DecklinkSwitcher
         public static readonly DeckLinkAuxOutput Aux2 = new(1);
         public static readonly DeckLinkAuxOutput[] All = { Aux1, Aux2 };
 
-        public static Func<(string PgmName, string PvwName, string[] GridSources)>? MultiviewInfoProvider;
+        public static Func<(string PgmName, string PvwName, (int Number, string Name)[] GridCells)>? MultiviewInfoProvider;
 
         private static byte[]? _mvBufferA;
         private static byte[]? _mvBufferB;
@@ -379,7 +379,7 @@ namespace DecklinkSwitcher
             _mvVuR = dbR >= _mvVuR ? dbR : _mvVuR * 0.86 + dbR * 0.14;
         }
 
-        private static void EnsureMultiviewHudBaked(string pgmName, string pvwName, string[] grid)
+        private static void EnsureMultiviewHudBaked(string pgmName, string pvwName, (int Number, string Name)[] grid)
         {
             string clockStr = DateTime.Now.ToString("HH:mm:ss");
             bool bRec = MainWindow.LclRecorder?.IsRecording == true;
@@ -393,7 +393,10 @@ namespace DecklinkSwitcher
             int badgeMask = (bRec ? 1 : 0) | (bIso ? 2 : 0) | (bYt1 ? 4 : 0) | (bYt2 ? 8 : 0)
                           | (bFb ? 16 : 0) | (bNdi ? 32 : 0) | (bOmt ? 64 : 0) | (bSrt ? 128 : 0);
 
-            string sig = $"{clockStr}|{pgmName}|{pvwName}|{badgeMask}|{string.Join(",", grid)}";
+            var sbSig = new System.Text.StringBuilder(256);
+            sbSig.Append(clockStr).Append('|').Append(pgmName).Append('|').Append(pvwName).Append('|').Append(badgeMask).Append('|').Append(grid.Length);
+            for (int i = 0; i < grid.Length; i++) sbSig.Append('|').Append(grid[i].Number).Append(':').Append(grid[i].Name);
+            string sig = sbSig.ToString();
             if (string.Equals(sig, _mvHudSignature, StringComparison.Ordinal) && _mvHudUyvy != null)
                 return;
             _mvHudSignature = sig;
@@ -442,6 +445,17 @@ namespace DecklinkSwitcher
                 using (var sfR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
                     g.DrawString(clockStr, clkFont, clkBr, new RectangleF(1620, 4, 284, 34), sfR);
 
+                // Find #numbers for PVW and PGM
+                string pvwDisplay = string.IsNullOrWhiteSpace(pvwName) ? "Color Bars" : pvwName;
+                string pgmDisplay = string.IsNullOrWhiteSpace(pgmName) ? "Color Bars" : pgmName;
+                for (int i = 0; i < grid.Length; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(pvwName) && string.Equals(grid[i].Name, pvwName, StringComparison.OrdinalIgnoreCase))
+                        pvwDisplay = $"#{grid[i].Number}  {grid[i].Name}";
+                    if (!string.IsNullOrWhiteSpace(pgmName) && string.Equals(grid[i].Name, pgmName, StringComparison.OrdinalIgnoreCase))
+                        pgmDisplay = $"#{grid[i].Number}  {grid[i].Name}";
+                }
+
                 // 2. PVW FOOTER BAR (x=20..948, y=514..544) & PGM FOOTER BAR (x=972..1864, y=514..544)
                 void DrawTopFooter(int fx, int fw, string tag, string srcLabel, Color tagCol, Color bgCol)
                 {
@@ -453,11 +467,11 @@ namespace DecklinkSwitcher
                     using (var fName = new Font("Segoe UI", 16f, FontStyle.Bold, GraphicsUnit.Pixel))
                     using (var brName = new SolidBrush(Color.White))
                     using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                        g.DrawString(string.IsNullOrWhiteSpace(srcLabel) ? "Color Bars" : srcLabel, fName, brName, new RectangleF(fx + 162, 519, fw - 174, 24), sf);
+                        g.DrawString(srcLabel, fName, brName, new RectangleF(fx + 162, 519, fw - 174, 24), sf);
                 }
 
-                DrawTopFooter(20, 928, "PREVIEW (PVW)", pvwName, Color.FromArgb(34, 197, 94), Color.FromArgb(240, 20, 83, 45));
-                DrawTopFooter(972, 892, "PROGRAM (PGM)", pgmName, Color.FromArgb(248, 113, 113), Color.FromArgb(240, 127, 29, 29));
+                DrawTopFooter(20, 928, "PREVIEW (PVW)", pvwDisplay, Color.FromArgb(34, 197, 94), Color.FromArgb(245, 20, 83, 45));
+                DrawTopFooter(972, 892, "PROGRAM (PGM)", pgmDisplay, Color.FromArgb(248, 113, 113), Color.FromArgb(245, 127, 29, 29));
 
                 // L / R meter labels at bottom of meter column
                 using (var mFont = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -467,37 +481,49 @@ namespace DecklinkSwitcher
                     g.DrawString("R", mFont, mBr, 1894, 531);
                 }
 
-                // 3. BOTTOM 2x4 GRID LABELS + NUMBERED BADGES
-                using var numFont = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Pixel);
-                using var cellFont = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Pixel);
-                using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                using var sfCell = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-
-                for (int i = 0; i < 8; i++)
+                // 3. DYNAMIC BOTTOM SOURCE GRID (exact same cols/rows layout as MultiviewerWindow!)
+                int count = grid.Length;
+                if (count > 0)
                 {
-                    int col = i % 4;
-                    int row = i / 4;
-                    int tx = 16 + col * 476;
-                    int ty = 560 + row * 256;
-                    int fy = ty + 216; // footer strip inside 460x248 tile (y+216..y+244)
-                    string srcName = i < grid.Length ? grid[i] : "";
+                    int cols = count <= 4 ? Math.Max(1, count) : (count <= 8 ? 4 : (count <= 10 ? 5 : 6));
+                    int rows = Math.Max(1, (int)Math.Ceiling(count / (double)cols));
+                    int gapX = 12, gapY = 10;
+                    int gridX = 16, gridY = 560, gridW = 1888, gridH = 508;
+                    int cellW = ((gridW - gapX * (cols - 1)) / cols) & ~1;
+                    int cellH = (gridH - gapY * (rows - 1)) / rows;
+                    int footerH = Math.Clamp(cellH / 8, 22, 30);
 
-                    bool isPgm = !string.IsNullOrWhiteSpace(srcName) && string.Equals(srcName, pgmName, StringComparison.OrdinalIgnoreCase);
-                    bool isPvw = !isPgm && !string.IsNullOrWhiteSpace(srcName) && string.Equals(srcName, pvwName, StringComparison.OrdinalIgnoreCase);
+                    using var numFont = new Font("Segoe UI", footerH >= 26 ? 14f : 12.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+                    using var cellFont = new Font("Segoe UI", footerH >= 26 ? 14f : 12.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+                    using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    using var sfCell = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
 
-                    using (var fBg = new SolidBrush(Color.FromArgb(235, 15, 23, 42)))
-                        g.FillRectangle(fBg, tx + 4, fy, 452, 28);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int col = i % cols;
+                        int row = i / cols;
+                        int tx = (gridX + col * (cellW + gapX)) & ~1;
+                        int ty = gridY + row * (cellH + gapY);
+                        int fy = ty + cellH - 4 - footerH;
+                        string srcName = grid[i].Name;
+                        int srcNum = grid[i].Number;
 
-                    Color badgeBg = isPgm ? Color.FromArgb(220, 38, 38) : isPvw ? Color.FromArgb(22, 163, 74) : Color.FromArgb(51, 65, 85);
-                    var numRect = new RectangleF(tx + 8, fy + 3, 28, 22);
-                    using (var nb = new SolidBrush(badgeBg))
-                        g.FillRectangle(nb, numRect);
-                    using (var wb = new SolidBrush(Color.White))
-                        g.DrawString((i + 1).ToString(), numFont, wb, numRect, sfCenter);
+                        bool isPgm = !string.IsNullOrWhiteSpace(srcName) && string.Equals(srcName, pgmName, StringComparison.OrdinalIgnoreCase);
+                        bool isPvw = !isPgm && !string.IsNullOrWhiteSpace(srcName) && string.Equals(srcName, pvwName, StringComparison.OrdinalIgnoreCase);
 
-                    string label = string.IsNullOrWhiteSpace(srcName) ? $"Input {i + 1}" : srcName;
-                    using (var lb = new SolidBrush(isPgm ? Color.FromArgb(254, 202, 202) : isPvw ? Color.FromArgb(187, 247, 208) : Color.White))
-                        g.DrawString(label, cellFont, lb, new RectangleF(tx + 42, fy, 408, 28), sfCell);
+                        using (var fBg = new SolidBrush(Color.FromArgb(245, 15, 23, 42)))
+                            g.FillRectangle(fBg, tx + 4, fy, cellW - 8, footerH);
+
+                        Color badgeBg = isPgm ? Color.FromArgb(220, 38, 38) : isPvw ? Color.FromArgb(22, 163, 74) : Color.FromArgb(51, 65, 85);
+                        var numRect = new RectangleF(tx + 8, fy + 3, 28, footerH - 6);
+                        using (var nb = new SolidBrush(badgeBg))
+                            g.FillRectangle(nb, numRect);
+                        using (var wb = new SolidBrush(Color.White))
+                            g.DrawString(srcNum.ToString(), numFont, wb, numRect, sfCenter);
+
+                        using (var lb = new SolidBrush(isPgm ? Color.FromArgb(254, 202, 202) : isPvw ? Color.FromArgb(187, 247, 208) : Color.White))
+                            g.DrawString(srcName, cellFont, lb, new RectangleF(tx + 42, fy, Math.Max(20, cellW - 50), footerH), sfCell);
+                    }
                 }
             }
 
@@ -600,8 +626,8 @@ namespace DecklinkSwitcher
                 _mvBufferB ??= new byte[len];
                 byte[] dst = ((_mvFlip++) & 1) == 0 ? _mvBufferA : _mvBufferB;
 
-                var info = MultiviewInfoProvider?.Invoke() ?? ("", "", Array.Empty<string>());
-                var grid = info.GridSources ?? Array.Empty<string>();
+                var info = MultiviewInfoProvider?.Invoke() ?? ("", "", Array.Empty<(int, string)>());
+                var grid = info.GridCells ?? Array.Empty<(int, string)>();
                 EnsureMultiviewHudBaked(info.PgmName, info.PvwName, grid);
 
                 byte[]? pvwUyvy = !string.IsNullOrWhiteSpace(info.PvwName)
@@ -618,33 +644,45 @@ namespace DecklinkSwitcher
                         int totalMac = (1920 * 1080) / 2;
                         for (int i = 0; i < totalMac; i++) d32[i] = bgMac;
 
-                        // Top-Left: PVW (936x502 at 16, 46) with Green border
-                        BlitUyvyTile(pvwUyvy ?? pgmUyvy, dPtr, 16, 46, 936, 502, borderColor: 2);
-                        // Top-Right: PGM (900x502 at 968, 46) with Red border
-                        BlitUyvyTile(pgmUyvy, dPtr, 968, 46, 900, 502, borderColor: 1);
+                        // Top-Left: PVW (936x502 at 16, 46, footer=32px below video) with Green border
+                        BlitUyvyTile(pvwUyvy ?? pgmUyvy, dPtr, 16, 46, 936, 502, borderColor: 2, footerH: 32);
+                        // Top-Right: PGM (900x502 at 968, 46, footer=32px below video) with Red border
+                        BlitUyvyTile(pgmUyvy, dPtr, 968, 46, 900, 502, borderColor: 1, footerH: 32);
 
                         // Live stereo L/R VU meters right next to PGM (x=1876..1904, y=50..526)
                         DrawAudioMeterBarUyvy(dPtr, 1876, 50, 12, 476, _mvVuL);
                         DrawAudioMeterBarUyvy(dPtr, 1892, 50, 12, 476, _mvVuR);
 
-                        // Bottom 2x4 grid: 8 sources (460x248 each)
-                        for (int i = 0; i < 8; i++)
+                        // Dynamic Bottom Source Grid (exact same visible sources & cols/rows as MultiviewerWindow)
+                        int count = grid.Length;
+                        if (count > 0)
                         {
-                            int col = i % 4;
-                            int row = i / 4;
-                            int tx = 16 + col * 476;
-                            int ty = 560 + row * 256;
-                            string srcName = i < grid.Length ? grid[i] : "";
-                            byte[]? srcUyvy = !string.IsNullOrWhiteSpace(srcName)
-                                ? CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(srcName)
-                                : null;
-                            int border = 0; // slate
-                            if (!string.IsNullOrWhiteSpace(srcName))
+                            int cols = count <= 4 ? Math.Max(1, count) : (count <= 8 ? 4 : (count <= 10 ? 5 : 6));
+                            int rows = Math.Max(1, (int)Math.Ceiling(count / (double)cols));
+                            int gapX = 12, gapY = 10;
+                            int gridX = 16, gridY = 560, gridW = 1888, gridH = 508;
+                            int cellW = ((gridW - gapX * (cols - 1)) / cols) & ~1;
+                            int cellH = (gridH - gapY * (rows - 1)) / rows;
+                            int footerH = Math.Clamp(cellH / 8, 22, 30);
+
+                            for (int i = 0; i < count; i++)
                             {
-                                if (string.Equals(srcName, info.PgmName, StringComparison.OrdinalIgnoreCase)) border = 1; // red
-                                else if (string.Equals(srcName, info.PvwName, StringComparison.OrdinalIgnoreCase)) border = 2; // green
+                                int col = i % cols;
+                                int row = i / cols;
+                                int tx = (gridX + col * (cellW + gapX)) & ~1;
+                                int ty = gridY + row * (cellH + gapY);
+                                string srcName = grid[i].Name;
+                                byte[]? srcUyvy = !string.IsNullOrWhiteSpace(srcName)
+                                    ? CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(srcName)
+                                    : null;
+                                int border = 0; // slate
+                                if (!string.IsNullOrWhiteSpace(srcName))
+                                {
+                                    if (string.Equals(srcName, info.PgmName, StringComparison.OrdinalIgnoreCase)) border = 1; // red
+                                    else if (string.Equals(srcName, info.PvwName, StringComparison.OrdinalIgnoreCase)) border = 2; // green
+                                }
+                                BlitUyvyTile(srcUyvy, dPtr, tx, ty, cellW, cellH, border, footerH);
                             }
-                            BlitUyvyTile(srcUyvy, dPtr, tx, ty, 460, 248, border);
                         }
 
                         // Blend cached ATEM HUD (only ~145 active scanlines -> <0.25ms)
@@ -700,7 +738,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        private static unsafe void BlitUyvyTile(byte[]? srcUyvy, byte* dst1080, int dx, int dy, int dw, int dh, int borderColor)
+        private static unsafe void BlitUyvyTile(byte[]? srcUyvy, byte* dst1080, int dx, int dy, int dw, int dh, int borderColor, int footerH = 0)
         {
             dx &= ~1;
             dw &= ~1;
@@ -737,7 +775,7 @@ namespace DecklinkSwitcher
             int ix = dx + b;
             int iy = dy + b;
             int iw = dw - b * 2;
-            int ih = dh - b * 2;
+            int ih = dh - b * 2 - footerH;
             if (iw <= 2 || ih <= 2) return;
 
             if (srcUyvy == null || srcUyvy.Length != 1920 * 1080 * 2)
