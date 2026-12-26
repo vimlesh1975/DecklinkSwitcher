@@ -1612,6 +1612,9 @@ namespace DecklinkSwitcher
         private readonly Dictionary<string, BitmapSource> _pageThumbCache = new();
         private System.Windows.Point _thumbDragStart;
         private int _thumbDragSourceIdx = -1;
+        private System.Windows.Point _layerDragStart;
+        private int _layerDragSourceIdx = -1;
+        private ListBoxItem? _layerDragHoveredItem;
 
         // Undo / Redo & Clipboard
         private readonly Stack<string> _undoStack = new();
@@ -1951,8 +1954,15 @@ namespace DecklinkSwitcher
                 Foreground = System.Windows.Media.Brushes.White,
                 BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(45, 58, 84)),
                 FontSize = 11.5,
-                SelectionMode = SelectionMode.Extended
+                SelectionMode = SelectionMode.Extended,
+                AllowDrop = true,
+                ToolTip = "Drag layers up or down to rearrange Z-order (Ctrl/Shift+Click to multi-select)"
             };
+            _lstLayers.PreviewMouseLeftButtonDown += Layers_PreviewMouseLeftButtonDown;
+            _lstLayers.PreviewMouseMove += Layers_PreviewMouseMove;
+            _lstLayers.DragOver += Layers_DragOver;
+            _lstLayers.DragLeave += Layers_DragLeave;
+            _lstLayers.Drop += Layers_Drop;
             _lstLayers.SelectionChanged += (_, __) =>
             {
                 if (_updatingUi) return;
@@ -3266,6 +3276,100 @@ namespace DecklinkSwitcher
             _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
             RefreshAll(true);
+        }
+
+        private static ListBoxItem? FindLayerListBoxItem(DependencyObject? dep)
+        {
+            while (dep != null && dep is not ListBoxItem)
+                dep = VisualTreeHelper.GetParent(dep);
+            return dep as ListBoxItem;
+        }
+
+        private void ClearLayerDragHighlight()
+        {
+            if (_layerDragHoveredItem != null)
+            {
+                _layerDragHoveredItem.BorderBrush = System.Windows.Media.Brushes.Transparent;
+                _layerDragHoveredItem.BorderThickness = new Thickness(0);
+                _layerDragHoveredItem = null;
+            }
+        }
+
+        private void Layers_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            var item = FindLayerListBoxItem(e.OriginalSource as DependencyObject);
+            if (item != null && item.Tag is int elemIdx && elemIdx >= 0 && elemIdx < CurrentPage.Elements.Count)
+            {
+                _layerDragStart = e.GetPosition(this);
+                _layerDragSourceIdx = elemIdx;
+            }
+            else
+            {
+                _layerDragSourceIdx = -1;
+            }
+        }
+
+        private void Layers_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || _layerDragSourceIdx < 0) return;
+            var pos = e.GetPosition(this);
+            if (Math.Abs(pos.Y - _layerDragStart.Y) > 6 || Math.Abs(pos.X - _layerDragStart.X) > 6)
+            {
+                int srcIdx = _layerDragSourceIdx;
+                _layerDragSourceIdx = -1;
+                DragDrop.DoDragDrop(_lstLayers, new DataObject("LocalCgElementIndex", srcIdx), DragDropEffects.Move);
+                ClearLayerDragHighlight();
+            }
+        }
+
+        private void Layers_DragOver(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent("LocalCgElementIndex"))
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+            e.Effects = DragDropEffects.Move;
+            var item = FindLayerListBoxItem(e.OriginalSource as DependencyObject);
+            if (!ReferenceEquals(item, _layerDragHoveredItem))
+            {
+                ClearLayerDragHighlight();
+                if (item != null)
+                {
+                    item.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21));
+                    item.BorderThickness = new Thickness(0, 2, 0, 2);
+                    _layerDragHoveredItem = item;
+                }
+            }
+            e.Handled = true;
+        }
+
+        private void Layers_DragLeave(object sender, DragEventArgs e)
+        {
+            ClearLayerDragHighlight();
+        }
+
+        private void Layers_Drop(object sender, DragEventArgs e)
+        {
+            ClearLayerDragHighlight();
+            if (!e.Data.GetDataPresent("LocalCgElementIndex")) return;
+            int srcIdx = (int)e.Data.GetData("LocalCgElementIndex");
+            if (srcIdx < 0 || srcIdx >= CurrentPage.Elements.Count) return;
+
+            var targetItem = FindLayerListBoxItem(e.OriginalSource as DependencyObject);
+            int dstIdx = (targetItem != null && targetItem.Tag is int ti) ? ti : 0;
+            dstIdx = Math.Clamp(dstIdx, 0, CurrentPage.Elements.Count - 1);
+            if (srcIdx == dstIdx) return;
+
+            var moved = CurrentPage.Elements[srcIdx];
+            CurrentPage.Elements.RemoveAt(srcIdx);
+            CurrentPage.Elements.Insert(dstIdx, moved);
+            _selectedElementIdx = dstIdx;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(dstIdx);
+            RefreshAll(true);
+            e.Handled = true;
         }
 
         private void Layers_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
