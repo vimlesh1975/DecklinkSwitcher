@@ -185,7 +185,8 @@ namespace DecklinkSwitcher
         private static readonly Dictionary<string, (long Stamp, DecodedGif? Gif)> _cache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Queue<string> _order = new();
         private const int MaxCachedGifs = 12;
-        private const int MaxGifFrames = 180;
+        private const int MaxGifFrames = 60;
+        private const int MaxGifDim = 720;
 
         public static bool IsAnimatedGif(string? resolvedPathOrUrl)
         {
@@ -244,10 +245,9 @@ namespace DecklinkSwitcher
                     using var ms = new MemoryStream(bytes);
                     using var img = System.Drawing.Image.FromStream(ms);
                     var dim = new FrameDimension(img.FrameDimensionsList[0]);
-                    int count = Math.Min(MaxGifFrames, img.GetFrameCount(dim));
-                    if (count > 1)
+                    int rawCount = img.GetFrameCount(dim);
+                    if (rawCount > 1)
                     {
-                        var delays = new int[count];
                         byte[]? delayBytes = null;
                         try
                         {
@@ -256,27 +256,50 @@ namespace DecklinkSwitcher
                         }
                         catch { }
 
-                        int totalMs = 0;
-                        var frames = new Bitmap[count];
-                        for (int i = 0; i < count; i++)
-                        {
-                            int dMs = 100;
-                            if (delayBytes != null && (i * 4 + 3) < delayBytes.Length)
-                            {
-                                int centisec = BitConverter.ToInt32(delayBytes, i * 4);
-                                dMs = centisec <= 1 ? 100 : Math.Clamp(centisec * 10, 20, 10000);
-                            }
-                            delays[i] = dMs;
-                            totalMs += dMs;
+                        // Subsample evenly if GIF has more than MaxGifFrames while preserving exact timing
+                        int step = rawCount > MaxGifFrames ? (int)Math.Ceiling(rawCount / (double)MaxGifFrames) : 1;
+                        int outCount = (rawCount + step - 1) / step;
 
-                            img.SelectActiveFrame(dim, i);
-                            var frameBmp = new Bitmap(img.Width, img.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        int outW = img.Width;
+                        int outH = img.Height;
+                        if (outW > MaxGifDim || outH > MaxGifDim)
+                        {
+                            double scale = Math.Min(MaxGifDim / (double)outW, MaxGifDim / (double)outH);
+                            outW = Math.Max(2, (int)Math.Round(outW * scale));
+                            outH = Math.Max(2, (int)Math.Round(outH * scale));
+                        }
+
+                        var delays = new int[outCount];
+                        var frames = new Bitmap[outCount];
+                        int totalMs = 0;
+
+                        for (int oi = 0; oi < outCount; oi++)
+                        {
+                            int srcStart = oi * step;
+                            int srcEnd = Math.Min(rawCount, srcStart + step);
+                            int combinedDelay = 0;
+                            for (int si = srcStart; si < srcEnd; si++)
+                            {
+                                int dMs = 100;
+                                if (delayBytes != null && (si * 4 + 3) < delayBytes.Length)
+                                {
+                                    int centisec = BitConverter.ToInt32(delayBytes, si * 4);
+                                    dMs = centisec <= 1 ? 100 : Math.Clamp(centisec * 10, 20, 10000);
+                                }
+                                combinedDelay += dMs;
+                            }
+                            delays[oi] = Math.Clamp(combinedDelay, 20, 10000);
+                            totalMs += delays[oi];
+
+                            img.SelectActiveFrame(dim, srcStart);
+                            var frameBmp = new Bitmap(outW, outH, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                             using (var fg = Graphics.FromImage(frameBmp))
                             {
                                 fg.Clear(System.Drawing.Color.Transparent);
-                                fg.DrawImage(img, 0, 0, img.Width, img.Height);
+                                fg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                                fg.DrawImage(img, 0, 0, outW, outH);
                             }
-                            frames[i] = frameBmp;
+                            frames[oi] = frameBmp;
                         }
 
                         decoded = new DecodedGif
@@ -1408,10 +1431,13 @@ namespace DecklinkSwitcher
                             using var attrs = new ImageAttributes();
                             var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
                             attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                            g.DrawImage(frameBmp,
-                                new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
-                                0, 0, frameBmp.Width, frameBmp.Height,
-                                GraphicsUnit.Pixel, attrs);
+                            lock (animGif)
+                            {
+                                g.DrawImage(frameBmp,
+                                    new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
+                                    0, 0, frameBmp.Width, frameBmp.Height,
+                                    GraphicsUnit.Pixel, attrs);
+                            }
                         }
                         else
                         {
@@ -2693,10 +2719,10 @@ namespace DecklinkSwitcher
             {
                 if (_gifPreviewTimer == null)
                 {
-                    _gifPreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+                    _gifPreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(66) };
                     _gifPreviewTimer.Tick += (_, __) =>
                     {
-                        if (_testAnimTimer != null && _testAnimTimer.IsEnabled) return;
+                        if ((_testAnimTimer != null && _testAnimTimer.IsEnabled) || _isDragging || _isResizing || _isMarqueeSelecting) return;
                         if (_pages.Count == 0 || !CurrentPage.HasAnimatedGif)
                         {
                             _gifPreviewTimer?.Stop();

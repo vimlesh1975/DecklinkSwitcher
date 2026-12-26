@@ -96,10 +96,10 @@ namespace DecklinkSwitcher
             public int OriginY;
             public int Width;
             public int Height;
-            public PreparedLogoOverlay[] SlideOverlays = Array.Empty<PreparedLogoOverlay>();
-            public System.Windows.Media.Imaging.BitmapSource[] SlidePreviews = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
-            public int[]? GifFrameDelaysMs;
-            public int GifTotalDurationMs;
+            public volatile PreparedLogoOverlay[] SlideOverlays = Array.Empty<PreparedLogoOverlay>();
+            public volatile System.Windows.Media.Imaging.BitmapSource[] SlidePreviews = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
+            public volatile int[]? GifFrameDelaysMs;
+            public volatile int GifTotalDurationMs;
             public string AnimationType = "Page";
             public string AnimationOutType = "Same";
             public string EasingType = "EaseOutCubic";
@@ -548,6 +548,9 @@ namespace DecklinkSwitcher
         private void BtnLocalCgAnimMsUp_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(50);
         private void BtnLocalCgAnimMsDown_Click(object sender, RoutedEventArgs e) => StepLocalCgAnimMs(-50);
 
+        private readonly Dictionary<string, int> _gifBakeGeneration = new();
+        private readonly object _gifBakeGenLock = new();
+
         private LocalCgLiveLayer RenderAndStorePageLayer(CgPage page)
         {
             if (!_localCgLayersById.TryGetValue(page.Id, out var layer))
@@ -631,6 +634,14 @@ namespace DecklinkSwitcher
                     layer.PreviewSource = LocalCgRenderer.ToWpfBitmapSource(thumbBmp);
 
                 var elemLayers = new List<LocalCgElementLayer>();
+                var pendingGifBakes = new List<(LocalCgElementLayer ElemLayer, CgElement SnapshotEl, DecodedGif Gif, PreparedLogoOverlay Frame0Overlay, System.Windows.Media.Imaging.BitmapSource Frame0Preview)>();
+                int gifBakeGen;
+                lock (_gifBakeGenLock)
+                {
+                    _gifBakeGeneration.TryGetValue(page.Id, out int prevGen);
+                    gifBakeGen = prevGen + 1;
+                    _gifBakeGeneration[page.Id] = gifBakeGen;
+                }
                 bool anyLoop = false;
                 foreach (var el in page.Elements)
                 {
@@ -659,27 +670,44 @@ namespace DecklinkSwitcher
 
                     PreparedLogoOverlay[] slideOverlays;
                     System.Windows.Media.Imaging.BitmapSource[] slidePreviews;
-                    int[]? gifDelays = null;
-                    int gifTotalMs = 0;
                     int ox = 0, oy = 0, bw = 0, bh = 0;
 
                     if (animGif != null && animGif.Frames.Length > 1)
                     {
                         anyLoop = true;
-                        gifDelays = animGif.DelaysMs;
-                        gifTotalMs = animGif.TotalDurationMs;
-                        slideOverlays = new PreparedLogoOverlay[animGif.Frames.Length];
-                        slidePreviews = new System.Windows.Media.Imaging.BitmapSource[animGif.Frames.Length];
-                        for (int fi = 0; fi < animGif.Frames.Length; fi++)
+                        // Bake frame 0 immediately on UI thread (<3ms), then bake remaining frames on background thread
+                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(el, null, page, gifFrameIndex: 0);
+                        PreparedLogoOverlay ov0;
+                        System.Windows.Media.Imaging.BitmapSource pv0;
+                        using (ebmp0)
                         {
-                            var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, null, page, gifFrameIndex: fi);
-                            using (ebmp)
-                            {
-                                ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
-                                slideOverlays[fi] = BakePreparedLogoOverlay(ebmp, bw, bh);
-                                slidePreviews[fi] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
-                            }
+                            ox = eox0; oy = eoy0; bw = ebmp0.Width; bh = ebmp0.Height;
+                            ov0 = BakePreparedLogoOverlay(ebmp0, bw, bh);
+                            pv0 = LocalCgRenderer.ToWpfBitmapSource(ebmp0);
                         }
+                        slideOverlays = new[] { ov0 };
+                        slidePreviews = new[] { pv0 };
+
+                        var elemLayer = new LocalCgElementLayer
+                        {
+                            ElementId = el.Id,
+                            OriginX = ox,
+                            OriginY = oy,
+                            Width = bw,
+                            Height = bh,
+                            SlideOverlays = slideOverlays,
+                            SlidePreviews = slidePreviews,
+                            AnimationType = resolvedAnim,
+                            AnimationOutType = string.IsNullOrWhiteSpace(el.AnimationOutType) || string.Equals(el.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase) ? pageOutAnim : el.AnimationOutType,
+                            EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
+                            AnimationDurationMs = resolvedDur,
+                            AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
+                            LoopIntervalSec = loopSec,
+                            LastRenderSignature = ComputeElementDataSignature(page, el)
+                        };
+                        elemLayers.Add(elemLayer);
+                        pendingGifBakes.Add((elemLayer, el.Clone(), animGif, ov0, pv0));
+                        continue;
                     }
                     else
                     {
@@ -712,8 +740,6 @@ namespace DecklinkSwitcher
                         Height = bh,
                         SlideOverlays = slideOverlays,
                         SlidePreviews = slidePreviews,
-                        GifFrameDelaysMs = gifDelays,
-                        GifTotalDurationMs = gifTotalMs,
                         AnimationType = resolvedAnim,
                         AnimationOutType = string.IsNullOrWhiteSpace(el.AnimationOutType) || string.Equals(el.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase) ? pageOutAnim : el.AnimationOutType,
                         EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
@@ -725,6 +751,64 @@ namespace DecklinkSwitcher
                 }
                 layer.Elements = elemLayers.ToArray();
                 layer.HasAnyLoop = anyLoop;
+
+                if (pendingGifBakes.Count > 0)
+                {
+                    string bakePageId = page.Id;
+                    var pageSnap = page.Clone(page.Name);
+                    Task.Run(() =>
+                    {
+                        foreach (var item in pendingGifBakes)
+                        {
+                            lock (_gifBakeGenLock)
+                            {
+                                if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                    return;
+                            }
+                            int fc = item.Gif.Frames.Length;
+                            var fullOv = new PreparedLogoOverlay[fc];
+                            var fullPv = new System.Windows.Media.Imaging.BitmapSource[fc];
+                            fullOv[0] = item.Frame0Overlay;
+                            fullPv[0] = item.Frame0Preview;
+                            for (int fi = 1; fi < fc; fi++)
+                            {
+                                lock (_gifBakeGenLock)
+                                {
+                                    if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                        return;
+                                }
+                                try
+                                {
+                                    var (ebmp, _, _) = LocalCgRenderer.RenderSingleElementTight(item.SnapshotEl, null, pageSnap, gifFrameIndex: fi);
+                                    using (ebmp)
+                                    {
+                                        fullOv[fi] = BakePreparedLogoOverlay(ebmp, ebmp.Width, ebmp.Height);
+                                        fullPv[fi] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                                    }
+                                }
+                                catch
+                                {
+                                    fullOv[fi] = item.Frame0Overlay;
+                                    fullPv[fi] = item.Frame0Preview;
+                                }
+                            }
+                            lock (_gifBakeGenLock)
+                            {
+                                if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                    return;
+                            }
+                            // Publish arrays first, then enable delays so readers never index out of bounds
+                            item.ElemLayer.SlideOverlays = fullOv;
+                            item.ElemLayer.SlidePreviews = fullPv;
+                            item.ElemLayer.GifTotalDurationMs = item.Gif.TotalDurationMs;
+                            item.ElemLayer.GifFrameDelaysMs = item.Gif.DelaysMs;
+                        }
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if (layer.TargetOn) StartLocalCgPreviewAnimTimer();
+                        });
+                    });
+                }
             }
             else
             {
