@@ -849,15 +849,15 @@ namespace DecklinkSwitcher
                                     return;
                             }
                             double cycleSec = Math.Clamp(item.SnapshotEl.FlareIntervalSec > 0 ? item.SnapshotEl.FlareIntervalSec : 4.0, 1.0, 30.0);
-                            bool isPulse = string.Equals(item.SnapshotEl.FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase);
-                            int sweepFrames = isPulse ? 24 : 20;
-                            int totalFrames = isPulse ? sweepFrames : (sweepFrames + 1); // +1 for rest frame at index 0
+                            bool isContinuous = item.SnapshotEl.IsContinuousFlare;
+                            int sweepFrames = isContinuous ? 24 : 20;
+                            int totalFrames = isContinuous ? sweepFrames : (sweepFrames + 1); // +1 for rest frame at index 0
                             var fullOv = new PreparedLogoOverlay[totalFrames];
                             var fullPv = new System.Windows.Media.Imaging.BitmapSource[totalFrames];
                             var delays = new int[totalFrames];
                             int totalMs = 0;
 
-                            if (isPulse)
+                            if (isContinuous)
                             {
                                 int stepMs = Math.Max(30, (int)Math.Round((cycleSec * 1000.0) / sweepFrames));
                                 for (int fi = 0; fi < sweepFrames; fi++)
@@ -1557,7 +1557,8 @@ namespace DecklinkSwitcher
             var elemLayers = layer.Elements;
             foreach (var el in page.Elements)
             {
-                if (!el.Visible || !string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!el.Visible || (!string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase) &&
+                                    !string.Equals(el.Kind, "Timer", StringComparison.OrdinalIgnoreCase))) continue;
                 var target = elemLayers.FirstOrDefault(x => x.ElementId == el.Id);
                 if (target == null) continue;
 

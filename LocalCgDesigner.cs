@@ -62,9 +62,20 @@ namespace DecklinkSwitcher
         public double CornerRadius { get; set; } = 10;
         public double Opacity { get; set; } = 1.0; // 0..1
 
-        // Flare / Sheen effect on boxes & shapes
-        public static readonly string[] FlareEffectTypes = { "None", "Sheen", "EdgeGlint", "PulseGlow" };
-        public string FlareEffect { get; set; } = "None"; // "None", "Sheen", "EdgeGlint", "PulseGlow"
+        // Flare / Sheen / Glow effects on boxes & shapes
+        public static readonly string[] FlareEffectTypes =
+        {
+            "None",
+            "Sheen",
+            "DualSheen",
+            "EdgeGlint",
+            "CornerSparkle",
+            "PulseGlow",
+            "OuterGlow",
+            "NeonBorder",
+            "ShimmerWave"
+        };
+        public string FlareEffect { get; set; } = "None";
         public string FlareColorHex { get; set; } = "#FFFFFF";
         public double FlareIntervalSec { get; set; } = 4.0; // seconds per cycle (1..30)
         public double FlareIntensity { get; set; } = 0.75; // 0.1..1.0
@@ -72,8 +83,28 @@ namespace DecklinkSwitcher
         public bool HasFlare => !string.IsNullOrWhiteSpace(FlareEffect) &&
                                 !string.Equals(FlareEffect, "None", StringComparison.OrdinalIgnoreCase);
 
+        public bool IsContinuousFlare =>
+            string.Equals(FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "OuterGlow", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "NeonBorder", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "ShimmerWave", StringComparison.OrdinalIgnoreCase);
+
+        public bool NeedsOuterFlarePad =>
+            string.Equals(FlareEffect, "EdgeGlint", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "OuterGlow", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "NeonBorder", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(FlareEffect, "CornerSparkle", StringComparison.OrdinalIgnoreCase);
+
         // Image
         public string ImagePath { get; set; } = "";
+
+        // Countdown / Stopwatch Timer & ProgressBar
+        public int TimerDurationSec { get; set; } = 300; // default 5:00
+        public bool TimerCountUp { get; set; } = false;  // false = Countdown, true = Count-up Stopwatch
+        public bool TimerRunning { get; set; } = true;
+        public long TimerAnchorUtcTicks { get; set; } = 0; // UTC ticks when started/reset
+        public double ProgressPercent { get; set; } = 65;  // 0..100 for ProgressBar
+        public bool ProgressShowPercent { get; set; } = true;
 
         // Per-element animation & loop
         public static readonly string[] ElementAnimationTypes =
@@ -148,7 +179,9 @@ namespace DecklinkSwitcher
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
         public bool IsCrawl => string.Equals(PageType, "Crawl", StringComparison.OrdinalIgnoreCase);
         public bool IsScrollingPage => IsRoller || IsCrawl;
-        public bool HasLiveClock => Elements.Any(e => e.Visible && string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase));
+        public bool HasLiveClock => Elements.Any(e => e.Visible && (
+            string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(e.Kind, "Timer", StringComparison.OrdinalIgnoreCase)));
         public bool HasPerElementAnimation => !IsScrollingPage && Elements.Any(e => e.Visible && (
             (!string.IsNullOrWhiteSpace(e.AnimationType) && !string.Equals(e.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(e.AnimationOutType) && !string.Equals(e.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase))
@@ -1163,7 +1196,7 @@ namespace DecklinkSwitcher
             }
 
             int shadowPad = el.DropShadow ? (int)Math.Ceiling(Math.Max(Math.Abs(el.ShadowOffsetX), Math.Abs(el.ShadowOffsetY)) + el.ShadowBlur) : 0;
-            int flarePad = string.Equals(el.FlareEffect, "EdgeGlint", StringComparison.OrdinalIgnoreCase) ? 32 : 0;
+            int flarePad = el.NeedsOuterFlarePad ? 34 : 0;
             int pad = Math.Max(14, Math.Max(flarePad, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8));
             int ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
             int oy = Math.Clamp((int)Math.Floor(bounds.Y) - pad, 0, 1076);
@@ -1326,7 +1359,7 @@ namespace DecklinkSwitcher
             double cycleSec = Math.Clamp(el.FlareIntervalSec > 0 ? el.FlareIntervalSec : 4.0, 1.0, 30.0);
             double nowSec = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
             double inCycle = nowSec % cycleSec;
-            if (string.Equals(el.FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase))
+            if (el.IsContinuousFlare)
                 return inCycle / cycleSec;
             double sweepSec = Math.Min(0.95, cycleSec * 0.65);
             if (inCycle > sweepSec) return -1.0;
@@ -1502,6 +1535,222 @@ namespace DecklinkSwitcher
                 }
                 finally { g.Restore(st); }
             }
+            else if (string.Equals(el.FlareEffect, "OuterGlow", StringComparison.OrdinalIgnoreCase))
+            {
+                // Soft neon outer halo radiating outside the box (gently breathing)
+                double env = 0.45 + 0.55 * (0.5 - 0.5 * Math.Cos(phase * 2.0 * Math.PI));
+                float a = (float)(effAlpha * env);
+                if (a <= 0.01f) return;
+
+                var st = g.Save();
+                try
+                {
+                    // Draw layered soft expanded outlines outside the shape for a smooth Gaussian-like neon halo
+                    float cr = (float)Math.Clamp(el.CornerRadius, 0, Math.Min(rect.Width, rect.Height) / 2f);
+                    bool isEllipse = string.Equals(el.Kind, "Ellipse", StringComparison.OrdinalIgnoreCase);
+                    int layers = 7;
+                    for (int i = layers; i >= 1; i--)
+                    {
+                        float spread = i * 3.8f;
+                        float frac = 1f - (i - 1) / (float)layers;
+                        int layerAlpha = Math.Clamp((int)(62 * a * frac * frac), 2, 255);
+                        var expRect = new RectangleF(rect.X - spread * 0.5f, rect.Y - spread * 0.5f, rect.Width + spread, rect.Height + spread);
+                        using var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(layerAlpha, fc.R, fc.G, fc.B), spread * 0.55f)
+                        {
+                            LineJoin = LineJoin.Round
+                        };
+                        if (isEllipse)
+                            g.DrawEllipse(pen, expRect);
+                        else
+                        {
+                            using var ep = BuildRoundedRectPath(expRect, cr + spread * 0.35f);
+                            g.DrawPath(pen, ep);
+                        }
+                    }
+                    // Crisp bright inner-edge rim
+                    using var rimPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(Math.Clamp((int)(210 * a), 0, 255), 255, 255, 255), 1.8f);
+                    g.DrawPath(rimPen, clipPath);
+                }
+                finally { g.Restore(st); }
+            }
+            else if (string.Equals(el.FlareEffect, "NeonBorder", StringComparison.OrdinalIgnoreCase))
+            {
+                // Chasing glowing light beam running around the perimeter of the box
+                float a = effAlpha;
+                float perim = 2f * (rect.Width + rect.Height);
+                if (perim < 16f) return;
+
+                PointF PointAtPerimeter(float dist)
+                {
+                    dist = ((dist % perim) + perim) % perim;
+                    if (dist <= rect.Width) return new PointF(rect.Left + dist, rect.Top);
+                    dist -= rect.Width;
+                    if (dist <= rect.Height) return new PointF(rect.Right, rect.Top + dist);
+                    dist -= rect.Height;
+                    if (dist <= rect.Width) return new PointF(rect.Right - dist, rect.Bottom);
+                    dist -= rect.Width;
+                    return new PointF(rect.Left, rect.Bottom - dist);
+                }
+
+                // Subtle constant neon halo on full border
+                using (var baseGlow = new System.Drawing.Pen(System.Drawing.Color.FromArgb((int)(55 * a), fc.R, fc.G, fc.B), 6f) { LineJoin = LineJoin.Round })
+                    g.DrawPath(baseGlow, clipPath);
+
+                // Two opposite chasing energy comets
+                float head1 = (float)(phase * perim);
+                float head2 = head1 + perim * 0.5f;
+                float tailLen = Math.Clamp(perim * 0.22f, 60f, 320f);
+                int segs = 14;
+
+                foreach (float head in new[] { head1, head2 })
+                {
+                    for (int s = 0; s < segs; s++)
+                    {
+                        float f0 = s / (float)segs;
+                        float f1 = (s + 1) / (float)segs;
+                        var p0 = PointAtPerimeter(head - f0 * tailLen);
+                        var p1 = PointAtPerimeter(head - f1 * tailLen);
+                        float segStrength = (1f - f0) * (1f - f0);
+                        int glowA = Math.Clamp((int)(140 * a * segStrength), 0, 255);
+                        int coreA = Math.Clamp((int)(245 * a * segStrength), 0, 255);
+                        using (var pGlow = new System.Drawing.Pen(System.Drawing.Color.FromArgb(glowA, fc.R, fc.G, fc.B), 9f * (0.4f + 0.6f * (1f - f0))) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                            g.DrawLine(pGlow, p0, p1);
+                        using (var pCore = new System.Drawing.Pen(System.Drawing.Color.FromArgb(coreA, 255, 255, 255), 2.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                            g.DrawLine(pCore, p0, p1);
+                    }
+                    // Bright hotspot at comet head
+                    var hp = PointAtPerimeter(head);
+                    float hr = 14f;
+                    using var hgp = new GraphicsPath();
+                    hgp.AddEllipse(hp.X - hr, hp.Y - hr, hr * 2f, hr * 2f);
+                    using var hbr = new PathGradientBrush(hgp)
+                    {
+                        CenterPoint = hp,
+                        CenterColor = System.Drawing.Color.FromArgb((int)(230 * a), 255, 255, 255),
+                        SurroundColors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                    };
+                    g.FillPath(hbr, hgp);
+                }
+            }
+            else if (string.Equals(el.FlareEffect, "DualSheen", StringComparison.OrdinalIgnoreCase))
+            {
+                // Twin diagonal glossy sweeps (wide main beam + crisp trailing secondary beam)
+                var st = g.Save();
+                try
+                {
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    double t = phase < 0.5 ? 2.0 * phase * phase : 1.0 - Math.Pow(-2.0 * phase + 2.0, 2.0) / 2.0;
+                    float bandW = Math.Clamp(rect.Width * 0.22f, 38f, 200f);
+                    float skew = Math.Min(rect.Height * 0.45f, 90f);
+                    float startX = rect.Left - bandW * 2.2f - skew;
+                    float endX = rect.Right + bandW * 2.2f + skew;
+                    float cx1 = (float)(startX + (endX - startX) * t);
+                    float cx2 = cx1 - bandW * 0.85f;
+
+                    void DrawBand(float cx, float bw, float mult)
+                    {
+                        var pts = new[]
+                        {
+                            new PointF(cx - bw * 0.5f + skew, rect.Top - 4f),
+                            new PointF(cx + bw * 0.5f + skew, rect.Top - 4f),
+                            new PointF(cx + bw * 0.5f - skew, rect.Bottom + 4f),
+                            new PointF(cx - bw * 0.5f - skew, rect.Bottom + 4f)
+                        };
+                        var pStart = new PointF(cx - bw * 0.52f, rect.Top + rect.Height * 0.5f);
+                        var pEnd = new PointF(cx + bw * 0.52f, rect.Top + rect.Height * 0.5f);
+                        using var br = new System.Drawing.Drawing2D.LinearGradientBrush(pStart, pEnd, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent);
+                        br.InterpolationColors = new ColorBlend(3)
+                        {
+                            Positions = new[] { 0f, 0.5f, 1f },
+                            Colors = new[]
+                            {
+                                System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B),
+                                System.Drawing.Color.FromArgb(Math.Clamp((int)(230 * effAlpha * mult), 0, 255), fc.R, fc.G, fc.B),
+                                System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B)
+                            }
+                        };
+                        g.FillPolygon(br, pts);
+                    }
+
+                    DrawBand(cx1, bandW, 1.0f);
+                    DrawBand(cx2, bandW * 0.42f, 0.85f);
+                }
+                finally { g.Restore(st); }
+            }
+            else if (string.Equals(el.FlareEffect, "CornerSparkle", StringComparison.OrdinalIgnoreCase))
+            {
+                // Twinkling 4-point star flares at top-left and bottom-right corners
+                void DrawStar(float sx, float sy, double localPhase, float maxR)
+                {
+                    if (localPhase <= 0.0 || localPhase >= 1.0) return;
+                    double env = Math.Sin(localPhase * Math.PI);
+                    float a = (float)(effAlpha * env);
+                    float r = (float)(maxR * (0.45 + 0.55 * env));
+                    if (a <= 0.01f || r < 4f) return;
+
+                    using (var gp = new GraphicsPath())
+                    {
+                        gp.AddEllipse(sx - r * 0.7f, sy - r * 0.7f, r * 1.4f, r * 1.4f);
+                        using var pgb = new PathGradientBrush(gp)
+                        {
+                            CenterPoint = new PointF(sx, sy),
+                            CenterColor = System.Drawing.Color.FromArgb((int)(230 * a), 255, 255, 255),
+                            SurroundColors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                        };
+                        g.FillPath(pgb, gp);
+                    }
+
+                    // Horizontal & vertical star rays
+                    var hRect = new RectangleF(sx - r * 1.35f, sy - 2f, r * 2.7f, 4f);
+                    using (var hBr = new System.Drawing.Drawing2D.LinearGradientBrush(hRect, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent, LinearGradientMode.Horizontal))
+                    {
+                        hBr.InterpolationColors = new ColorBlend(3)
+                        {
+                            Positions = new[] { 0f, 0.5f, 1f },
+                            Colors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B), System.Drawing.Color.FromArgb((int)(245 * a), 255, 255, 255), System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                        };
+                        g.FillRectangle(hBr, hRect);
+                    }
+                    var vRect = new RectangleF(sx - 2f, sy - r * 1.1f, 4f, r * 2.2f);
+                    using (var vBr = new System.Drawing.Drawing2D.LinearGradientBrush(vRect, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent, LinearGradientMode.Vertical))
+                    {
+                        vBr.InterpolationColors = new ColorBlend(3)
+                        {
+                            Positions = new[] { 0f, 0.5f, 1f },
+                            Colors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B), System.Drawing.Color.FromArgb((int)(245 * a), 255, 255, 255), System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                        };
+                        g.FillRectangle(vBr, vRect);
+                    }
+                }
+
+                float inset = Math.Min((float)el.CornerRadius * 0.35f, 10f);
+                float maxR = Math.Clamp(Math.Min(rect.Height * 0.5f, 30f), 16f, 30f);
+                DrawStar(rect.Left + inset + 2f, rect.Top + inset + 2f, phase / 0.72, maxR);
+                DrawStar(rect.Right - inset - 2f, rect.Bottom - inset - 2f, (phase - 0.28) / 0.72, maxR * 0.85f);
+            }
+            else if (string.Equals(el.FlareEffect, "ShimmerWave", StringComparison.OrdinalIgnoreCase))
+            {
+                // Soft luminous horizontal wave gliding continuously across the box
+                var st = g.Save();
+                try
+                {
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    float waveW = Math.Clamp(rect.Width * 0.65f, 120f, 640f);
+                    float cx = (float)(rect.Left - waveW * 0.5f + (rect.Width + waveW) * phase);
+                    float cy = rect.Top + rect.Height * 0.5f;
+                    float ry = Math.Max(rect.Height * 0.85f, 40f);
+                    using var gp = new GraphicsPath();
+                    gp.AddEllipse(cx - waveW * 0.5f, cy - ry, waveW, ry * 2f);
+                    using var pgb = new PathGradientBrush(gp)
+                    {
+                        CenterPoint = new PointF(cx, cy),
+                        CenterColor = System.Drawing.Color.FromArgb((int)(145 * effAlpha), fc.R, fc.G, fc.B),
+                        SurroundColors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                    };
+                    g.FillPath(pgb, gp);
+                }
+                finally { g.Restore(st); }
+            }
         }
 
         private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null, int gifFrameIndex = -1, double? flarePhaseOverride = null)
@@ -1589,8 +1838,124 @@ namespace DecklinkSwitcher
                 return;
             }
 
+            if (string.Equals(el.Kind, "Triangle", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(el.Kind, "Star", StringComparison.OrdinalIgnoreCase))
+            {
+                using var shapePath = new GraphicsPath();
+                if (string.Equals(el.Kind, "Triangle", StringComparison.OrdinalIgnoreCase))
+                {
+                    shapePath.AddPolygon(new[]
+                    {
+                        new PointF(x + w * 0.5f, y),
+                        new PointF(x + w, y + h),
+                        new PointF(x, y + h)
+                    });
+                }
+                else
+                {
+                    // 5-point broadcast star
+                    var pts = new PointF[10];
+                    float cxS = x + w * 0.5f, cyS = y + h * 0.5f;
+                    float rxOuter = w * 0.5f, ryOuter = h * 0.5f;
+                    float rxInner = rxOuter * 0.40f, ryInner = ryOuter * 0.40f;
+                    for (int i = 0; i < 10; i++)
+                    {
+                        double ang = -Math.PI * 0.5 + i * Math.PI / 5.0;
+                        float rx = (i % 2 == 0) ? rxOuter : rxInner;
+                        float ry = (i % 2 == 0) ? ryOuter : ryInner;
+                        pts[i] = new PointF(cxS + (float)(Math.Cos(ang) * rx), cyS + (float)(Math.Sin(ang) * ry));
+                    }
+                    shapePath.AddPolygon(pts);
+                }
+
+                if (!string.IsNullOrWhiteSpace(fillHex))
+                {
+                    var c1 = ParseColor(fillHex, System.Drawing.Color.FromArgb(245, 158, 11), alpha);
+                    if (!string.IsNullOrWhiteSpace(gradHex))
+                    {
+                        var c2 = ParseColor(gradHex, c1, alpha);
+                        using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
+                        g.FillPath(brush, shapePath);
+                    }
+                    else
+                    {
+                        using var brush = new SolidBrush(c1);
+                        g.FillPath(brush, shapePath);
+                    }
+                }
+                if (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex))
+                {
+                    var bc = ParseColor(borderHex, System.Drawing.Color.White, alpha);
+                    using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20)) { LineJoin = LineJoin.Round };
+                    g.DrawPath(pen, shapePath);
+                }
+                if (el.HasFlare)
+                    DrawFlareOverlay(g, el, shapePath, rect, flarePhaseOverride, alpha);
+                return;
+            }
+
+            if (string.Equals(el.Kind, "ProgressBar", StringComparison.OrdinalIgnoreCase))
+            {
+                double pct = Math.Clamp(el.ProgressPercent, 0, 100);
+                if (!string.IsNullOrWhiteSpace(el.Text))
+                {
+                    string resolvedPct = page != null ? LocalCgDataBinder.ResolveText(page, el.Text) : el.Text;
+                    string cleaned = resolvedPct.Replace("%", "").Trim();
+                    if (double.TryParse(cleaned, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double parsedPct))
+                        pct = Math.Clamp(parsedPct, 0, 100);
+                }
+
+                float cr = (float)Math.Clamp(el.CornerRadius, 0, Math.Min(w, h) / 2f);
+                using var trackPath = BuildRoundedRectPath(rect, cr);
+                var trackCol = ParseColor(string.IsNullOrWhiteSpace(fillHex) ? "#1E293B" : fillHex, System.Drawing.Color.FromArgb(30, 41, 59), alpha);
+                using (var trackBr = new SolidBrush(trackCol))
+                    g.FillPath(trackBr, trackPath);
+
+                float fillW = (float)(w * (pct / 100.0));
+                if (fillW > 2f)
+                {
+                    var fillRect = new RectangleF(x, y, fillW, h);
+                    using var fillPath = BuildRoundedRectPath(fillRect, Math.Min(cr, fillW * 0.5f));
+                    var barC1 = ParseColor(string.IsNullOrWhiteSpace(borderHex) ? "#22C55E" : borderHex, System.Drawing.Color.FromArgb(34, 197, 94), alpha);
+                    if (!string.IsNullOrWhiteSpace(gradHex))
+                    {
+                        var barC2 = ParseColor(gradHex, barC1, alpha);
+                        using var barBr = new System.Drawing.Drawing2D.LinearGradientBrush(fillRect, barC1, barC2, LinearGradientMode.Horizontal);
+                        g.FillPath(barBr, fillPath);
+                    }
+                    else
+                    {
+                        using var barBr = new SolidBrush(barC1);
+                        g.FillPath(barBr, fillPath);
+                    }
+                    if (el.HasFlare)
+                        DrawFlareOverlay(g, el, fillPath, fillRect, flarePhaseOverride, alpha);
+                }
+
+                if (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex))
+                {
+                    var bc = ParseColor(borderHex, System.Drawing.Color.White, alpha);
+                    using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20));
+                    g.DrawPath(pen, trackPath);
+                }
+
+                if (el.ProgressShowPercent)
+                {
+                    string lbl = $"{Math.Round(pct)}%";
+                    float fsz = (float)Math.Clamp(Math.Min(el.FontSize > 0 ? el.FontSize : 24, h * 0.68f), 10, 120);
+                    string fam = LocalCgBrandKitStore.ResolveFont(el.FontFamily);
+                    using var fnt = new Font(fam, fsz, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+                    using var sfP = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    var tc = ParseColor(textHex, System.Drawing.Color.White, alpha);
+                    using var tb = new SolidBrush(tc);
+                    g.DrawString(lbl, fnt, tb, rect, sfP);
+                }
+                return;
+            }
+
             if (string.Equals(el.Kind, "Rect", StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrWhiteSpace(fillHex) && (el.Kind == "Text" || el.Kind == "Clock")))
+                string.Equals(el.Kind, "Badge", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(fillHex) && (el.Kind == "Text" || el.Kind == "Clock" || el.Kind == "Timer")))
             {
                 if (!string.IsNullOrWhiteSpace(fillHex) || (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex)))
                 {
@@ -1687,11 +2052,31 @@ namespace DecklinkSwitcher
                 }
             }
             else if (string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase))
+                     string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(el.Kind, "Timer", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(el.Kind, "Badge", StringComparison.OrdinalIgnoreCase))
             {
                 string content = string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)
                     ? FormatClock(el.ClockFormat)
-                    : (overrideText ?? el.Text ?? "");
+                    : string.Equals(el.Kind, "Timer", StringComparison.OrdinalIgnoreCase)
+                        ? FormatTimer(el)
+                        : (overrideText ?? el.Text ?? "");
+
+                // For Badge elements, draw a glowing indicator dot on the left and offset text cleanly
+                if (string.Equals(el.Kind, "Badge", StringComparison.OrdinalIgnoreCase))
+                {
+                    float dotD = Math.Clamp(h * 0.34f, 8f, 24f);
+                    float dotPad = Math.Max(12f, h * 0.28f);
+                    float dotX = x + dotPad;
+                    float dotY = y + (h - dotD) * 0.5f;
+                    var dotCol = ParseColor(textHex, System.Drawing.Color.White, alpha);
+                    using (var dotGlow = new SolidBrush(System.Drawing.Color.FromArgb(alpha / 3, dotCol.R, dotCol.G, dotCol.B)))
+                        g.FillEllipse(dotGlow, dotX - 4f, dotY - 4f, dotD + 8f, dotD + 8f);
+                    using (var dotBr = new SolidBrush(dotCol))
+                        g.FillEllipse(dotBr, dotX, dotY, dotD, dotD);
+                    float textLeft = dotPad + dotD + Math.Max(8f, h * 0.18f);
+                    rect = new RectangleF(x + textLeft, y, Math.Max(8f, w - textLeft - 8f), h);
+                }
 
                 if (!string.IsNullOrWhiteSpace(content))
                 {
@@ -1915,6 +2300,34 @@ namespace DecklinkSwitcher
         {
             try { return DateTime.Now.ToString(string.IsNullOrWhiteSpace(fmt) ? "HH:mm:ss" : fmt); }
             catch { return DateTime.Now.ToString("HH:mm:ss"); }
+        }
+
+        private static string FormatTimer(CgElement el)
+        {
+            int dur = Math.Clamp(el.TimerDurationSec, 0, 86400);
+            if (el.TimerAnchorUtcTicks <= 0)
+                el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks;
+
+            int displaySec;
+            if (el.TimerCountUp)
+            {
+                int elapsed = el.TimerRunning
+                    ? Math.Max(0, (int)((DateTime.UtcNow.Ticks - el.TimerAnchorUtcTicks) / TimeSpan.TicksPerSecond))
+                    : dur;
+                displaySec = elapsed;
+            }
+            else
+            {
+                int remaining = el.TimerRunning
+                    ? Math.Max(0, dur - (int)((DateTime.UtcNow.Ticks - el.TimerAnchorUtcTicks) / TimeSpan.TicksPerSecond))
+                    : dur;
+                displaySec = remaining;
+            }
+
+            var ts = TimeSpan.FromSeconds(displaySec);
+            return ts.TotalHours >= 1.0
+                ? $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}"
+                : $"{ts.Minutes:00}:{ts.Seconds:00}";
         }
 
         private static System.Drawing.Color ParseColor(string? hex, System.Drawing.Color fallback, int alpha)
@@ -2330,9 +2743,14 @@ namespace DecklinkSwitcher
             addStack.Children.Add(Btn("+ Text", 29, 78, 216, (_, __) => AddElement("Text"), "Add a Text element (supports {{Field}} data placeholders and --- slides)"));
             addStack.Children.Add(Btn("+ Box", 14, 116, 144, (_, __) => AddElement("Rect"), "Add a Rectangle / Rounded Box shape"));
             addStack.Children.Add(Btn("+ Ellipse", 14, 116, 144, (_, __) => AddElement("Ellipse"), "Add a Circle / Ellipse shape"));
+            addStack.Children.Add(Btn("+ Triangle", 14, 116, 144, (_, __) => AddElement("Triangle"), "Add a Triangle / Pointer shape (rotatable)"));
+            addStack.Children.Add(Btn("+ Star", 180, 83, 9, (_, __) => AddElement("Star"), "Add a 5-point broadcast Star shape"));
             addStack.Children.Add(Btn("+ Line", 14, 116, 144, (_, __) => AddElement("Line"), "Add a horizontal Line / Divider"));
-            addStack.Children.Add(Btn("+ Image", 124, 58, 237, (_, __) => AddImageElement(), "Add an Image / Logo element (file path, URL, {{Photo}}, or Brand Logo)"));
+            addStack.Children.Add(Btn("+ Badge", 185, 28, 28, (_, __) => AddElement("Badge"), "Add a TV Live Badge pill (e.g. ● LIVE, BREAKING)"));
+            addStack.Children.Add(Btn("+ Bar", 21, 128, 61, (_, __) => AddElement("ProgressBar"), "Add a Progress / Poll Meter bar (0-100%, supports {{Field}})"));
+            addStack.Children.Add(Btn("+ Image", 124, 58, 237, (_, __) => AddImageElement(), "Add an Image / Animated GIF / Logo element"));
             addStack.Children.Add(Btn("+ Clock", 217, 119, 6, (_, __) => AddElement("Clock"), "Add a live ticking Clock element"));
+            addStack.Children.Add(Btn("+ Timer", 217, 119, 6, (_, __) => AddElement("Timer"), "Add a live Countdown / Stopwatch Timer element"));
             DockPanel.SetDock(addStack, Dock.Top);
             leftDock.Children.Add(addStack);
 
@@ -2665,7 +3083,20 @@ namespace DecklinkSwitcher
             for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
             {
                 var el = CurrentPage.Elements[i];
-                string icon = el.Kind == "Rect" ? "▭" : el.Kind == "Image" ? "🖼" : el.Kind == "Clock" ? "🕒" : "T";
+                string icon = el.Kind switch
+                {
+                    "Rect" => "▭",
+                    "Ellipse" => "◯",
+                    "Triangle" => "▲",
+                    "Star" => "★",
+                    "Line" => "━",
+                    "Badge" => "●",
+                    "ProgressBar" => "▬",
+                    "Image" => "🖼",
+                    "Clock" => "🕒",
+                    "Timer" => "⏱",
+                    _ => "T"
+                };
                 string pin = (CurrentPage.IsScrollingPage && el.StayStaticOnRoller) ? "  📌" : "";
                 string vis = el.Visible ? "" : " (hidden)";
                 _lstLayers.Items.Add(new ListBoxItem
@@ -3988,8 +4419,14 @@ namespace DecklinkSwitcher
                 }
                 AddMi("+  Add Text", () => AddElement("Text"));
                 AddMi("+  Add Box", () => AddElement("Rect"));
-                AddMi("+  Add Image...", AddImageElement);
+                AddMi("+  Add Ellipse", () => AddElement("Ellipse"));
+                AddMi("+  Add Triangle", () => AddElement("Triangle"));
+                AddMi("+  Add Star", () => AddElement("Star"));
+                AddMi("+  Add Live Badge", () => AddElement("Badge"));
+                AddMi("+  Add Progress Bar", () => AddElement("ProgressBar"));
+                AddMi("+  Add Image / GIF...", AddImageElement);
                 AddMi("+  Add Clock", () => AddElement("Clock"));
+                AddMi("+  Add Timer", () => AddElement("Timer"));
                 AddSep();
                 AddMi("☑  Select All (Ctrl+A)", SelectAllElements);
                 AddMi("▶  Test Animation", RunTestAnimation);
@@ -4835,6 +5272,62 @@ namespace DecklinkSwitcher
             }
             else if (el.Kind == "Clock")
                 AddTextRow("Format:", el.ClockFormat, v => el.ClockFormat = v);
+            else if (el.Kind == "Badge")
+                AddTextRow("Badge Txt:", el.Text, v => el.Text = v);
+            else if (el.Kind == "Timer")
+            {
+                AddNumericRow("Seconds:", el.TimerDurationSec, 0, 86400, 10, d =>
+                {
+                    el.TimerDurationSec = Math.Clamp((int)Math.Round(d), 0, 86400);
+                    el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks;
+                }, "Starting duration in seconds (e.g. 300 = 05:00)");
+                var chkUp = new CheckBox { Content = "Count Up (Stopwatch)", IsChecked = el.TimerCountUp, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 0, 5) };
+                chkUp.Checked += (_, __) => { el.TimerCountUp = true; el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks; RefreshAll(true); };
+                chkUp.Unchecked += (_, __) => { el.TimerCountUp = false; el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks; RefreshAll(true); };
+                _inspectorPanel.Children.Add(chkUp);
+                var timerBtnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+                var btnTimerToggle = new Button
+                {
+                    Content = el.TimerRunning ? "⏸ Pause" : "▶ Start",
+                    Height = 24, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(0, 0, 4, 0),
+                    FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                    Background = new SolidColorBrush(el.TimerRunning ? System.Windows.Media.Color.FromRgb(217, 119, 6) : System.Windows.Media.Color.FromRgb(22, 163, 74)),
+                    ToolTip = "Start or pause this live timer"
+                };
+                btnTimerToggle.Click += (_, __) =>
+                {
+                    el.TimerRunning = !el.TimerRunning;
+                    if (el.TimerRunning) el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks;
+                    RefreshAll(true);
+                };
+                var btnTimerReset = new Button
+                {
+                    Content = "↺ Reset",
+                    Height = 24, Padding = new Thickness(8, 0, 8, 0),
+                    FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.White,
+                    BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                    ToolTip = "Reset timer back to starting duration"
+                };
+                btnTimerReset.Click += (_, __) =>
+                {
+                    el.TimerAnchorUtcTicks = DateTime.UtcNow.Ticks;
+                    RefreshAll(true);
+                };
+                timerBtnRow.Children.Add(btnTimerToggle);
+                timerBtnRow.Children.Add(btnTimerReset);
+                _inspectorPanel.Children.Add(timerBtnRow);
+            }
+            else if (el.Kind == "ProgressBar")
+            {
+                AddNumericRow("Value %:", el.ProgressPercent, 0, 100, 5, d => el.ProgressPercent = Math.Clamp(d, 0, 100), "Filled progress bar percentage (0% – 100%)");
+                AddTextRow("Data Col:", el.Text, v => el.Text = v);
+                var chkPct = new CheckBox { Content = "Show Percentage Label", IsChecked = el.ProgressShowPercent, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 0, 5) };
+                chkPct.Checked += (_, __) => { el.ProgressShowPercent = true; RefreshAll(true); };
+                chkPct.Unchecked += (_, __) => { el.ProgressShowPercent = false; RefreshAll(true); };
+                _inspectorPanel.Children.Add(chkPct);
+            }
             else if (el.Kind == "Image")
             {
                 AddTextRow("Img/URL:", el.ImagePath, v => el.ImagePath = v);
@@ -4893,7 +5386,7 @@ namespace DecklinkSwitcher
                 _inspectorPanel.Children.Add(alignGrid1);
             }
 
-            if (el.Kind == "Text" || el.Kind == "Clock")
+            if (el.Kind == "Text" || el.Kind == "Clock" || el.Kind == "Timer" || el.Kind == "Badge")
             {
                 AddHeader("TYPOGRAPHY");
                 var cmbFont = new ComboBox
@@ -5048,12 +5541,12 @@ namespace DecklinkSwitcher
             _inspectorPanel.Children.Add(txtOpLabel);
             _inspectorPanel.Children.Add(sldOp);
 
-            if (el.Kind == "Rect" || el.Kind == "Ellipse" || el.Kind == "Text" || el.Kind == "Clock")
+            if (el.Kind == "Rect" || el.Kind == "Ellipse" || el.Kind == "Triangle" || el.Kind == "Star" || el.Kind == "Badge" || el.Kind == "ProgressBar" || el.Kind == "Text" || el.Kind == "Clock" || el.Kind == "Timer")
             {
                 AddHeader("FLARE / SHEEN");
                 var flareRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
                 flareRow.Children.Add(new TextBlock { Text = "Flare:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
-                var cmbFlare = new ComboBox { Height = 24, FontSize = 11, ToolTip = "Animated broadcast light flare on this box (Sheen = diagonal sweep, EdgeGlint = border star flare, PulseGlow = soft pulse)" };
+                var cmbFlare = new ComboBox { Height = 24, FontSize = 11, ToolTip = "Animated broadcast flare/glow on this box (Sheen, DualSheen, EdgeGlint, CornerSparkle, PulseGlow, OuterGlow, NeonBorder, ShimmerWave)" };
                 foreach (var ft in CgElement.FlareEffectTypes) cmbFlare.Items.Add(ft);
                 string curFlare = string.IsNullOrWhiteSpace(el.FlareEffect) ? "None" : el.FlareEffect;
                 cmbFlare.SelectedItem = cmbFlare.Items.Contains(curFlare) ? curFlare : "None";
@@ -5355,7 +5848,7 @@ namespace DecklinkSwitcher
 
         private void AddElement(string kind)
         {
-            bool isShape = kind == "Rect" || kind == "Ellipse";
+            bool isShape = kind == "Rect" || kind == "Ellipse" || kind == "Triangle" || kind == "Star";
             double spawnX = CurrentPage.IsCrawl && _canvasScroll != null
                 ? Math.Round(Math.Clamp((_canvasScroll.HorizontalOffset / Scale) + 200.0, 40, Math.Max(40, EffectiveDesignWidth - 260)))
                 : 200;
@@ -5368,12 +5861,41 @@ namespace DecklinkSwitcher
                 Name = $"{kind} {CurrentPage.Elements.Count + 1}",
                 X = spawnX,
                 Y = spawnY,
-                W = kind == "Clock" ? 260 : (kind == "Ellipse" ? 180 : 520),
-                H = kind == "Line" ? 12 : (kind == "Ellipse" ? 180 : (kind == "Rect" ? 120 : 80)),
-                Text = kind == "Text" ? "New Title Text" : "",
-                FillHex = isShape ? "#1E293B" : (kind == "Line" ? "#38BDF8" : ""),
-                BorderHex = "#38BDF8",
-                BorderWidth = isShape ? 2 : (kind == "Line" ? 4 : 0)
+                W = kind switch
+                {
+                    "Clock" or "Timer" => 260,
+                    "Badge" => 170,
+                    "Ellipse" or "Triangle" or "Star" => 180,
+                    "ProgressBar" => 460,
+                    _ => 520
+                },
+                H = kind switch
+                {
+                    "Line" => 12,
+                    "Badge" => 52,
+                    "ProgressBar" => 42,
+                    "Ellipse" or "Triangle" or "Star" => 180,
+                    "Rect" => 120,
+                    _ => 80
+                },
+                Text = kind == "Text" ? "New Title Text" : (kind == "Badge" ? "LIVE" : ""),
+                FillHex = kind switch
+                {
+                    "Badge" => "#DC2626",
+                    "Star" => "#F59E0B",
+                    "Triangle" => "#0284C7",
+                    "ProgressBar" => "#1E293B",
+                    "Line" => "#38BDF8",
+                    "Timer" => "#0F172A",
+                    _ => isShape ? "#1E293B" : ""
+                },
+                GradientHex = kind == "Badge" ? "#991B1B" : (kind == "ProgressBar" ? "#38BDF8" : ""),
+                BorderHex = kind == "ProgressBar" ? "#22C55E" : "#38BDF8",
+                BorderWidth = isShape ? 2 : (kind == "Line" ? 4 : 0),
+                CornerRadius = kind == "Badge" ? 26 : (kind == "ProgressBar" ? 18 : 10),
+                FontSize = kind == "Badge" ? 26 : (kind == "ProgressBar" ? 22 : 42),
+                TextAlign = kind == "Badge" ? "Left" : "Left",
+                TimerAnchorUtcTicks = kind == "Timer" ? DateTime.UtcNow.Ticks : 0
             };
             CurrentPage.Elements.Add(el);
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
