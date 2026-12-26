@@ -483,10 +483,12 @@ namespace DecklinkSwitcher
             {
                 double remaining = targetMs - sw.Elapsed.TotalMilliseconds;
                 if (remaining <= 0) break;
-                if (remaining > 2.0)
+                if (remaining > 2.5)
+                    Thread.Sleep(Math.Max(1, (int)(remaining - 1.5)));
+                else if (remaining > 0.8)
                     Thread.Sleep(1);
                 else
-                    Thread.SpinWait(200);
+                    Thread.Yield();
             }
         }
 

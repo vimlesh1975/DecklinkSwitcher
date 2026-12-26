@@ -7883,7 +7883,7 @@ namespace DecklinkSwitcher
             return frame;
         }
 
-        private void UpdatePgmPreviewSynthetic() => SourceManager.UpdatePgmPreviewSynthetic(this);
+        private void UpdatePgmPreviewSynthetic(bool force = true) => SourceManager.UpdatePgmPreviewSynthetic(this, force);
 
 
         private void UpdateMiniPreviewsSynthetic()
@@ -8047,10 +8047,31 @@ namespace DecklinkSwitcher
                     }
                     catch { }
 
-                    nextTick += ticksPerFrame;
-                    if (Stopwatch.GetTimestamp() - nextTick > Stopwatch.Frequency * 0.5)
+                    bool anyActiveScreen = (_activeSourceType == 4 && _activeScreen != null);
+                    if (!anyActiveScreen)
+                    {
+                        for (int si = 0; si < DynamicScreens.Count; si++)
+                        {
+                            if (IsSourceUsedInComposite(DynamicScreens[si].DisplayName))
+                            {
+                                anyActiveScreen = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!anyActiveScreen)
+                    {
+                        Thread.Sleep(40);
                         nextTick = Stopwatch.GetTimestamp();
-                    WaitUntilNextFrameTick((long)nextTick);
+                    }
+                    else
+                    {
+                        nextTick += ticksPerFrame;
+                        if (Stopwatch.GetTimestamp() - nextTick > Stopwatch.Frequency * 0.5)
+                            nextTick = Stopwatch.GetTimestamp();
+                        WaitUntilNextFrameTick((long)nextTick);
+                    }
                 }
             }, TaskCreationOptions.LongRunning);
         }
@@ -8239,8 +8260,8 @@ namespace DecklinkSwitcher
                             }
                             else
                             {
-                                // Keep _latestPgmFrame fresh for streaming loop
-                                UpdatePgmPreviewSynthetic();
+                                // Keep _latestPgmFrame fresh without redrawing static Color Bars / Matte every frame
+                                UpdatePgmPreviewSynthetic(force: false);
                                 if (++compositeThumbTick >= 15)
                                 {
                                     compositeThumbTick = 0;
@@ -8259,90 +8280,93 @@ namespace DecklinkSwitcher
                                 IntPtr modifiedAudioBuffer = MainWindow.MixAudio(audioSampleCount, MainWindow.ActiveSourceType, MainWindow.ActiveInputName, "synthetic-software-output");
                                 if (modifiedAudioBuffer != IntPtr.Zero)
                                 {
-                                    byte[] uyvyBytes = null;
-                                    if (_activeSourceType == 6 && LatestYouTubeUyvy != null)
+                                    byte[]? uyvyBytes = null;
+                                    if (OutputManager.HasAnyActiveVideoOutput())
                                     {
-                                        lock (MainWindow._pgmLock)
+                                        if (_activeSourceType == 6 && LatestYouTubeUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestYouTubeUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestYouTubeUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 11 && LatestSrtUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 11 && LatestSrtUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestSrtUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestSrtUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 12 && LatestReplayUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 12 && LatestReplayUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestReplayUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestReplayUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 13 && LatestSpout2Uyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 13 && LatestSpout2Uyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestSpout2Uyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestSpout2Uyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 14 && LatestOmtUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 14 && LatestOmtUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestOmtUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestOmtUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 8 && LatestNdiUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 8 && LatestNdiUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestNdiUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestNdiUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 7 && LatestHtmlSourceUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 7 && LatestHtmlSourceUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestHtmlSourceUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestHtmlSourceUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 9 && LatestCompositeUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 9 && LatestCompositeUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestCompositeUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestCompositeUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 10 && LatestExtraSourceUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 10 && LatestExtraSourceUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestExtraSourceUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestExtraSourceUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 3 && LatestMediaCompositeUyvy != null)
-                                    {
-                                        lock (MainWindow._pgmLock)
+                                        else if (_activeSourceType == 3 && LatestMediaCompositeUyvy != null)
                                         {
-                                            uyvyBytes = (byte[])LatestMediaCompositeUyvy.Clone();
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                uyvyBytes = (byte[])LatestMediaCompositeUyvy.Clone();
+                                            }
                                         }
-                                    }
-                                    else if (_activeSourceType == 1 || _activeSourceType == 2)
-                                    {
-                                        uyvyBytes = BuildSyntheticUyvy1080(_activeSourceType);
-                                    }
-                                    else
-                                    {
-                                        lock (MainWindow._pgmLock) 
-                                        { 
-                                            if (_latestPgmFrame != null && _latestPgmFrame.Length == 1920 * 1080 * 4) uyvyBytes = ConvertBgra1080ToUyvy1080(_latestPgmFrame);
-                                            else if (_latestPgmFrame != null) uyvyBytes = ConvertBgraToUyvy1080(_latestPgmFrame); 
+                                        else if (_activeSourceType == 1 || _activeSourceType == 2)
+                                        {
+                                            uyvyBytes = BuildSyntheticUyvy1080(_activeSourceType);
                                         }
+                                        else
+                                        {
+                                            lock (MainWindow._pgmLock)
+                                            {
+                                                if (_latestPgmFrame != null && _latestPgmFrame.Length == 1920 * 1080 * 4) uyvyBytes = ConvertBgra1080ToUyvy1080(_latestPgmFrame);
+                                                else if (_latestPgmFrame != null) uyvyBytes = ConvertBgraToUyvy1080(_latestPgmFrame);
+                                            }
+                                        }
+                                        ApplyLogoOverlayUyvy(uyvyBytes);
                                     }
-                                    ApplyLogoOverlayUyvy(uyvyBytes);
                                     OutputProgramAudioAndVideo(modifiedAudioBuffer, audioSampleCount, uyvyBytes);
                                     System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
                                 }

@@ -334,15 +334,7 @@ namespace DecklinkSwitcher
                     if (now - nextTick > Stopwatch.Frequency * 0.5)
                         nextTick = now;
 
-                    while (!token.IsCancellationRequested && _isRunning)
-                    {
-                        long remaining = (long)nextTick - Stopwatch.GetTimestamp();
-                        if (remaining <= 0) break;
-                        double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
-                        if (remainingMs > 16.5) Thread.Sleep(1);
-                        else if (remainingMs > 0.5) Thread.Yield();
-                        else Thread.SpinWait(50);
-                    }
+                    SourceManager.WaitUntilNextFrameTick((long)nextTick, token);
                 }
             }
             catch (Exception ex)

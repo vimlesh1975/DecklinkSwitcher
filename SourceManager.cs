@@ -262,12 +262,19 @@ namespace DecklinkSwitcher
                 long remaining = nextTick - Stopwatch.GetTimestamp();
                 if (remaining <= 0) break;
                 double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
-                if (remainingMs > 2.0)
+                if (remainingMs > 2.5)
+                {
+                    int sleepMs = Math.Max(1, (int)(remainingMs - 1.5));
+                    Thread.Sleep(sleepMs);
+                }
+                else if (remainingMs > 0.8)
+                {
                     Thread.Sleep(1);
-                else if (remainingMs > 0.5)
-                    Thread.Yield();
+                }
                 else
-                    Thread.SpinWait(50);
+                {
+                    Thread.Yield();
+                }
             }
         }
 
@@ -390,13 +397,53 @@ namespace DecklinkSwitcher
             });
         }
 
-        public static void UpdatePgmPreviewSynthetic(MainWindow main)
+        private static byte[]? _cachedSynthPreview480;
+        private static int _lastSynthPreviewType = -1;
+        private static int _lastSynthMatteRgb = -1;
+        private static long _lastSynthPushTick = 0;
+
+        public static void UpdatePgmPreviewSynthetic(MainWindow main, bool forceRedraw = false)
         {
             if (main._activeSourceType == 0 || main._bmpOutput == null) return;
 
-            byte[] pixels = new byte[480 * 270 * 4];
+            int srcType = main._activeSourceType;
+            if (srcType == 3 || srcType == 4 || srcType == 5 || srcType == 6 || srcType == 7 || srcType == 8 || srcType == 11 || srcType == 12 || srcType == 13 || srcType == 14)
+            {
+                _lastSynthPreviewType = srcType;
+                return;
+            }
 
-            if (main._activeSourceType == 2)
+            if (srcType == 1 || srcType == 2)
+            {
+                int matteRgb = (MainWindow.MatteR << 16) | (MainWindow.MatteG << 8) | MainWindow.MatteB;
+                long nowTick = Environment.TickCount64;
+                // Static Color Bars / Matte don't need 25-60fps redraws; skip unless changed or forced (or 1s heartbeat)
+                if (!forceRedraw && _lastSynthPreviewType == srcType &&
+                    (srcType != 2 || _lastSynthMatteRgb == matteRgb) &&
+                    (nowTick - _lastSynthPushTick) < 1000)
+                {
+                    return;
+                }
+                _lastSynthPreviewType = srcType;
+                _lastSynthMatteRgb = matteRgb;
+                _lastSynthPushTick = nowTick;
+            }
+            else if (srcType == 10)
+            {
+                var ex = MainWindow._activeExtraSource;
+                if (ex == null || (ex.Config.Kind != "SlideDeck" && ex.Config.Kind != "Matte" && ex.Config.Kind != "CountdownSlate"))
+                    return;
+                _lastSynthPreviewType = srcType;
+            }
+            else
+            {
+                return;
+            }
+
+            _cachedSynthPreview480 ??= new byte[480 * 270 * 4];
+            byte[] pixels = _cachedSynthPreview480;
+
+            if (srcType == 2)
             {
                 byte r = MainWindow.MatteR, g = MainWindow.MatteG, b = MainWindow.MatteB;
 
@@ -408,18 +455,13 @@ namespace DecklinkSwitcher
                     pixels[i + 3] = 255;
                 }
             }
-            else if (main._activeSourceType == 10)
+            else if (srcType == 10)
             {
                 var ex = MainWindow._activeExtraSource;
-                if (ex == null || (ex.Config.Kind != "SlideDeck" && ex.Config.Kind != "Matte" && ex.Config.Kind != "CountdownSlate"))
-                    return;
+                if (ex == null) return;
                 Buffer.BlockCopy(ex.Preview480, 0, pixels, 0, Math.Min(ex.Preview480.Length, pixels.Length));
             }
-            else if (main._activeSourceType == 3 || main._activeSourceType == 4 || main._activeSourceType == 5 || main._activeSourceType == 6 || main._activeSourceType == 7 || main._activeSourceType == 8 || main._activeSourceType == 11 || main._activeSourceType == 12 || main._activeSourceType == 13 || main._activeSourceType == 14)
-            {
-                return;
-            }
-            else if (main._activeSourceType == 1)
+            else if (srcType == 1)
             {
                 byte[,] colors = new byte[8, 3] {
                     { 255, 255, 255 },

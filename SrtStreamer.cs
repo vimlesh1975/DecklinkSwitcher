@@ -489,18 +489,7 @@ namespace DecklinkSwitcher
                 }
 
                 nextTick += ticksPerFrame;
-                while (!token.IsCancellationRequested && IsStreaming)
-                {
-                    long remaining = (long)nextTick - Stopwatch.GetTimestamp();
-                    if (remaining <= 0) break;
-                    double remainingMs = remaining * 1000.0 / Stopwatch.Frequency;
-                    if (remainingMs > 2.0)
-                        Thread.Sleep(1);
-                    else if (remainingMs > 0.5)
-                        Thread.Yield();
-                    else
-                        Thread.SpinWait(50);
-                }
+                SourceManager.WaitUntilNextFrameTick((long)nextTick, token);
             }
         }
 
