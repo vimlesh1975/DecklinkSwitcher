@@ -29,6 +29,7 @@ namespace DecklinkSwitcher
         public double Y { get; set; } = 820;
         public double W { get; set; } = 720;
         public double H { get; set; } = 110;
+        public double RotationDeg { get; set; } = 0; // -360..360 degrees around element center
 
         // Text / Clock
         public string Text { get; set; } = "Broadcast Headline";
@@ -961,6 +962,18 @@ namespace DecklinkSwitcher
                 bounds = ComputeAutoSizedRect(tg, el, resolved, null);
             }
 
+            if (Math.Abs(el.RotationDeg) > 0.05)
+            {
+                double rad = el.RotationDeg * Math.PI / 180.0;
+                double cos = Math.Abs(Math.Cos(rad));
+                double sin = Math.Abs(Math.Sin(rad));
+                float newW = (float)(bounds.Width * cos + bounds.Height * sin);
+                float newH = (float)(bounds.Width * sin + bounds.Height * cos);
+                float cx = bounds.X + bounds.Width * 0.5f;
+                float cy = bounds.Y + bounds.Height * 0.5f;
+                bounds = new RectangleF(cx - newW * 0.5f, cy - newH * 0.5f, newW, newH);
+            }
+
             int shadowPad = el.DropShadow ? (int)Math.Ceiling(Math.Max(Math.Abs(el.ShadowOffsetX), Math.Abs(el.ShadowOffsetY)) + el.ShadowBlur) : 0;
             int pad = Math.Max(14, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8);
             int ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
@@ -1149,6 +1162,18 @@ namespace DecklinkSwitcher
                 rect = new RectangleF(x, y, w, h);
             }
 
+            GraphicsState? rotState = null;
+            if (Math.Abs(el.RotationDeg) > 0.05)
+            {
+                rotState = g.Save();
+                float cx = x + w * 0.5f;
+                float cy = y + h * 0.5f;
+                g.TranslateTransform(cx, cy);
+                g.RotateTransform((float)el.RotationDeg);
+                g.TranslateTransform(-cx, -cy);
+            }
+            try
+            {
             if (string.Equals(el.Kind, "Ellipse", StringComparison.OrdinalIgnoreCase))
             {
                 if (!string.IsNullOrWhiteSpace(fillHex))
@@ -1373,6 +1398,11 @@ namespace DecklinkSwitcher
                         g.DrawString(content, font, tb, rect, sf);
                     }
                 }
+            }
+            }
+            finally
+            {
+                if (rotState != null) g.Restore(rotState);
             }
         }
 
@@ -2814,6 +2844,8 @@ namespace DecklinkSwitcher
                     StrokeDashArray = new DoubleCollection { 4, 2 },
                     IsHitTestVisible = false
                 };
+                if (Math.Abs(el.RotationDeg) > 0.05)
+                    selRect.RenderTransform = new RotateTransform(el.RotationDeg, rw * 0.5, rh * 0.5);
                 Canvas.SetLeft(selRect, rx);
                 Canvas.SetTop(selRect, ry);
                 _overlayCanvas.Children.Add(selRect);
@@ -3790,8 +3822,11 @@ namespace DecklinkSwitcher
             }
         }
 
-        private Border CreateNumericBox(double initialVal, double min, double max, double step, Action<double> onChange, out TextBox textBox, double width = 0, double height = 24, string? tooltip = null)
+        private Border CreateNumericBox(double initialVal, double min, double max, double step, Action<double> onChange, out TextBox textBox, double width = 0, double height = 24, string? tooltip = null, UIElement? scrubLabel = null, Action? onScrubCommit = null)
         {
+            string tip = string.IsNullOrWhiteSpace(tooltip)
+                ? "Drag left/right to scrub value (Shift = 5×), scroll wheel, or click to type"
+                : tooltip + " (Drag left/right to scrub, Shift = 5×)";
             var border = new Border
             {
                 Height = height,
@@ -3799,7 +3834,7 @@ namespace DecklinkSwitcher
                 BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(3),
-                ToolTip = tooltip
+                ToolTip = tip
             };
             if (width > 0) border.Width = width;
 
@@ -3817,18 +3852,94 @@ namespace DecklinkSwitcher
                 HorizontalContentAlignment = System.Windows.HorizontalAlignment.Right,
                 Background = System.Windows.Media.Brushes.Transparent,
                 Foreground = System.Windows.Media.Brushes.White,
-                BorderThickness = new Thickness(0)
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.SizeWE
             };
             textBox = tb;
 
-            void applyDelta(double delta)
+            void setValue(double target)
             {
-                double cur = double.TryParse(tb.Text.Trim(), out double parsed) ? parsed : initialVal;
-                double next = Math.Clamp(Math.Round(cur + delta), min, max);
+                double next = Math.Clamp(Math.Round(target), min, max);
                 internalUpdate = true;
                 tb.Text = ((int)next).ToString();
                 internalUpdate = false;
                 onChange(next);
+            }
+
+            void applyDelta(double delta)
+            {
+                double cur = double.TryParse(tb.Text.Trim(), out double parsed) ? parsed : initialVal;
+                setValue(cur + delta);
+            }
+
+            // Left/Right horizontal drag scrubbing (Photoshop / After Effects style)
+            bool scrubArmed = false;
+            bool scrubActive = false;
+            System.Windows.Point scrubStartPt = default;
+            double scrubStartVal = initialVal;
+            IInputElement? scrubCaptor = null;
+
+            void StartScrub(UIElement targetEl, MouseButtonEventArgs e, bool immediate)
+            {
+                scrubArmed = true;
+                scrubActive = immediate;
+                scrubStartPt = e.GetPosition(this);
+                scrubStartVal = double.TryParse(tb.Text.Trim(), out double parsed) ? parsed : initialVal;
+                scrubCaptor = targetEl;
+                if (immediate)
+                {
+                    targetEl.CaptureMouse();
+                    e.Handled = true;
+                }
+            }
+
+            void MoveScrub(UIElement targetEl, MouseEventArgs e)
+            {
+                if (!scrubArmed || e.LeftButton != MouseButtonState.Pressed) return;
+                var pt = e.GetPosition(this);
+                double dx = pt.X - scrubStartPt.X;
+                if (!scrubActive)
+                {
+                    if (Math.Abs(dx) < 4.0) return;
+                    scrubActive = true;
+                    targetEl.CaptureMouse();
+                }
+                double mult = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5.0 : 1.0;
+                double deltaSteps = Math.Truncate(dx / 3.0);
+                setValue(scrubStartVal + deltaSteps * step * mult);
+                e.Handled = true;
+            }
+
+            void EndScrub(UIElement targetEl, MouseButtonEventArgs e)
+            {
+                if (!scrubArmed) return;
+                bool wasScrubbing = scrubActive;
+                scrubArmed = false;
+                scrubActive = false;
+                if (scrubCaptor != null && Mouse.Captured == scrubCaptor)
+                    targetEl.ReleaseMouseCapture();
+                scrubCaptor = null;
+                if (wasScrubbing)
+                {
+                    onScrubCommit?.Invoke();
+                    e.Handled = true;
+                }
+            }
+
+            tb.PreviewMouseLeftButtonDown += (_, e) => StartScrub(tb, e, immediate: false);
+            tb.PreviewMouseMove += (_, e) => MoveScrub(tb, e);
+            tb.PreviewMouseLeftButtonUp += (_, e) => EndScrub(tb, e);
+
+            if (scrubLabel != null)
+            {
+                if (scrubLabel is FrameworkElement fe)
+                {
+                    fe.Cursor = Cursors.SizeWE;
+                    fe.ToolTip = tip;
+                }
+                scrubLabel.MouseLeftButtonDown += (_, e) => StartScrub(scrubLabel, e, immediate: true);
+                scrubLabel.MouseMove += (_, e) => MoveScrub(scrubLabel, e);
+                scrubLabel.MouseLeftButtonUp += (_, e) => EndScrub(scrubLabel, e);
             }
 
             tb.PreviewTextInput += (_, e) =>
@@ -3975,15 +4086,15 @@ namespace DecklinkSwitcher
             void AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange)
             {
                 var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-                dp.Children.Add(new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var lblTb = new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
+                dp.Children.Add(lblTb);
                 var numBox = CreateNumericBox(val, min, max, step, d =>
                 {
                     onChange(d);
-                    RenderCanvasPreview();
+                    QueueFastPreviewRender();
                     RedrawSelectionOverlay();
-                    LocalCgStore.SavePages(_pages);
-                    _onPageChanged(CurrentPage, _pageIndex);
-                }, out _, height: 24);
+                    ScheduleLiveCommit();
+                }, out _, height: 24, scrubLabel: lblTb, onScrubCommit: FlushLiveCommit);
                 dp.Children.Add(numBox);
                 _inspectorPanel.Children.Add(dp);
             }
@@ -4379,6 +4490,7 @@ namespace DecklinkSwitcher
             AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => el.Y = d);
             AddNumericRow("Width:", el.W, 16, maxW, 10, d => el.W = Math.Max(16, d));
             AddNumericRow("Height:", el.H, 16, maxH, 10, d => el.H = Math.Max(16, d));
+            AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => el.RotationDeg = Math.Clamp(d, -360, 360));
 
             if (CurrentPage.IsScrollingPage)
             {
