@@ -62,6 +62,16 @@ namespace DecklinkSwitcher
         public double CornerRadius { get; set; } = 10;
         public double Opacity { get; set; } = 1.0; // 0..1
 
+        // Flare / Sheen effect on boxes & shapes
+        public static readonly string[] FlareEffectTypes = { "None", "Sheen", "EdgeGlint", "PulseGlow" };
+        public string FlareEffect { get; set; } = "None"; // "None", "Sheen", "EdgeGlint", "PulseGlow"
+        public string FlareColorHex { get; set; } = "#FFFFFF";
+        public double FlareIntervalSec { get; set; } = 4.0; // seconds per cycle (1..30)
+        public double FlareIntensity { get; set; } = 0.75; // 0.1..1.0
+
+        public bool HasFlare => !string.IsNullOrWhiteSpace(FlareEffect) &&
+                                !string.Equals(FlareEffect, "None", StringComparison.OrdinalIgnoreCase);
+
         // Image
         public string ImagePath { get; set; } = "";
 
@@ -150,6 +160,7 @@ namespace DecklinkSwitcher
             e.Visible &&
             string.Equals(e.Kind, "Image", StringComparison.OrdinalIgnoreCase) &&
             LocalCgGifDecoder.IsAnimatedGif(LocalCgBrandKitStore.ResolveImage(LocalCgDataBinder.ResolveText(this, e.ImagePath ?? ""))));
+        public bool HasFlareEffect => !IsScrollingPage && Elements.Any(e => e.Visible && e.HasFlare);
 
         public CgPage Clone(string? newName = null) => new()
         {
@@ -1127,7 +1138,7 @@ namespace DecklinkSwitcher
             }
         }
 
-        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null, int gifFrameIndex = -1)
+        public static (Bitmap Bitmap, int OriginX, int OriginY) RenderSingleElementTight(CgElement el, string? overrideText = null, CgPage? page = null, int gifFrameIndex = -1, double? flarePhaseOverride = null)
         {
             string? resolved = overrideText != null && page != null ? LocalCgDataBinder.ResolveText(page, overrideText) : overrideText;
             RectangleF bounds = new((float)el.X, (float)el.Y, Math.Max(8f, (float)el.W), Math.Max(8f, (float)el.H));
@@ -1152,7 +1163,8 @@ namespace DecklinkSwitcher
             }
 
             int shadowPad = el.DropShadow ? (int)Math.Ceiling(Math.Max(Math.Abs(el.ShadowOffsetX), Math.Abs(el.ShadowOffsetY)) + el.ShadowBlur) : 0;
-            int pad = Math.Max(14, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8);
+            int flarePad = string.Equals(el.FlareEffect, "EdgeGlint", StringComparison.OrdinalIgnoreCase) ? 32 : 0;
+            int pad = Math.Max(14, Math.Max(flarePad, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8));
             int ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
             int oy = Math.Clamp((int)Math.Floor(bounds.Y) - pad, 0, 1076);
             ox &= ~1; // keep even for UYVY chroma alignment
@@ -1167,7 +1179,7 @@ namespace DecklinkSwitcher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            DrawElement(g, el, -ox, -oy, resolved, null, page, gifFrameIndex);
+            DrawElement(g, el, -ox, -oy, resolved, null, page, gifFrameIndex, flarePhaseOverride);
             return (bmp, ox, oy);
         }
 
@@ -1308,7 +1320,191 @@ namespace DecklinkSwitcher
             return bmp;
         }
 
-        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null, int gifFrameIndex = -1)
+        private static double ResolveLiveFlarePhase(CgElement el)
+        {
+            if (!el.HasFlare) return -1.0;
+            double cycleSec = Math.Clamp(el.FlareIntervalSec > 0 ? el.FlareIntervalSec : 4.0, 1.0, 30.0);
+            double nowSec = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+            double inCycle = nowSec % cycleSec;
+            if (string.Equals(el.FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase))
+                return inCycle / cycleSec;
+            double sweepSec = Math.Min(0.95, cycleSec * 0.65);
+            if (inCycle > sweepSec) return -1.0;
+            return inCycle / sweepSec;
+        }
+
+        private static void DrawFlareOverlay(Graphics g, CgElement el, GraphicsPath clipPath, RectangleF rect, double? flarePhaseOverride, int baseAlpha)
+        {
+            if (!el.HasFlare || rect.Width < 8f || rect.Height < 8f) return;
+            double phase = flarePhaseOverride ?? ResolveLiveFlarePhase(el);
+            if (phase < 0.0 || phase > 1.0) return;
+
+            double intensity = Math.Clamp(el.FlareIntensity > 0 ? el.FlareIntensity : 0.75, 0.1, 1.0);
+            float effAlpha = (float)(intensity * (baseAlpha / 255.0));
+            if (effAlpha <= 0.01f) return;
+
+            string flareHex = LocalCgBrandKitStore.ResolveColor(string.IsNullOrWhiteSpace(el.FlareColorHex) ? "#FFFFFF" : el.FlareColorHex);
+            var fc = ParseColor(flareHex, System.Drawing.Color.White, 255);
+
+            if (string.Equals(el.FlareEffect, "Sheen", StringComparison.OrdinalIgnoreCase))
+            {
+                var st = g.Save();
+                try
+                {
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    // Smooth ease-in-out sweep
+                    double t = phase < 0.5 ? 2.0 * phase * phase : 1.0 - Math.Pow(-2.0 * phase + 2.0, 2.0) / 2.0;
+                    float bandW = Math.Clamp(rect.Width * 0.26f, 44f, 240f);
+                    float skew = Math.Min(rect.Height * 0.45f, 90f);
+                    float startX = rect.Left - bandW - skew;
+                    float endX = rect.Right + bandW + skew;
+                    float cx = (float)(startX + (endX - startX) * t);
+
+                    // Tilted parallelogram for diagonal light sheen
+                    var pts = new[]
+                    {
+                        new PointF(cx - bandW * 0.5f + skew, rect.Top - 4f),
+                        new PointF(cx + bandW * 0.5f + skew, rect.Top - 4f),
+                        new PointF(cx + bandW * 0.5f - skew, rect.Bottom + 4f),
+                        new PointF(cx - bandW * 0.5f - skew, rect.Bottom + 4f)
+                    };
+                    var pStart = new PointF(cx - bandW * 0.52f, rect.Top + rect.Height * 0.5f);
+                    var pEnd = new PointF(cx + bandW * 0.52f, rect.Top + rect.Height * 0.5f);
+                    using var br = new System.Drawing.Drawing2D.LinearGradientBrush(pStart, pEnd, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent);
+                    var cb = new ColorBlend(5)
+                    {
+                        Positions = new[] { 0f, 0.34f, 0.50f, 0.66f, 1f },
+                        Colors = new[]
+                        {
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb((int)(85 * effAlpha), fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb((int)(225 * effAlpha), fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb((int)(85 * effAlpha), fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B)
+                        }
+                    };
+                    br.InterpolationColors = cb;
+                    g.FillPolygon(br, pts);
+
+                    // Crisp narrow specular core highlight
+                    float coreW = Math.Max(8f, bandW * 0.16f);
+                    var corePts = new[]
+                    {
+                        new PointF(cx - coreW * 0.5f + skew, rect.Top - 4f),
+                        new PointF(cx + coreW * 0.5f + skew, rect.Top - 4f),
+                        new PointF(cx + coreW * 0.5f - skew, rect.Bottom + 4f),
+                        new PointF(cx - coreW * 0.5f - skew, rect.Bottom + 4f)
+                    };
+                    using var coreBr = new SolidBrush(System.Drawing.Color.FromArgb((int)(110 * effAlpha), 255, 255, 255));
+                    g.FillPolygon(coreBr, corePts);
+                }
+                finally { g.Restore(st); }
+            }
+            else if (string.Equals(el.FlareEffect, "EdgeGlint", StringComparison.OrdinalIgnoreCase))
+            {
+                double env = Math.Sin(phase * Math.PI); // 0 -> 1 -> 0 smooth fade at ends
+                float a = (float)(effAlpha * env);
+                if (a <= 0.01f) return;
+
+                float margin = Math.Min(rect.Width * 0.06f, 24f);
+                float gx = (float)(rect.Left + margin + (rect.Width - margin * 2f) * phase);
+                float gy = rect.Top + 1.0f;
+
+                // 1. Wide thin horizontal edge streak along top border
+                float streakW = Math.Clamp(rect.Width * 0.45f, 80f, 380f);
+                var streakRect = new RectangleF(gx - streakW * 0.5f, gy - 2.5f, streakW, 5f);
+                using (var sBr = new System.Drawing.Drawing2D.LinearGradientBrush(streakRect, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent, LinearGradientMode.Horizontal))
+                {
+                    sBr.InterpolationColors = new ColorBlend(3)
+                    {
+                        Positions = new[] { 0f, 0.5f, 1f },
+                        Colors = new[]
+                        {
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb((int)(235 * a), fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B)
+                        }
+                    };
+                    g.FillRectangle(sBr, streakRect);
+                }
+
+                // 2. Soft radial hotspot glow
+                float glowR = Math.Clamp(Math.Min(rect.Height * 0.55f, 34f), 14f, 34f);
+                using (var gp = new GraphicsPath())
+                {
+                    gp.AddEllipse(gx - glowR, gy - glowR, glowR * 2f, glowR * 2f);
+                    using var pgb = new PathGradientBrush(gp)
+                    {
+                        CenterPoint = new PointF(gx, gy),
+                        CenterColor = System.Drawing.Color.FromArgb((int)(220 * a), 255, 255, 255),
+                        SurroundColors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                    };
+                    g.FillPath(pgb, gp);
+                }
+
+                // 3. Crisp 4-point broadcast star flare
+                float starH = glowR * 0.9f;
+                var vRect = new RectangleF(gx - 1.5f, gy - starH, 3f, starH * 2f);
+                using (var vBr = new System.Drawing.Drawing2D.LinearGradientBrush(vRect, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent, LinearGradientMode.Vertical))
+                {
+                    vBr.InterpolationColors = new ColorBlend(3)
+                    {
+                        Positions = new[] { 0f, 0.5f, 1f },
+                        Colors = new[]
+                        {
+                            System.Drawing.Color.FromArgb(0, 255, 255, 255),
+                            System.Drawing.Color.FromArgb((int)(240 * a), 255, 255, 255),
+                            System.Drawing.Color.FromArgb(0, 255, 255, 255)
+                        }
+                    };
+                    g.FillRectangle(vBr, vRect);
+                }
+
+                // 4. Subtle counter-moving bottom edge glint
+                float bx = (float)(rect.Right - margin - (rect.Width - margin * 2f) * phase);
+                float by = rect.Bottom - 1.0f;
+                float bStreakW = streakW * 0.7f;
+                var bRect = new RectangleF(bx - bStreakW * 0.5f, by - 2f, bStreakW, 4f);
+                using (var bBr = new System.Drawing.Drawing2D.LinearGradientBrush(bRect, System.Drawing.Color.Transparent, System.Drawing.Color.Transparent, LinearGradientMode.Horizontal))
+                {
+                    bBr.InterpolationColors = new ColorBlend(3)
+                    {
+                        Positions = new[] { 0f, 0.5f, 1f },
+                        Colors = new[]
+                        {
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb((int)(145 * a), fc.R, fc.G, fc.B),
+                            System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B)
+                        }
+                    };
+                    g.FillRectangle(bBr, bRect);
+                }
+            }
+            else if (string.Equals(el.FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase))
+            {
+                double env = 0.5 - 0.5 * Math.Cos(phase * 2.0 * Math.PI);
+                float a = (float)(effAlpha * env);
+                if (a <= 0.01f) return;
+
+                var st = g.Save();
+                try
+                {
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    using var pgb = new PathGradientBrush(clipPath)
+                    {
+                        CenterPoint = new PointF(rect.Left + rect.Width * 0.5f, rect.Top + rect.Height * 0.35f),
+                        CenterColor = System.Drawing.Color.FromArgb((int)(130 * a), fc.R, fc.G, fc.B),
+                        SurroundColors = new[] { System.Drawing.Color.FromArgb(0, fc.R, fc.G, fc.B) }
+                    };
+                    g.FillPath(pgb, clipPath);
+                    using var glowPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb((int)(160 * a), fc.R, fc.G, fc.B), 3f);
+                    g.DrawPath(glowPen, clipPath);
+                }
+                finally { g.Restore(st); }
+            }
+        }
+
+        private static void DrawElement(Graphics g, CgElement el, float offsetX, float offsetY, string? overrideText, float? overrideHeight = null, CgPage? page = null, int gifFrameIndex = -1, double? flarePhaseOverride = null)
         {
             if (page != null && !string.IsNullOrWhiteSpace(el.VisibleWhenColumn) && !LocalCgDataBinder.IsColumnNonEmpty(page, el.VisibleWhenColumn))
                 return;
@@ -1374,6 +1570,12 @@ namespace DecklinkSwitcher
                     using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20));
                     g.DrawEllipse(pen, rect);
                 }
+                if (el.HasFlare)
+                {
+                    using var ep = new GraphicsPath();
+                    ep.AddEllipse(rect);
+                    DrawFlareOverlay(g, el, ep, rect, flarePhaseOverride, alpha);
+                }
                 return;
             }
 
@@ -1390,26 +1592,33 @@ namespace DecklinkSwitcher
             if (string.Equals(el.Kind, "Rect", StringComparison.OrdinalIgnoreCase) ||
                 (!string.IsNullOrWhiteSpace(fillHex) && (el.Kind == "Text" || el.Kind == "Clock")))
             {
-                if (!string.IsNullOrWhiteSpace(fillHex))
+                if (!string.IsNullOrWhiteSpace(fillHex) || (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex)))
                 {
-                    var c1 = ParseColor(fillHex, System.Drawing.Color.FromArgb(15, 23, 42), alpha);
                     using var path = BuildRoundedRectPath(rect, (float)Math.Clamp(el.CornerRadius, 0, Math.Min(w, h) / 2f));
-                    if (!string.IsNullOrWhiteSpace(gradHex))
+                    if (!string.IsNullOrWhiteSpace(fillHex))
                     {
-                        var c2 = ParseColor(gradHex, c1, alpha);
-                        using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
-                        g.FillPath(brush, path);
-                    }
-                    else
-                    {
-                        using var brush = new SolidBrush(c1);
-                        g.FillPath(brush, path);
+                        var c1 = ParseColor(fillHex, System.Drawing.Color.FromArgb(15, 23, 42), alpha);
+                        if (!string.IsNullOrWhiteSpace(gradHex))
+                        {
+                            var c2 = ParseColor(gradHex, c1, alpha);
+                            using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
+                            g.FillPath(brush, path);
+                        }
+                        else
+                        {
+                            using var brush = new SolidBrush(c1);
+                            g.FillPath(brush, path);
+                        }
                     }
                     if (el.BorderWidth > 0.2 && !string.IsNullOrWhiteSpace(borderHex))
                     {
                         var bc = ParseColor(borderHex, System.Drawing.Color.White, alpha);
                         using var pen = new System.Drawing.Pen(bc, (float)Math.Clamp(el.BorderWidth, 0.5, 20));
                         g.DrawPath(pen, path);
+                    }
+                    if (el.HasFlare)
+                    {
+                        DrawFlareOverlay(g, el, path, rect, flarePhaseOverride, alpha);
                     }
                 }
             }
@@ -2714,16 +2923,16 @@ namespace DecklinkSwitcher
 
         private void SyncGifPreviewTimer()
         {
-            bool needGif = _pages.Count > 0 && CurrentPage.HasAnimatedGif;
-            if (needGif)
+            bool needLiveAnim = _pages.Count > 0 && (CurrentPage.HasAnimatedGif || CurrentPage.HasFlareEffect);
+            if (needLiveAnim)
             {
                 if (_gifPreviewTimer == null)
                 {
-                    _gifPreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(66) };
+                    _gifPreviewTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
                     _gifPreviewTimer.Tick += (_, __) =>
                     {
                         if ((_testAnimTimer != null && _testAnimTimer.IsEnabled) || _isDragging || _isResizing || _isMarqueeSelecting) return;
-                        if (_pages.Count == 0 || !CurrentPage.HasAnimatedGif)
+                        if (_pages.Count == 0 || (!CurrentPage.HasAnimatedGif && !CurrentPage.HasFlareEffect))
                         {
                             _gifPreviewTimer?.Stop();
                             return;
@@ -4838,6 +5047,31 @@ namespace DecklinkSwitcher
             sldOp.LostMouseCapture += (_, __) => FlushLiveCommit();
             _inspectorPanel.Children.Add(txtOpLabel);
             _inspectorPanel.Children.Add(sldOp);
+
+            if (el.Kind == "Rect" || el.Kind == "Ellipse" || el.Kind == "Text" || el.Kind == "Clock")
+            {
+                AddHeader("FLARE / SHEEN");
+                var flareRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+                flareRow.Children.Add(new TextBlock { Text = "Flare:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
+                var cmbFlare = new ComboBox { Height = 24, FontSize = 11, ToolTip = "Animated broadcast light flare on this box (Sheen = diagonal sweep, EdgeGlint = border star flare, PulseGlow = soft pulse)" };
+                foreach (var ft in CgElement.FlareEffectTypes) cmbFlare.Items.Add(ft);
+                string curFlare = string.IsNullOrWhiteSpace(el.FlareEffect) ? "None" : el.FlareEffect;
+                cmbFlare.SelectedItem = cmbFlare.Items.Contains(curFlare) ? curFlare : "None";
+                cmbFlare.SelectionChanged += (_, __) =>
+                {
+                    el.FlareEffect = cmbFlare.SelectedItem?.ToString() ?? "None";
+                    RefreshAll(true);
+                };
+                flareRow.Children.Add(cmbFlare);
+                _inspectorPanel.Children.Add(flareRow);
+
+                if (el.HasFlare)
+                {
+                    AddColorRow("Flare Col:", string.IsNullOrWhiteSpace(el.FlareColorHex) ? "#FFFFFF" : el.FlareColorHex, h => el.FlareColorHex = h);
+                    AddNumericRow("Every (s):", el.FlareIntervalSec > 0 ? el.FlareIntervalSec : 4, 1, 30, 1, d => el.FlareIntervalSec = Math.Clamp(d, 1, 30), "Seconds between each flare sweep (1 – 30s)");
+                    AddNumericRow("Bright %:", Math.Round((el.FlareIntensity > 0 ? el.FlareIntensity : 0.75) * 100.0), 10, 100, 5, d => el.FlareIntensity = Math.Clamp(d / 100.0, 0.1, 1.0), "Brightness / intensity of the flare effect (10% – 100%)");
+                }
+            }
 
             int maxW = EffectiveDesignWidth;
             int maxH = EffectiveDesignHeight;

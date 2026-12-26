@@ -625,7 +625,7 @@ namespace DecklinkSwitcher
             layer.IsRoller = false;
             layer.IsCrawl = false;
 
-            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || page.HasAnimatedGif || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
+            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || page.HasAnimatedGif || page.HasFlareEffect || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
             if (usePerElement)
             {
                 // Skip full 1920x1080 GDI+ render & bake; compositor uses tight per-element overlays directly
@@ -635,6 +635,7 @@ namespace DecklinkSwitcher
 
                 var elemLayers = new List<LocalCgElementLayer>();
                 var pendingGifBakes = new List<(LocalCgElementLayer ElemLayer, CgElement SnapshotEl, DecodedGif Gif, PreparedLogoOverlay Frame0Overlay, System.Windows.Media.Imaging.BitmapSource Frame0Preview)>();
+                var pendingFlareBakes = new List<(LocalCgElementLayer ElemLayer, CgElement SnapshotEl, string? TextOverride, PreparedLogoOverlay Frame0Overlay, System.Windows.Media.Imaging.BitmapSource Frame0Preview)>();
                 int gifBakeGen;
                 lock (_gifBakeGenLock)
                 {
@@ -709,6 +710,43 @@ namespace DecklinkSwitcher
                         pendingGifBakes.Add((elemLayer, el.Clone(), animGif, ov0, pv0));
                         continue;
                     }
+                    else if (el.HasFlare)
+                    {
+                        anyLoop = true;
+                        string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
+                            ? el.GetTextSlides()[0]
+                            : null;
+                        // Frame 0 = clean resting frame (no flare) baked immediately (<3ms)
+                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page, flarePhaseOverride: -1.0);
+                        PreparedLogoOverlay ov0;
+                        System.Windows.Media.Imaging.BitmapSource pv0;
+                        using (ebmp0)
+                        {
+                            ox = eox0; oy = eoy0; bw = ebmp0.Width; bh = ebmp0.Height;
+                            ov0 = BakePreparedLogoOverlay(ebmp0, bw, bh);
+                            pv0 = LocalCgRenderer.ToWpfBitmapSource(ebmp0);
+                        }
+                        var elemLayer = new LocalCgElementLayer
+                        {
+                            ElementId = el.Id,
+                            OriginX = ox,
+                            OriginY = oy,
+                            Width = bw,
+                            Height = bh,
+                            SlideOverlays = new[] { ov0 },
+                            SlidePreviews = new[] { pv0 },
+                            AnimationType = resolvedAnim,
+                            AnimationOutType = string.IsNullOrWhiteSpace(el.AnimationOutType) || string.Equals(el.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase) ? pageOutAnim : el.AnimationOutType,
+                            EasingType = string.IsNullOrWhiteSpace(el.EasingType) || string.Equals(el.EasingType, "Page", StringComparison.OrdinalIgnoreCase) ? pageEasing : el.EasingType,
+                            AnimationDurationMs = resolvedDur,
+                            AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
+                            LoopIntervalSec = loopSec,
+                            LastRenderSignature = ComputeElementDataSignature(page, el)
+                        };
+                        elemLayers.Add(elemLayer);
+                        pendingFlareBakes.Add((elemLayer, el.Clone(), txtOverride, ov0, pv0));
+                        continue;
+                    }
                     else
                     {
                         string[] slides = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
@@ -752,7 +790,7 @@ namespace DecklinkSwitcher
                 layer.Elements = elemLayers.ToArray();
                 layer.HasAnyLoop = anyLoop;
 
-                if (pendingGifBakes.Count > 0)
+                if (pendingGifBakes.Count > 0 || pendingFlareBakes.Count > 0)
                 {
                     string bakePageId = page.Id;
                     var pageSnap = page.Clone(page.Name);
@@ -797,12 +835,106 @@ namespace DecklinkSwitcher
                                 if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
                                     return;
                             }
-                            // Publish arrays first, then enable delays so readers never index out of bounds
                             item.ElemLayer.SlideOverlays = fullOv;
                             item.ElemLayer.SlidePreviews = fullPv;
                             item.ElemLayer.GifTotalDurationMs = item.Gif.TotalDurationMs;
                             item.ElemLayer.GifFrameDelaysMs = item.Gif.DelaysMs;
                         }
+
+                        foreach (var item in pendingFlareBakes)
+                        {
+                            lock (_gifBakeGenLock)
+                            {
+                                if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                    return;
+                            }
+                            double cycleSec = Math.Clamp(item.SnapshotEl.FlareIntervalSec > 0 ? item.SnapshotEl.FlareIntervalSec : 4.0, 1.0, 30.0);
+                            bool isPulse = string.Equals(item.SnapshotEl.FlareEffect, "PulseGlow", StringComparison.OrdinalIgnoreCase);
+                            int sweepFrames = isPulse ? 24 : 20;
+                            int totalFrames = isPulse ? sweepFrames : (sweepFrames + 1); // +1 for rest frame at index 0
+                            var fullOv = new PreparedLogoOverlay[totalFrames];
+                            var fullPv = new System.Windows.Media.Imaging.BitmapSource[totalFrames];
+                            var delays = new int[totalFrames];
+                            int totalMs = 0;
+
+                            if (isPulse)
+                            {
+                                int stepMs = Math.Max(30, (int)Math.Round((cycleSec * 1000.0) / sweepFrames));
+                                for (int fi = 0; fi < sweepFrames; fi++)
+                                {
+                                    lock (_gifBakeGenLock)
+                                    {
+                                        if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                            return;
+                                    }
+                                    double ph = fi / (double)sweepFrames;
+                                    delays[fi] = stepMs;
+                                    totalMs += stepMs;
+                                    try
+                                    {
+                                        var (ebmp, _, _) = LocalCgRenderer.RenderSingleElementTight(item.SnapshotEl, item.TextOverride, pageSnap, flarePhaseOverride: ph);
+                                        using (ebmp)
+                                        {
+                                            fullOv[fi] = BakePreparedLogoOverlay(ebmp, ebmp.Width, ebmp.Height);
+                                            fullPv[fi] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                                        }
+                                    }
+                                    catch
+                                    {
+                                        fullOv[fi] = item.Frame0Overlay;
+                                        fullPv[fi] = item.Frame0Preview;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                int sweepMs = (int)Math.Round(Math.Min(950.0, cycleSec * 650.0));
+                                int stepMs = Math.Max(25, sweepMs / sweepFrames);
+                                int restMs = Math.Max(80, (int)Math.Round(cycleSec * 1000.0) - stepMs * sweepFrames);
+
+                                fullOv[0] = item.Frame0Overlay;
+                                fullPv[0] = item.Frame0Preview;
+                                delays[0] = restMs;
+                                totalMs += restMs;
+
+                                for (int fi = 1; fi <= sweepFrames; fi++)
+                                {
+                                    lock (_gifBakeGenLock)
+                                    {
+                                        if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                            return;
+                                    }
+                                    double ph = (fi - 0.5) / sweepFrames;
+                                    delays[fi] = stepMs;
+                                    totalMs += stepMs;
+                                    try
+                                    {
+                                        var (ebmp, _, _) = LocalCgRenderer.RenderSingleElementTight(item.SnapshotEl, item.TextOverride, pageSnap, flarePhaseOverride: ph);
+                                        using (ebmp)
+                                        {
+                                            fullOv[fi] = BakePreparedLogoOverlay(ebmp, ebmp.Width, ebmp.Height);
+                                            fullPv[fi] = LocalCgRenderer.ToWpfBitmapSource(ebmp);
+                                        }
+                                    }
+                                    catch
+                                    {
+                                        fullOv[fi] = item.Frame0Overlay;
+                                        fullPv[fi] = item.Frame0Preview;
+                                    }
+                                }
+                            }
+
+                            lock (_gifBakeGenLock)
+                            {
+                                if (!_gifBakeGeneration.TryGetValue(bakePageId, out int curGen) || curGen != gifBakeGen)
+                                    return;
+                            }
+                            item.ElemLayer.SlideOverlays = fullOv;
+                            item.ElemLayer.SlidePreviews = fullPv;
+                            item.ElemLayer.GifTotalDurationMs = Math.Max(40, totalMs);
+                            item.ElemLayer.GifFrameDelaysMs = delays;
+                        }
+
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (layer.TargetOn) StartLocalCgPreviewAnimTimer();
