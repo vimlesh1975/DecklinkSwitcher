@@ -43,10 +43,14 @@ namespace DecklinkSwitcher
 
         public static void Init()
         {
-            _bufferedWaveProvider = new BufferedWaveProvider(new WaveFormat(48000, 16, 2), TimeSpan.FromMilliseconds(200));
+            _bufferedWaveProvider = new BufferedWaveProvider(new WaveFormat(48000, 16, 2), TimeSpan.FromMilliseconds(600));
             _bufferedWaveProvider.DiscardOnBufferOverflow = true;
 
-            _waveOut = new WaveOutEvent();
+            // Give 600ms buffer headroom + 4 WaveOut buffers so frame jitter never causes underflow/overflow dropouts.
+            _waveOut = new WaveOutEvent
+            {
+                NumberOfBuffers = 4
+            };
             _waveOut.Init(_bufferedWaveProvider);
             _waveOut.Play();
         }

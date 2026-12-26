@@ -450,6 +450,7 @@ namespace DecklinkSwitcher
         public static extern IntPtr memcpy(IntPtr dest, IntPtr src, UIntPtr count);
 
         private int _isDisplaying = 0;
+        private readonly ManualResetEventSlim _displayIdleEvent = new(true);
         private long _droppedOutputFrames = 0;
         public long DroppedOutputFrames => Interlocked.Read(ref _droppedOutputFrames);
 
@@ -522,6 +523,11 @@ namespace DecklinkSwitcher
                     }
 
                     DisplayActiveDeckLinkFrame();
+                    // Release _reusableOutputFrame immediately after DisplayVideoFrameSync finishes so the next frame
+                    // can begin composing while NDI/OMT/RTMP/Recording dispatch runs (uyvyBytes was already copied).
+                    Interlocked.Exchange(ref _isDisplaying, 0);
+                    _displayIdleEvent.Set();
+
                     if (audioPtr != IntPtr.Zero && sampleCount > 0)
                     {
                         MainWindow.OutputProgramAudioAndVideo(audioPtr, sampleCount, uyvyBytes, false);
@@ -538,6 +544,7 @@ namespace DecklinkSwitcher
                         System.Runtime.InteropServices.Marshal.FreeCoTaskMem(audioPtr);
                     }
                     Interlocked.Exchange(ref _isDisplaying, 0);
+                    _displayIdleEvent.Set();
                 }
             }
         }
@@ -550,6 +557,7 @@ namespace DecklinkSwitcher
                 Interlocked.Increment(ref _droppedOutputFrames);
                 return;
             }
+            _displayIdleEvent.Reset();
 
             IntPtr modifiedAudioBuffer = IntPtr.Zero;
             try
@@ -609,6 +617,7 @@ namespace DecklinkSwitcher
             {
                 if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
                 Interlocked.Exchange(ref _isDisplaying, 0);
+                _displayIdleEvent.Set();
                 MainWindow.Log($"[{_roleName}] ScheduleFrame error: {ex.Message}");
             }
         }
@@ -620,6 +629,7 @@ namespace DecklinkSwitcher
                 Interlocked.Increment(ref _droppedOutputFrames);
                 return;
             }
+            _displayIdleEvent.Reset();
 
             IntPtr modifiedAudioBuffer = IntPtr.Zero;
             try
@@ -665,6 +675,7 @@ namespace DecklinkSwitcher
             {
                 if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
                 Interlocked.Exchange(ref _isDisplaying, 0);
+                _displayIdleEvent.Set();
                 MainWindow.Log($"[{_roleName}] ScheduleCustomFrame error: {ex.Message}");
             }
         }
@@ -679,11 +690,18 @@ namespace DecklinkSwitcher
 
         public void ScheduleSyntheticFrame(int sourceType)
         {
+            // Phase-lock synthetic loop to DeckLink hardware VSync instead of dropping 40ms audio+video chunks
+            // when the PC timer fires a few milliseconds before DisplayVideoFrameSync finishes.
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
             {
-                Interlocked.Increment(ref _droppedOutputFrames);
-                return;
+                _displayIdleEvent.Wait(35);
+                if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
+                {
+                    Interlocked.Increment(ref _droppedOutputFrames);
+                    return;
+                }
             }
+            _displayIdleEvent.Reset();
 
             IntPtr modifiedAudioBuffer = IntPtr.Zero;
             try
@@ -880,6 +898,7 @@ namespace DecklinkSwitcher
             {
                 if (modifiedAudioBuffer != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(modifiedAudioBuffer);
                 Interlocked.Exchange(ref _isDisplaying, 0);
+                _displayIdleEvent.Set();
                 MainWindow.Log($"[{_roleName}] ScheduleSyntheticFrame error: {ex.Message}");
             }
         }

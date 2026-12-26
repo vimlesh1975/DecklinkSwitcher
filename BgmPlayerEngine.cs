@@ -196,34 +196,95 @@ namespace DecklinkSwitcher
             OnStateChanged?.Invoke();
         }
 
-        private void LoadTrackLocked(int index)
+        private int _loadGen;
+
+        private static short[]? DecodeTrackTo48kStereoPcm(string path)
         {
-            _currentPcm = null;
-            _cursor = 0;
-            if (index < 0 || index >= _tracks.Count) return;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            // Prefer Windows MediaFoundationReader + MediaFoundationResampler (handles VBR MP3, M4A, AAC, WAV, FLAC cleanly without ACM glitches)
             try
             {
-                using var reader = new AudioFileReader(_tracks[index]);
+                using var mf = new MediaFoundationReader(path);
+                var targetFmt = new WaveFormat(48000, 16, 2);
+                using var resampler = new MediaFoundationResampler(mf, targetFmt) { ResamplerQuality = 60 };
+                var bytes = new List<byte>(48000 * 4 * 60);
+                byte[] buf = new byte[16384];
+                int read;
+                while ((read = resampler.Read(buf.AsSpan())) > 0)
+                {
+                    for (int i = 0; i < read; i++) bytes.Add(buf[i]);
+                }
+                int sampleCount = (bytes.Count / 4) * 2; // always even (stereo L+R pairs)
+                if (sampleCount >= 2)
+                {
+                    short[] pcm = new short[sampleCount];
+                    Buffer.BlockCopy(bytes.ToArray(), 0, pcm, 0, sampleCount * 2);
+                    return pcm;
+                }
+            }
+            catch { }
+
+            // Fallback: NAudio AudioFileReader + WdlResamplingSampleProvider
+            try
+            {
+                using var reader = new AudioFileReader(path);
                 ISampleProvider sp = reader;
-                if (sp.WaveFormat.Channels == 1)
+                int srcCh = sp.WaveFormat.Channels;
+                if (srcCh == 1)
                     sp = new MonoToStereoSampleProvider(sp);
                 if (sp.WaveFormat.SampleRate != 48000)
                     sp = new WdlResamplingSampleProvider(sp, 48000);
 
                 var pcm = new List<short>(48000 * 2 * 60);
-                float[] buf = new float[8192];
+                int outCh = sp.WaveFormat.Channels;
+                float[] buf = new float[8192 - (8192 % Math.Max(2, outCh))];
                 int read;
                 while ((read = sp.Read(buf.AsSpan())) > 0)
                 {
-                    for (int i = 0; i < read; i++)
-                        pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
+                    if (outCh == 2)
+                    {
+                        for (int i = 0; i + 1 < read; i += 2)
+                        {
+                            pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
+                            pcm.Add((short)Math.Clamp((int)(buf[i + 1] * 32767f), -32768, 32767));
+                        }
+                    }
+                    else
+                    {
+                        // Downmix multi-channel (e.g. 5.1) to stereo L/R
+                        for (int i = 0; i + outCh <= read; i += outCh)
+                        {
+                            pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
+                            pcm.Add((short)Math.Clamp((int)(buf[i + 1] * 32767f), -32768, 32767));
+                        }
+                    }
                 }
-                _currentPcm = pcm.ToArray();
+                return pcm.Count >= 2 ? pcm.ToArray() : null;
             }
             catch
             {
-                _currentPcm = null;
+                return null;
             }
+        }
+
+        private void LoadTrackLocked(int index)
+        {
+            _currentPcm = null;
+            _cursor = 0;
+            if (index < 0 || index >= _tracks.Count) return;
+            string path = _tracks[index];
+            int gen = ++_loadGen;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                short[]? decoded = DecodeTrackTo48kStereoPcm(path);
+                lock (_lock)
+                {
+                    if (_loadGen != gen) return;
+                    _currentPcm = decoded;
+                    _cursor = 0;
+                }
+                OnStateChanged?.Invoke();
+            });
         }
 
         public void MixInto(int[] destination, int totalSamples, float duckStart, float duckEnd)
