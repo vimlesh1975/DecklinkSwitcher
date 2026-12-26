@@ -2136,6 +2136,7 @@ namespace DecklinkSwitcher
         private bool _updatingLocalCgRowJump = false;
         private bool _updatingLocalCgDataRefresh = false;
         private bool _isAnimatingLocalCgRowChange = false;
+        private (CgPage Page, int TargetRowIdx, bool ForceReload)? _pendingLocalCgRowTransition;
         private System.Windows.Threading.DispatcherTimer? _localCgDataAutoTimer;
         private System.Windows.Threading.DispatcherTimer? _localCgDataRefreshTimer;
         private readonly Dictionary<string, DateTime> _localCgNextDataRefreshUtc = new(StringComparer.OrdinalIgnoreCase);
@@ -2321,91 +2322,153 @@ namespace DecklinkSwitcher
 
         private async void StepLocalCgDataRow(int delta, bool forceReload = false)
         {
-            if (_localCgPages.Count == 0) return;
-            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
-            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
-
-            CgDataTable? tbl = !forceReload
-                ? LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl)
-                : null;
-
-            if (tbl == null || forceReload)
+            try
             {
+                if (_localCgPages.Count == 0) return;
+                var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
+
+                CgDataTable? tbl = !forceReload
+                    ? LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl)
+                    : null;
+
+                if (tbl == null || forceReload)
+                {
+                    if (TxtLocalCgDataStatus != null)
+                    {
+                        TxtLocalCgDataStatus.Text = "Refreshing...";
+                        TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+                        TxtLocalCgDataStatus.Visibility = Visibility.Visible;
+                    }
+                    tbl = await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: forceReload);
+                }
+
+                if (tbl == null || tbl.Rows.Count == 0)
+                {
+                    RebuildLocalCgOverlay();
+                    RefreshLocalCgOnAirUi();
+                    return;
+                }
+
+                int baseIdx = (_pendingLocalCgRowTransition.HasValue && _pendingLocalCgRowTransition.Value.Page.Id == page.Id)
+                    ? _pendingLocalCgRowTransition.Value.TargetRowIdx
+                    : page.DataRowIndex;
+                int nextIdx = (baseIdx + delta + tbl.Rows.Count) % tbl.Rows.Count;
+                await TransitionLocalCgDataRowAsync(nextIdx, forceReload: false, pageOverride: page);
+            }
+            catch (Exception ex)
+            {
+                Log($"[LocalCG] StepLocalCgDataRow error: {ex.Message}");
                 if (TxtLocalCgDataStatus != null)
                 {
-                    TxtLocalCgDataStatus.Text = "Refreshing...";
-                    TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+                    TxtLocalCgDataStatus.Text = "⚠ Data error";
+                    TxtLocalCgDataStatus.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113));
                     TxtLocalCgDataStatus.Visibility = Visibility.Visible;
                 }
-                tbl = await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: forceReload);
             }
-
-            if (tbl == null || tbl.Rows.Count == 0)
-            {
-                RebuildLocalCgOverlay();
-                RefreshLocalCgOnAirUi();
-                return;
-            }
-
-            int nextIdx = (page.DataRowIndex + delta + tbl.Rows.Count) % tbl.Rows.Count;
-            await TransitionLocalCgDataRowAsync(nextIdx, forceReload: false, pageOverride: page);
         }
 
         private async Task TransitionLocalCgDataRowAsync(int targetRowIdx, bool forceReload, CgPage? pageOverride = null)
         {
-            if (_localCgPages.Count == 0 || _isAnimatingLocalCgRowChange) return;
-            var page = pageOverride ?? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
-            if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
-
-            var tbl = forceReload
-                ? await LocalCgDataBinder.EnsureLoadedAsync(page.DataSourcePathOrUrl, forceReload: true)
-                : LocalCgDataBinder.GetCached(page.DataSourcePathOrUrl);
-            if (tbl == null || tbl.Rows.Count == 0) return;
-
-            int clamped = Math.Clamp(targetRowIdx, 0, tbl.Rows.Count - 1);
-            bool animateOutIn = IsLocalCgPageOnAir(page.Id) &&
-                                !page.IsRoller &&
-                                !string.Equals(page.AnimationType, "None", StringComparison.OrdinalIgnoreCase) &&
-                                _localCgLayersById.TryGetValue(page.Id, out var liveLayer);
-
-            if (animateOutIn && _localCgLayersById.TryGetValue(page.Id, out var layer))
+            try
             {
-                _isAnimatingLocalCgRowChange = true;
-                try
+                if (_localCgPages.Count == 0) return;
+                var page = pageOverride ?? _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+                if (string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl)) return;
+
+                // Queue rapid clicks / API calls instead of silently dropping them
+                if (_isAnimatingLocalCgRowChange)
                 {
-                    layer.AnimFromProgress = 1.0;
-                    layer.TargetOn = false;
-                    Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
-                    StartLocalCgPreviewAnimTimer();
-
-                    int waitMs = Math.Clamp(layer.AnimationDurationMs, 150, 750);
-                    await Task.Delay(waitMs);
-
-                    page.DataRowIndex = clamped;
-                    RefreshChangedDataElementsOnly(page, layer);
-
-                    layer.AnimFromProgress = 0.0;
-                    layer.TargetOn = true;
-                    Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
-                    PublishActiveLocalCgLayers();
-                    StartLocalCgPreviewAnimTimer();
-                    RefreshLocalCgOnAirUi();
+                    bool mergedReload = forceReload || (_pendingLocalCgRowTransition?.ForceReload ?? false);
+                    _pendingLocalCgRowTransition = (page, targetRowIdx, mergedReload);
+                    return;
                 }
-                finally
+
+                var curPage = page;
+                int curTarget = targetRowIdx;
+                bool curReload = forceReload;
+
+                while (true)
                 {
-                    _isAnimatingLocalCgRowChange = false;
+                    var tbl = curReload
+                        ? await LocalCgDataBinder.EnsureLoadedAsync(curPage.DataSourcePathOrUrl, forceReload: true)
+                        : LocalCgDataBinder.GetCached(curPage.DataSourcePathOrUrl);
+                    if (tbl != null && tbl.Rows.Count > 0)
+                    {
+                        int clamped = Math.Clamp(curTarget, 0, tbl.Rows.Count - 1);
+                        bool animateOutIn = IsLocalCgPageOnAir(curPage.Id) &&
+                                            !curPage.IsRoller &&
+                                            !string.Equals(curPage.AnimationType, "None", StringComparison.OrdinalIgnoreCase) &&
+                                            _localCgLayersById.TryGetValue(curPage.Id, out _);
+
+                        if (animateOutIn && _localCgLayersById.TryGetValue(curPage.Id, out var layer))
+                        {
+                            _isAnimatingLocalCgRowChange = true;
+                            try
+                            {
+                                layer.AnimFromProgress = 1.0;
+                                layer.TargetOn = false;
+                                Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
+                                StartLocalCgPreviewAnimTimer();
+
+                                int waitMs = Math.Clamp(layer.AnimationDurationMs, 150, 750);
+                                await Task.Delay(waitMs);
+
+                                // If another step was queued during the fade-out, jump straight to the latest target before fading back in
+                                if (_pendingLocalCgRowTransition.HasValue && _pendingLocalCgRowTransition.Value.Page.Id == curPage.Id)
+                                {
+                                    var queued = _pendingLocalCgRowTransition.Value;
+                                    _pendingLocalCgRowTransition = null;
+                                    clamped = Math.Clamp(queued.TargetRowIdx, 0, tbl.Rows.Count - 1);
+                                }
+
+                                curPage.DataRowIndex = clamped;
+                                RefreshChangedDataElementsOnly(curPage, layer);
+
+                                layer.AnimFromProgress = 0.0;
+                                layer.TargetOn = true;
+                                Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
+                                PublishActiveLocalCgLayers();
+                                StartLocalCgPreviewAnimTimer();
+                                RefreshLocalCgOnAirUi();
+                            }
+                            finally
+                            {
+                                _isAnimatingLocalCgRowChange = false;
+                            }
+                        }
+                        else
+                        {
+                            curPage.DataRowIndex = clamped;
+                            if (_localCgLayersById.TryGetValue(curPage.Id, out var existingLayer) && existingLayer.Elements != null)
+                                RefreshChangedDataElementsOnly(curPage, existingLayer);
+                            else
+                                RenderAndStorePageLayer(curPage);
+                            PublishActiveLocalCgLayers();
+                            UpdateLocalCgPreviewVisual();
+                            RefreshLocalCgOnAirUi();
+                        }
+                    }
+
+                    if (_pendingLocalCgRowTransition.HasValue)
+                    {
+                        var next = _pendingLocalCgRowTransition.Value;
+                        _pendingLocalCgRowTransition = null;
+                        curPage = next.Page;
+                        curTarget = next.TargetRowIdx;
+                        curReload = next.ForceReload;
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
             }
-            else
+            catch (Exception ex)
             {
-                page.DataRowIndex = clamped;
-                if (_localCgLayersById.TryGetValue(page.Id, out var existingLayer) && existingLayer.Elements != null)
-                    RefreshChangedDataElementsOnly(page, existingLayer);
-                else
-                    RenderAndStorePageLayer(page);
-                PublishActiveLocalCgLayers();
-                UpdateLocalCgPreviewVisual();
-                RefreshLocalCgOnAirUi();
+                _isAnimatingLocalCgRowChange = false;
+                _pendingLocalCgRowTransition = null;
+                Log($"[LocalCG] TransitionLocalCgDataRowAsync error: {ex.Message}");
             }
         }
 
@@ -2479,9 +2542,12 @@ namespace DecklinkSwitcher
                 return "{\"ok\":false,\"error\":\"Data not loaded yet\"}";
             }
 
-            int target = page.DataRowIndex;
-            if (act == "prev") target = (page.DataRowIndex - 1 + tbl.Rows.Count) % tbl.Rows.Count;
-            else if (act == "next") target = (page.DataRowIndex + 1) % tbl.Rows.Count;
+            int baseRow = (_pendingLocalCgRowTransition.HasValue && _pendingLocalCgRowTransition.Value.Page.Id == page.Id)
+                ? _pendingLocalCgRowTransition.Value.TargetRowIdx
+                : page.DataRowIndex;
+            int target = baseRow;
+            if (act == "prev") target = (baseRow - 1 + tbl.Rows.Count) % tbl.Rows.Count;
+            else if (act == "next") target = (baseRow + 1) % tbl.Rows.Count;
             else if (act == "jump")
             {
                 if (!string.IsNullOrWhiteSpace(rowName))
@@ -2504,8 +2570,9 @@ namespace DecklinkSwitcher
                 }
             }
 
+            bool wasBusy = _isAnimatingLocalCgRowChange;
             _ = TransitionLocalCgDataRowAsync(target, forceReload: false, pageOverride: page);
-            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, id = page.Id, rowIndex = target, rowCount = tbl.Rows.Count });
+            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, id = page.Id, rowIndex = target, rowCount = tbl.Rows.Count, queued = wasBusy });
         }
 
         private bool IsLocalCgRollerPaused(string pageId)

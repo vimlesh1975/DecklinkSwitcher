@@ -83,13 +83,18 @@ namespace DecklinkSwitcher
 
             var rootMatrix = new SvgMatrix { A = fitScale, D = fitScale, E = offX, F = offY };
 
-            // Collect linearGradient definitions
+            // Collect linearGradient & radialGradient definitions (including inside <defs> and xlink:href inheritance)
+            var rawGradNodes = root.Descendants()
+                .Where(e => e.Name.LocalName.Equals("linearGradient", StringComparison.OrdinalIgnoreCase) ||
+                            e.Name.LocalName.Equals("radialGradient", StringComparison.OrdinalIgnoreCase))
+                .ToList();
             var gradients = new Dictionary<string, (string StartHex, string EndHex)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var lg in root.Descendants().Where(e => e.Name.LocalName.Equals("linearGradient", StringComparison.OrdinalIgnoreCase)))
+            var gradHrefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var gn in rawGradNodes)
             {
-                string? id = lg.Attribute("id")?.Value;
+                string? id = gn.Attribute("id")?.Value;
                 if (string.IsNullOrWhiteSpace(id)) continue;
-                var stops = lg.Elements().Where(e => e.Name.LocalName.Equals("stop", StringComparison.OrdinalIgnoreCase)).ToList();
+                var stops = gn.Elements().Where(e => e.Name.LocalName.Equals("stop", StringComparison.OrdinalIgnoreCase)).ToList();
                 var colors = new List<string>();
                 foreach (var st in stops)
                 {
@@ -101,6 +106,24 @@ namespace DecklinkSwitcher
                     gradients[id] = (colors[0], colors[^1]);
                 else if (colors.Count == 1)
                     gradients[id] = (colors[0], "");
+                else
+                {
+                    string? href = gn.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("href", StringComparison.OrdinalIgnoreCase))?.Value;
+                    if (!string.IsNullOrWhiteSpace(href))
+                        gradHrefs[id] = href.Trim().TrimStart('#');
+                }
+            }
+            // Resolve chained href / xlink:href gradient stop inheritance
+            for (int pass = 0; pass < 4 && gradHrefs.Count > 0; pass++)
+            {
+                foreach (var kv in gradHrefs.ToList())
+                {
+                    if (!gradients.ContainsKey(kv.Key) && gradients.TryGetValue(kv.Value, out var inherited))
+                    {
+                        gradients[kv.Key] = inherited;
+                        gradHrefs.Remove(kv.Key);
+                    }
+                }
             }
 
             var results = new List<CgElement>();
@@ -285,10 +308,12 @@ namespace DecklinkSwitcher
                 {
                     var pts = ParseNumbers(node.Attribute("points")?.Value ?? "");
                     if (pts.Count < 4) break;
+                    var worldPts = new List<(double X, double Y)>();
                     double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
                     for (int i = 0; i + 1 < pts.Count; i += 2)
                     {
                         var (tx, ty) = matrix.Transform(pts[i], pts[i + 1]);
+                        worldPts.Add((tx, ty));
                         if (tx < minX) minX = tx;
                         if (ty < minY) minY = ty;
                         if (tx > maxX) maxX = tx;
@@ -296,10 +321,15 @@ namespace DecklinkSwitcher
                     }
                     double bw = Math.Max(4, maxX - minX);
                     double bh = Math.Max(4, maxY - minY);
+                    bool isLine = bh <= Math.Max(8, strokeW * 2) && bw > bh * 4;
+                    string normPts = (!isLine && worldPts.Count >= 3)
+                        ? EncodeNormalizedPoints(worldPts, minX, minY, bw, bh)
+                        : "";
                     output.Add(new CgElement
                     {
                         Name = elName,
-                        Kind = (bh <= Math.Max(8, strokeW * 2) && bw > bh * 4) ? "Line" : "Rect",
+                        Kind = isLine ? "Line" : (string.IsNullOrEmpty(normPts) ? "Rect" : "Polygon"),
+                        PathPoints = normPts,
                         GroupId = groupId,
                         X = Math.Round(minX),
                         Y = Math.Round(minY),
@@ -318,16 +348,21 @@ namespace DecklinkSwitcher
                 case "path":
                 {
                     string d = node.Attribute("d")?.Value ?? "";
-                    if (!TryComputePathBounds(d, matrix, out double minX, out double minY, out double maxX, out double maxY))
+                    if (!TrySamplePath(d, matrix, out var worldPts, out double minX, out double minY, out double maxX, out double maxY))
                         break;
                     double bw = Math.Max(4, maxX - minX);
                     double bh = Math.Max(4, maxY - minY);
                     if (string.IsNullOrEmpty(fillHex) && string.IsNullOrEmpty(strokeHex))
                         break;
+                    bool isLine = bh <= Math.Max(8, strokeW * 2) && bw > bh * 4;
+                    string normPts = (!isLine && worldPts.Count >= 3)
+                        ? EncodeNormalizedPoints(worldPts, minX, minY, bw, bh)
+                        : "";
                     output.Add(new CgElement
                     {
                         Name = elName,
-                        Kind = (bh <= Math.Max(8, strokeW * 2) && bw > bh * 4) ? "Line" : "Rect",
+                        Kind = isLine ? "Line" : (string.IsNullOrEmpty(normPts) ? "Rect" : "Polygon"),
+                        PathPoints = normPts,
                         GroupId = groupId,
                         X = Math.Round(minX),
                         Y = Math.Round(minY),
@@ -501,21 +536,68 @@ namespace DecklinkSwitcher
             return list;
         }
 
-        private static bool TryComputePathBounds(string d, SvgMatrix matrix, out double minX, out double minY, out double maxX, out double maxY)
+        private static string EncodeNormalizedPoints(List<(double X, double Y)> pts, double minX, double minY, double bw, double bh)
         {
+            if (pts.Count < 3 || bw <= 0 || bh <= 0) return "";
+            int step = pts.Count > 120 ? (int)Math.Ceiling(pts.Count / 120.0) : 1;
+            var sb = new System.Text.StringBuilder(pts.Count * 12);
+            for (int i = 0; i < pts.Count; i += step)
+            {
+                if (sb.Length > 0) sb.Append(';');
+                double nx = Math.Clamp((pts[i].X - minX) / bw, 0.0, 1.0);
+                double ny = Math.Clamp((pts[i].Y - minY) / bh, 0.0, 1.0);
+                sb.Append(nx.ToString("0.###", CultureInfo.InvariantCulture));
+                sb.Append(',');
+                sb.Append(ny.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        private static bool TrySamplePath(string d, SvgMatrix matrix, out List<(double X, double Y)> worldPts, out double minX, out double minY, out double maxX, out double maxY)
+        {
+            worldPts = new List<(double X, double Y)>();
             double mnX = double.MaxValue, mnY = double.MaxValue;
             double mxX = double.MinValue, mxY = double.MinValue;
             bool any = false;
             double cx = 0, cy = 0, sx = 0, sy = 0;
+            var ptsList = worldPts;
 
             void AddPt(double px, double py)
             {
                 var (tx, ty) = matrix.Transform(px, py);
+                if (ptsList.Count == 0 || Math.Abs(ptsList[^1].X - tx) > 0.25 || Math.Abs(ptsList[^1].Y - ty) > 0.25)
+                    ptsList.Add((tx, ty));
                 if (tx < mnX) mnX = tx;
                 if (ty < mnY) mnY = ty;
                 if (tx > mxX) mxX = tx;
                 if (ty > mxY) mxY = ty;
                 any = true;
+            }
+
+            void AddCubic(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3)
+            {
+                const int steps = 6;
+                for (int s = 1; s <= steps; s++)
+                {
+                    double t = s / (double)steps;
+                    double mt = 1.0 - t;
+                    double bx = mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3;
+                    double by = mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3;
+                    AddPt(bx, by);
+                }
+            }
+
+            void AddQuad(double x0, double y0, double x1, double y1, double x2, double y2)
+            {
+                const int steps = 5;
+                for (int s = 1; s <= steps; s++)
+                {
+                    double t = s / (double)steps;
+                    double mt = 1.0 - t;
+                    double bx = mt * mt * x0 + 2 * mt * t * x1 + t * t * x2;
+                    double by = mt * mt * y0 + 2 * mt * t * y1 + t * t * y2;
+                    AddPt(bx, by);
+                }
             }
 
             foreach (Match cmdMatch in Regex.Matches(d ?? "", @"([MmLlHhVvCcSsQqTtAaZz])([^MmLlHhVvCcSsQqTtAaZz]*)"))
@@ -558,20 +640,16 @@ namespace DecklinkSwitcher
                     case 'C':
                         while (i + 5 < nums.Count)
                         {
-                            AddPt(nums[i], nums[i + 1]);
-                            AddPt(nums[i + 2], nums[i + 3]);
+                            AddCubic(cx, cy, nums[i], nums[i + 1], nums[i + 2], nums[i + 3], nums[i + 4], nums[i + 5]);
                             cx = nums[i + 4]; cy = nums[i + 5];
-                            AddPt(cx, cy);
                             i += 6;
                         }
                         break;
                     case 'c':
                         while (i + 5 < nums.Count)
                         {
-                            AddPt(cx + nums[i], cy + nums[i + 1]);
-                            AddPt(cx + nums[i + 2], cy + nums[i + 3]);
+                            AddCubic(cx, cy, cx + nums[i], cy + nums[i + 1], cx + nums[i + 2], cy + nums[i + 3], cx + nums[i + 4], cy + nums[i + 5]);
                             cx += nums[i + 4]; cy += nums[i + 5];
-                            AddPt(cx, cy);
                             i += 6;
                         }
                         break;
@@ -579,9 +657,8 @@ namespace DecklinkSwitcher
                     case 'Q':
                         while (i + 3 < nums.Count)
                         {
-                            AddPt(nums[i], nums[i + 1]);
+                            AddQuad(cx, cy, nums[i], nums[i + 1], nums[i + 2], nums[i + 3]);
                             cx = nums[i + 2]; cy = nums[i + 3];
-                            AddPt(cx, cy);
                             i += 4;
                         }
                         break;
@@ -589,9 +666,8 @@ namespace DecklinkSwitcher
                     case 'q':
                         while (i + 3 < nums.Count)
                         {
-                            AddPt(cx + nums[i], cy + nums[i + 1]);
+                            AddQuad(cx, cy, cx + nums[i], cy + nums[i + 1], cx + nums[i + 2], cy + nums[i + 3]);
                             cx += nums[i + 2]; cy += nums[i + 3];
-                            AddPt(cx, cy);
                             i += 4;
                         }
                         break;
