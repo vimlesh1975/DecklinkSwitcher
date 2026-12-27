@@ -461,6 +461,66 @@ namespace DecklinkSwitcher
             settings.Save();
         }
 
+        private bool _updatingHardwareEncoderUi = false;
+
+        private void InitializeHardwareEncoderUi(string? savedMode)
+        {
+            string mode = string.IsNullOrWhiteSpace(savedMode) ? "Auto" : savedMode.Trim();
+            HardwareEncoderManager.PreferredMode = mode;
+
+            _updatingHardwareEncoderUi = true;
+            try
+            {
+                if (CmbHardwareEncoder != null)
+                {
+                    int match = 0;
+                    for (int i = 0; i < CmbHardwareEncoder.Items.Count; i++)
+                    {
+                        if (CmbHardwareEncoder.Items[i] is System.Windows.Controls.ComboBoxItem cbi &&
+                            string.Equals(cbi.Tag?.ToString(), mode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            match = i;
+                            break;
+                        }
+                    }
+                    CmbHardwareEncoder.SelectedIndex = match;
+                }
+            }
+            finally { _updatingHardwareEncoderUi = false; }
+
+            HardwareEncoderManager.ProbeFinished += () => Dispatcher.BeginInvoke(RefreshHardwareEncoderStatusUi);
+            _ = HardwareEncoderManager.ProbeAsync();
+            RefreshHardwareEncoderStatusUi();
+        }
+
+        private void RefreshHardwareEncoderStatusUi()
+        {
+            if (TxtHardwareEncoderStatus == null) return;
+            TxtHardwareEncoderStatus.Text = HardwareEncoderManager.GetStatusBadgeText();
+            string eff = HardwareEncoderManager.GetEffectiveEncoder();
+            TxtHardwareEncoderStatus.Foreground = new System.Windows.Media.SolidColorBrush(
+                !HardwareEncoderManager.ProbeCompleted && !string.Equals(HardwareEncoderManager.PreferredMode, "CPU", StringComparison.OrdinalIgnoreCase)
+                    ? System.Windows.Media.Color.FromRgb(251, 191, 36)
+                    : eff != "CPU"
+                        ? System.Windows.Media.Color.FromRgb(74, 222, 128)
+                        : System.Windows.Media.Color.FromRgb(148, 163, 184));
+        }
+
+        private void CmbHardwareEncoder_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingHardwareEncoderUi || CmbHardwareEncoder?.SelectedItem is not System.Windows.Controls.ComboBoxItem cbi)
+                return;
+            string mode = cbi.Tag?.ToString() ?? "Auto";
+            HardwareEncoderManager.PreferredMode = mode;
+            RefreshHardwareEncoderStatusUi();
+            if (IsLoaded && !_isLoadingSettings)
+            {
+                var settings = AppSettings.Load();
+                settings.HardwareEncoderMode = mode;
+                settings.Save();
+            }
+        }
+
         private void UpdateStreamCardTelemetry(YouTubeStreamer streamer, System.Windows.Controls.TextBlock? statusBadge, System.Windows.Controls.TextBlock? telemetryText)
         {
             string? abrTag = streamer.AdaptiveBitrateEnabled ? $"ABR {streamer.TargetBitrateKbps}k" : null;

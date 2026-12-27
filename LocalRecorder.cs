@@ -112,7 +112,7 @@ namespace DecklinkSwitcher
             string basePrefix = string.IsNullOrWhiteSpace(filePrefixOverride)
                 ? profile.FileNameSuffix
                 : $"{filePrefixOverride}_{profile.FileNameSuffix}";
-            string outputOptions = profile.OutputOptions;
+            string outputOptions = HardwareEncoderManager.AdaptRecordingOptions(profile.OutputOptions);
             string outputTargetArgs;
             string logTarget;
             if (intervalMode)

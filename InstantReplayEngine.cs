@@ -107,8 +107,7 @@ namespace DecklinkSwitcher
                 string args =
                     $"-hide_banner -loglevel warning -y " +
                     $"-f rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Fps} -i \"\\\\.\\pipe\\{pipeName}\" " +
-                    $"-an -c:v libx264 -preset ultrafast -tune zerolatency -crf 22 " +
-                    $"-g {Fps} -keyint_min {Fps} -sc_threshold 0 -pix_fmt yuv420p " +
+                    HardwareEncoderManager.BuildReplayH264Args(Fps) +
                     $"-f segment -segment_time 1 -segment_wrap {RingWrapSegments} -reset_timestamps 0 \"{segPattern}\"";
 
                 _ffmpegProcess = new Process

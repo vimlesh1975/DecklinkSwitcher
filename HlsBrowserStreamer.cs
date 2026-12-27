@@ -95,12 +95,12 @@ namespace DecklinkSwitcher
                 string m3u8Path = Path.Combine(_hlsDir, "stream.m3u8");
                 string segPattern = Path.Combine(_hlsDir, "seg_%05d.ts");
 
+                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(4500, 9000, fps, highProfile: false, cpuPreset: "ultrafast");
                 string args =
                     $"-hide_banner -loglevel warning " +
                     $"-probesize 32 -analyzeduration 0 -thread_queue_size 1024 -f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
                     $"-probesize 32 -analyzeduration 0 -thread_queue_size 1024 -f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
-                    $"-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -level 4.1 -pix_fmt yuv420p " +
-                    $"-b:v 4500k -g {fps} -keyint_min {fps} -sc_threshold 0 " +
+                    encArgs +
                     $"-c:a aac -b:a 128k -ar 48000 " +
                     $"-f hls -hls_time 1 -hls_list_size 5 -hls_flags delete_segments+omit_endlist+independent_segments " +
                     $"-hls_segment_filename \"{segPattern}\" \"{m3u8Path}\"";

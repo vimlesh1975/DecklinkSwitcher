@@ -80,13 +80,13 @@ namespace DecklinkSwitcher
             string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
             if (!File.Exists(ffmpegPath)) ffmpegPath = "ffmpeg.exe";
 
+            string encArgs = HardwareEncoderManager.BuildStreamingH264Args(bitrateKbps, bitrateKbps * 2, _fps * 2, highProfile: true, cpuPreset: "ultrafast");
             string args =
                 $"-hide_banner -loglevel warning -stats " +
                 $"-f rawvideo -pix_fmt uyvy422 -s {_width}x{_height} -r {_fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
                 $"-f s16le -ar 48000 -ac 2 -i \"\\\\.\\pipe\\{audioPipeName}\" " +
-                $"-c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p " +
-                $"-b:v {bitrateKbps}k -maxrate {bitrateKbps}k -bufsize {bitrateKbps * 2}k " +
-                $"-g {_fps * 2} -keyint_min {_fps} -c:a aac -b:a 160k -ar 48000 " +
+                encArgs +
+                $"-c:a aac -b:a 160k -ar 48000 " +
                 $"-f mpegts \"{udpUrl}\"";
 
             try

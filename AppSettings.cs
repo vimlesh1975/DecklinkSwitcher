@@ -78,6 +78,7 @@ namespace DecklinkSwitcher
         public bool AutoLowerThirdOnCut { get; set; } = true;
         public bool StreamAutoReconnect { get; set; } = true;
         public bool StreamAdaptiveBitrate { get; set; } = true;
+        public string HardwareEncoderMode { get; set; } = "Auto";
         public string DataSourcePathOrUrl { get; set; } = "";
         public int DataSourceAutoRefreshSec { get; set; } = 0;
         public string CaptionsInputMode { get; set; } = "Microphone";

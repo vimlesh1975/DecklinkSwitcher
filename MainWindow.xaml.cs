@@ -2008,6 +2008,7 @@ namespace DecklinkSwitcher
                 SrtOut.AdaptiveBitrateEnabled = settings.StreamAdaptiveBitrate;
                 if (ChkStreamAutoReconnect != null) ChkStreamAutoReconnect.IsChecked = settings.StreamAutoReconnect;
                 if (ChkStreamAdaptiveBitrate != null) ChkStreamAdaptiveBitrate.IsChecked = settings.StreamAdaptiveBitrate;
+                InitializeHardwareEncoderUi(settings.HardwareEncoderMode);
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

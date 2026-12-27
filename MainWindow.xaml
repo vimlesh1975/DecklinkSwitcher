@@ -1893,10 +1893,28 @@
                                     </Button.ContextMenu>
                                 </Button>
                             </Grid>
-                            <StackPanel Name="PnlStreamResilienceOptions" Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Name="PnlStreamResilienceOptions" Orientation="Horizontal" Margin="0,0,0,6">
                                 <CheckBox Name="ChkStreamAutoReconnect" Content="Auto-Reconnect" IsChecked="True" Foreground="#4ade80" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,10,0" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically reconnect RTMP (YouTube/Facebook) &amp; SRT streams after a network drop."/>
                                 <CheckBox Name="ChkStreamAdaptiveBitrate" Content="Adaptive Bitrate (ABR)" IsChecked="True" Foreground="#38bdf8" FontSize="10.5" FontWeight="SemiBold" Checked="ChkStreamResilience_Changed" Unchecked="ChkStreamResilience_Changed" ToolTip="Automatically lowers RTMP/SRT bitrate on congestion/drops and raises it back when the link recovers."/>
                             </StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="⚡ GPU:" Foreground="#FACC15" FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center" ToolTip="Hardware H.264 GPU encoder used for Recording, ISO, YouTube, Facebook, SRT, UDP, HLS, and Instant Replay"/>
+                                <ComboBox Name="CmbHardwareEncoder" Grid.Column="2" Height="24" FontSize="10.5" SelectionChanged="CmbHardwareEncoder_SelectionChanged" ToolTip="Select Auto (best GPU), NVIDIA NVENC, Intel QSV, AMD AMF, or CPU libx264">
+                                    <ComboBoxItem Content="Auto (Best GPU)" Tag="Auto"/>
+                                    <ComboBoxItem Content="NVIDIA NVENC" Tag="NVENC"/>
+                                    <ComboBoxItem Content="Intel QSV" Tag="QSV"/>
+                                    <ComboBoxItem Content="AMD AMF" Tag="AMF"/>
+                                    <ComboBoxItem Content="CPU (libx264)" Tag="CPU"/>
+                                </ComboBox>
+                                <TextBlock Name="TxtHardwareEncoderStatus" Grid.Column="4" Text="Probing..." FontSize="10" FontWeight="Bold" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                            </Grid>
 
                     <Border Background="{DynamicResource OutputCardYouTubeBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
                         <StackPanel>

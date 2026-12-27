@@ -139,10 +139,11 @@ namespace DecklinkSwitcher
 
                 int targetKbps = TargetBitrateKbps;
                 int bufKbps = targetKbps * 2;
+                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(targetKbps, bufKbps, Framerate * 2, highProfile: true, cpuPreset: "ultrafast");
                 string args = $"-y " +
                               $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
                               $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
-                              $"-c:v libx264 -preset ultrafast -tune zerolatency -b:v {targetKbps}k -maxrate {targetKbps}k -bufsize {bufKbps}k -pix_fmt yuv420p -g {Framerate * 2} " +
+                              encArgs +
                               $"-c:a aac -b:a 192k -ar 48000 -ac 2 " +
                               $"-f mpegts -flush_packets 1 -fflags +nobuffer+flush_packets \"{_lastSrtUrl}\"";
 
