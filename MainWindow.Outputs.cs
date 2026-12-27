@@ -86,7 +86,7 @@ namespace DecklinkSwitcher
             if (PnlToolsToolbar != null)
                 PnlToolsToolbar.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
             if (BtnToggleToolsToolbar != null)
-                BtnToggleToolsToolbar.Content = expanded ? "◂" : "Tools ▸";
+                BtnToggleToolsToolbar.Content = expanded ? "▾" : "▸";
             if (save) SaveCurrentSettings();
         }
 
