@@ -34,6 +34,12 @@ namespace DecklinkSwitcher
         private long _totalAudioBytes;
         private long _totalVideoFrames;
         private readonly object _syncLock = new();
+        private HardwareEncoderManager.EncoderLease? _encoderLease;
+        private volatile bool _forceCpuFallback;
+        private volatile bool _hwErrorSeen;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
+        private int _lastWidth = 1920;
+        private int _lastHeight = 1080;
 
         public bool IsStreaming { get; private set; }
         public int Port { get; private set; } = 25100;
@@ -48,8 +54,16 @@ namespace DecklinkSwitcher
 
         public bool Start(int port = 25100, int width = 1920, int height = 1080, int fps = 25)
         {
+            _forceCpuFallback = false;
+            return StartInternal(port, width, height, fps);
+        }
+
+        private bool StartInternal(int port, int width, int height, int fps)
+        {
             if (IsStreaming) return true;
 
+            _lastWidth = width;
+            _lastHeight = height;
             Port = port > 0 ? port : 25100;
             _fps = Math.Max(1, fps);
             LastError = "";
@@ -95,7 +109,11 @@ namespace DecklinkSwitcher
                 string m3u8Path = Path.Combine(_hlsDir, "stream.m3u8");
                 string segPattern = Path.Combine(_hlsDir, "seg_%05d.ts");
 
-                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(4500, 9000, fps, highProfile: false, cpuPreset: "ultrafast");
+                _hwErrorSeen = false;
+                _sessionStartUtc = DateTime.UtcNow;
+                var lease = HardwareEncoderManager.AcquireForStream("HLS Stream", _forceCpuFallback);
+                _encoderLease = lease;
+                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(4500, 9000, fps, highProfile: false, cpuPreset: "ultrafast", encoderOverride: lease.Encoder);
                 string args =
                     $"-hide_banner -loglevel warning " +
                     $"-probesize 32 -analyzeduration 0 -thread_queue_size 1024 -f rawvideo -pix_fmt uyvy422 -s {width}x{height} -r {fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
@@ -119,7 +137,10 @@ namespace DecklinkSwitcher
                 };
                 _ffmpegProcess.ErrorDataReceived += (_, e) =>
                 {
-                    if (!string.IsNullOrWhiteSpace(e.Data) && e.Data.Contains("Error", StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(e.Data)) return;
+                    if (HardwareEncoderManager.IsHardwareEncoderErrorLine(e.Data))
+                        _hwErrorSeen = true;
+                    if (e.Data.Contains("Error", StringComparison.OrdinalIgnoreCase))
                     {
                         LastError = e.Data;
                         OnLog?.Invoke($"[HLS] {e.Data}");
@@ -127,6 +148,23 @@ namespace DecklinkSwitcher
                 };
                 _ffmpegProcess.Exited += (_, __) =>
                 {
+                    int code = -1;
+                    try { code = _ffmpegProcess?.ExitCode ?? -1; } catch { }
+                    bool earlyHwFail = !_manualStop && code != 0 && lease.IsHardware && !_forceCpuFallback &&
+                                       (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0);
+                    if (earlyHwFail)
+                        HardwareEncoderManager.NotifyHardwareEncoderFailure("HLS Stream", lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
+                    lease.Dispose();
+
+                    if (earlyHwFail)
+                    {
+                        _forceCpuFallback = true;
+                        Stop();
+                        _manualStop = false;
+                        Task.Run(() => StartInternal(Port, _lastWidth, _lastHeight, _fps));
+                        return;
+                    }
+
                     if (!_manualStop) Stop();
                 };
 
@@ -401,6 +439,8 @@ namespace DecklinkSwitcher
             try { if (_ffmpegProcess != null && !_ffmpegProcess.HasExited) _ffmpegProcess.Kill(true); } catch { }
             try { _ffmpegProcess?.Dispose(); } catch { }
             _ffmpegProcess = null;
+            try { _encoderLease?.Dispose(); } catch { }
+            _encoderLease = null;
             OnStateChanged?.Invoke(false);
         }
 

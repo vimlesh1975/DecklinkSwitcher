@@ -56,6 +56,10 @@ namespace DecklinkSwitcher
         private int _audioRingReadPos = 0;
         private int _audioRingWritePos = 0;
         private int _audioRingCount = 0;
+        private HardwareEncoderManager.EncoderLease? _encoderLease;
+        private volatile bool _forceCpuFallback = false;
+        private volatile bool _hwErrorSeen = false;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
         
         private static string GetSegmentFormat(string containerExtension)
         {
@@ -70,6 +74,12 @@ namespace DecklinkSwitcher
         }
 
         public void Start(RecordingProfileDefinition profile, string outputDirectory, int width, int height, double fps, bool intervalMode = false, int intervalSeconds = 60, string? filePrefixOverride = null)
+        {
+            _forceCpuFallback = false;
+            StartInternal(profile, outputDirectory, width, height, fps, intervalMode, intervalSeconds, filePrefixOverride);
+        }
+
+        private void StartInternal(RecordingProfileDefinition profile, string outputDirectory, int width, int height, double fps, bool intervalMode, int intervalSeconds, string? filePrefixOverride)
         {
             if (IsRecording) return;
             
@@ -112,7 +122,15 @@ namespace DecklinkSwitcher
             string basePrefix = string.IsNullOrWhiteSpace(filePrefixOverride)
                 ? profile.FileNameSuffix
                 : $"{filePrefixOverride}_{profile.FileNameSuffix}";
-            string outputOptions = HardwareEncoderManager.AdaptRecordingOptions(profile.OutputOptions);
+            bool usesH264 = !string.IsNullOrWhiteSpace(profile.OutputOptions) &&
+                            profile.OutputOptions.Contains("-c:v libx264", StringComparison.OrdinalIgnoreCase);
+            _hwErrorSeen = false;
+            _sessionStartUtc = DateTime.UtcNow;
+            var lease = usesH264 ? HardwareEncoderManager.AcquireForStream(string.IsNullOrWhiteSpace(filePrefixOverride) ? "PGM Record" : $"ISO Record ({filePrefixOverride})", _forceCpuFallback) : null;
+            _encoderLease = lease;
+            string outputOptions = usesH264
+                ? HardwareEncoderManager.AdaptRecordingOptions(profile.OutputOptions, lease?.Encoder)
+                : profile.OutputOptions;
             string outputTargetArgs;
             string logTarget;
             if (intervalMode)
@@ -167,6 +185,8 @@ namespace DecklinkSwitcher
             
             currentProcess.ErrorDataReceived += (s, e) => {
                 if (e.Data == null) return;
+                if (HardwareEncoderManager.IsHardwareEncoderErrorLine(e.Data))
+                    _hwErrorSeen = true;
                 ParseFfmpegTelemetry(e.Data);
                 OnLog?.Invoke("FFmpeg: " + e.Data);
             };
@@ -177,7 +197,25 @@ namespace DecklinkSwitcher
                 try { code = currentProcess.ExitCode; } catch { }
                 OnLog?.Invoke($"FFmpeg process exited with code {code}");
                 if (_ffmpegProcess == currentProcess) {
+                    bool earlyHwFail = !_manualStop && code != 0 && lease != null && lease.IsHardware && !_forceCpuFallback &&
+                                       (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0 && CurrentFps <= 0);
+                    if (earlyHwFail && lease != null)
+                        HardwareEncoderManager.NotifyHardwareEncoderFailure(lease.StreamName, lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
+                    lease?.Dispose();
+
                     IsRecording = false;
+                    if (earlyHwFail)
+                    {
+                        _forceCpuFallback = true;
+                        ConnectionState = "STARTING";
+                        LastError = $"{lease?.Encoder} busy/failed — switching to CPU x264";
+                        try { _cts?.Cancel(); } catch { }
+                        try { _videoPipe?.Dispose(); } catch { }
+                        try { _audioPipe?.Dispose(); } catch { }
+                        Task.Run(() => StartInternal(profile, outputDirectory, width, height, fps, intervalMode, intervalSeconds, filePrefixOverride));
+                        return;
+                    }
+
                     ConnectionState = (_manualStop || code == 0) ? "OFFLINE" : "ERROR";
                     if (ConnectionState == "ERROR" && string.IsNullOrEmpty(LastError))
                         LastError = $"Exited (code {code})";
@@ -211,6 +249,8 @@ namespace DecklinkSwitcher
             CurrentSizeText = "";
             
             _cts?.Cancel();
+            try { _encoderLease?.Dispose(); } catch { }
+            _encoderLease = null;
             
             try 
             { 

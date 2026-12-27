@@ -47,11 +47,25 @@ namespace DecklinkSwitcher
         private int _height = 1080;
         private int _fps = 25;
         private volatile byte[]? _latestVideoFrame;
+        private HardwareEncoderManager.EncoderLease? _encoderLease;
+        private volatile bool _forceCpuFallback = false;
+        private volatile bool _hwErrorSeen = false;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
+        private string _lastUdpUrl = "";
+        private int _lastBitrateKbps = 6000;
 
         public void Start(string udpUrl, int width = 1920, int height = 1080, int fps = 25, int bitrateKbps = 6000)
         {
+            _forceCpuFallback = false;
+            StartInternal(udpUrl, width, height, fps, bitrateKbps);
+        }
+
+        private void StartInternal(string udpUrl, int width, int height, int fps, int bitrateKbps)
+        {
             if (IsStreaming) return;
 
+            _lastUdpUrl = udpUrl;
+            _lastBitrateKbps = bitrateKbps;
             _width = width;
             _height = height;
             _fps = Math.Max(1, fps);
@@ -80,7 +94,11 @@ namespace DecklinkSwitcher
             string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
             if (!File.Exists(ffmpegPath)) ffmpegPath = "ffmpeg.exe";
 
-            string encArgs = HardwareEncoderManager.BuildStreamingH264Args(bitrateKbps, bitrateKbps * 2, _fps * 2, highProfile: true, cpuPreset: "ultrafast");
+            _hwErrorSeen = false;
+            _sessionStartUtc = DateTime.UtcNow;
+            var lease = HardwareEncoderManager.AcquireForStream("UDP Multicast", _forceCpuFallback);
+            _encoderLease = lease;
+            string encArgs = HardwareEncoderManager.BuildStreamingH264Args(bitrateKbps, bitrateKbps * 2, _fps * 2, highProfile: true, cpuPreset: "ultrafast", encoderOverride: lease.Encoder);
             string args =
                 $"-hide_banner -loglevel warning -stats " +
                 $"-f rawvideo -pix_fmt uyvy422 -s {_width}x{_height} -r {_fps} -i \"\\\\.\\pipe\\{videoPipeName}\" " +
@@ -107,6 +125,8 @@ namespace DecklinkSwitcher
                 _ffmpegProcess.ErrorDataReceived += (_, e) =>
                 {
                     if (string.IsNullOrWhiteSpace(e.Data)) return;
+                    if (HardwareEncoderManager.IsHardwareEncoderErrorLine(e.Data))
+                        _hwErrorSeen = true;
                     var fpsM = FpsRegex.Match(e.Data);
                     if (fpsM.Success && double.TryParse(fpsM.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double f))
                         CurrentFps = f;
@@ -127,6 +147,23 @@ namespace DecklinkSwitcher
 
                 _ffmpegProcess.Exited += (_, __) =>
                 {
+                    int code = -1;
+                    try { code = _ffmpegProcess?.ExitCode ?? -1; } catch { }
+                    bool earlyHwFail = !_manualStop && code != 0 && lease.IsHardware && !_forceCpuFallback &&
+                                       (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0 && CurrentFps <= 0);
+                    if (earlyHwFail)
+                        HardwareEncoderManager.NotifyHardwareEncoderFailure("UDP Multicast", lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
+                    lease.Dispose();
+
+                    if (earlyHwFail)
+                    {
+                        _forceCpuFallback = true;
+                        Stop();
+                        _manualStop = false;
+                        Task.Run(() => StartInternal(_lastUdpUrl, _width, _height, _fps, _lastBitrateKbps));
+                        return;
+                    }
+
                     if (!_manualStop)
                     {
                         ConnectionState = "ERROR";
@@ -234,6 +271,8 @@ namespace DecklinkSwitcher
             try { if (_ffmpegProcess != null && !_ffmpegProcess.HasExited) _ffmpegProcess.Kill(true); } catch { }
             try { _ffmpegProcess?.Dispose(); } catch { }
             _ffmpegProcess = null;
+            try { _encoderLease?.Dispose(); } catch { }
+            _encoderLease = null;
             OnStateChanged?.Invoke(false);
         }
 

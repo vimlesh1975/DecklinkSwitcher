@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace DecklinkSwitcher
 {
     /// <summary>
     /// Probes and manages hardware H.264 GPU encoders (NVIDIA NVENC, Intel QSV, AMD AMF)
-    /// with automatic fallback to CPU libx264 across Recording, ISO, RTMP, SRT, UDP, HLS, and Replay.
+    /// with concurrent NVENC session tracking and automatic per-stream fallback to CPU libx264
+    /// across Recording, ISO, RTMP, SRT, UDP, HLS, and Replay.
     /// </summary>
     public static class HardwareEncoderManager
     {
@@ -19,10 +21,147 @@ namespace DecklinkSwitcher
         public static volatile bool HasQsv = false;
         public static volatile bool HasAmf = false;
 
+        /// <summary>
+        /// Tracks currently running hardware encoder sessions (especially NVIDIA GeForce NVENC limits).
+        /// </summary>
+        private static int _activeNvencSessions;
+        private static int _activeQsvSessions;
+        private static int _activeAmfSessions;
+        private static int _activeCpuFallbackStreams;
+
+        /// <summary>
+        /// Optional soft cap learned dynamically when FFmpeg reports an NVENC session limit error
+        /// while other NVENC sessions are active (0 = unknown / no limit hit yet).
+        /// </summary>
+        private static volatile int _detectedNvencSessionCap = 0;
+
+        public static int ActiveNvencSessions => Volatile.Read(ref _activeNvencSessions);
+        public static int ActiveCpuFallbackStreams => Volatile.Read(ref _activeCpuFallbackStreams);
+
         public static event Action? ProbeFinished;
+        public static event Action? SessionsChanged;
 
         private static readonly object _probeLock = new();
         private static Task? _probeTask;
+
+        public sealed class EncoderLease : IDisposable
+        {
+            public string Encoder { get; }
+            public bool IsHardware => Encoder is "NVENC" or "QSV" or "AMF";
+            public bool IsCpuFallback { get; }
+            public string StreamName { get; }
+            private int _disposed;
+
+            internal EncoderLease(string encoder, bool isCpuFallback, string streamName)
+            {
+                Encoder = encoder;
+                IsCpuFallback = isCpuFallback;
+                StreamName = streamName;
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+                ReleaseLease(Encoder, IsCpuFallback);
+            }
+        }
+
+        public static EncoderLease AcquireForStream(string streamName, bool forceCpuFallback = false)
+        {
+            string desired = forceCpuFallback ? "CPU" : GetEffectiveEncoder();
+            bool isFallback = forceCpuFallback && !string.Equals(GetEffectiveEncoder(), "CPU", StringComparison.OrdinalIgnoreCase);
+
+            // If we already hit an NVENC session limit at N active sessions, proactively fall back this new stream to CPU
+            if (desired == "NVENC")
+            {
+                int cap = _detectedNvencSessionCap;
+                int current = Volatile.Read(ref _activeNvencSessions);
+                if (cap > 0 && current >= cap)
+                {
+                    MainWindow.Log($"[GPU Encoder] [{streamName}] Active NVENC sessions ({current}) reached detected GPU session limit ({cap}) — using CPU libx264 for this stream.");
+                    desired = "CPU";
+                    isFallback = true;
+                }
+            }
+
+            if (desired == "NVENC") Interlocked.Increment(ref _activeNvencSessions);
+            else if (desired == "QSV") Interlocked.Increment(ref _activeQsvSessions);
+            else if (desired == "AMF") Interlocked.Increment(ref _activeAmfSessions);
+            if (isFallback) Interlocked.Increment(ref _activeCpuFallbackStreams);
+
+            NotifySessionsChanged();
+            return new EncoderLease(desired, isFallback, streamName);
+        }
+
+        private static void ReleaseLease(string encoder, bool isCpuFallback)
+        {
+            if (encoder == "NVENC")
+            {
+                int v = Interlocked.Decrement(ref _activeNvencSessions);
+                if (v < 0) Interlocked.Exchange(ref _activeNvencSessions, 0);
+            }
+            else if (encoder == "QSV")
+            {
+                int v = Interlocked.Decrement(ref _activeQsvSessions);
+                if (v < 0) Interlocked.Exchange(ref _activeQsvSessions, 0);
+            }
+            else if (encoder == "AMF")
+            {
+                int v = Interlocked.Decrement(ref _activeAmfSessions);
+                if (v < 0) Interlocked.Exchange(ref _activeAmfSessions, 0);
+            }
+            if (isCpuFallback)
+            {
+                int v = Interlocked.Decrement(ref _activeCpuFallbackStreams);
+                if (v < 0) Interlocked.Exchange(ref _activeCpuFallbackStreams, 0);
+            }
+            NotifySessionsChanged();
+        }
+
+        /// <summary>
+        /// Called when a stream using a hardware encoder fails at startup (e.g., NVENC session limit exceeded).
+        /// Records the learned session cap if other NVENC sessions are currently active.
+        /// </summary>
+        public static void NotifyHardwareEncoderFailure(string streamName, string encoder, string reason)
+        {
+            if (string.Equals(encoder, "NVENC", StringComparison.OrdinalIgnoreCase))
+            {
+                // Other active sessions (excluding the failing one) represent the real GPU session ceiling
+                int otherActive = Math.Max(0, Volatile.Read(ref _activeNvencSessions) - 1);
+                if (otherActive > 0)
+                {
+                    int prevCap = _detectedNvencSessionCap;
+                    if (prevCap == 0 || otherActive < prevCap)
+                    {
+                        _detectedNvencSessionCap = otherActive;
+                        MainWindow.Log($"[GPU Encoder] Learned NVENC concurrent session limit = {otherActive} after '{streamName}' failed ({reason}).");
+                    }
+                }
+            }
+            MainWindow.Log($"[GPU Encoder] [{streamName}] {encoder} init/session failure ({reason}) — falling back to CPU libx264 for this stream.");
+        }
+
+        /// <summary>
+        /// Detects FFmpeg stderr lines indicating NVENC/QSV/AMF session limits or hardware encoder initialization failure.
+        /// </summary>
+        public static bool IsHardwareEncoderErrorLine(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            return line.Contains("OpenEncodeSessionEx failed", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("incompatible client key", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("No NVENC capable devices", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("Cannot load nvcuda", StringComparison.OrdinalIgnoreCase)
+                || line.Contains("h264_nvenc", StringComparison.OrdinalIgnoreCase) && (line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase) || line.Contains("out of memory", StringComparison.OrdinalIgnoreCase))
+                || line.Contains("nvenc", StringComparison.OrdinalIgnoreCase) && (line.Contains("out of memory", StringComparison.OrdinalIgnoreCase) || line.Contains("session", StringComparison.OrdinalIgnoreCase) || line.Contains("cannot", StringComparison.OrdinalIgnoreCase))
+                || line.Contains("h264_qsv", StringComparison.OrdinalIgnoreCase) && (line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase))
+                || line.Contains("h264_amf", StringComparison.OrdinalIgnoreCase) && (line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase))
+                || line.Contains("Error initializing output stream", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void NotifySessionsChanged()
+        {
+            try { SessionsChanged?.Invoke(); } catch { }
+        }
 
         public static string ResolveFfmpegPath()
         {
@@ -106,13 +245,22 @@ namespace DecklinkSwitcher
             if (!ProbeCompleted && !string.Equals(PreferredMode, "CPU", StringComparison.OrdinalIgnoreCase))
                 return "Probing GPU...";
             string eff = GetEffectiveEncoder();
-            return eff == "CPU" ? "CPU (x264)" : $"● GPU: {eff}";
+            if (eff == "CPU") return "CPU (x264)";
+            int nv = ActiveNvencSessions;
+            int fb = ActiveCpuFallbackStreams;
+            if (eff == "NVENC" && (nv > 0 || fb > 0))
+            {
+                return fb > 0
+                    ? $"● GPU: NVENC ({nv}) + {fb} CPU"
+                    : $"● GPU: NVENC ({nv} active)";
+            }
+            return $"● GPU: {eff}";
         }
 
-        public static string BuildStreamingH264Args(int targetKbps, int bufKbps, int gop, bool highProfile = true, string cpuPreset = "superfast")
+        public static string BuildStreamingH264Args(int targetKbps, int bufKbps, int gop, bool highProfile = true, string cpuPreset = "superfast", string? encoderOverride = null)
         {
             string prof = highProfile ? "high" : "main";
-            string enc = GetEffectiveEncoder();
+            string enc = encoderOverride ?? GetEffectiveEncoder();
             return enc switch
             {
                 "NVENC" =>
@@ -126,9 +274,9 @@ namespace DecklinkSwitcher
             };
         }
 
-        public static string BuildReplayH264Args(int fps)
+        public static string BuildReplayH264Args(int fps, string? encoderOverride = null)
         {
-            string enc = GetEffectiveEncoder();
+            string enc = encoderOverride ?? GetEffectiveEncoder();
             return enc switch
             {
                 "NVENC" => $"-an -c:v h264_nvenc -preset p2 -tune ll -rc vbr -cq 22 -g {fps} -pix_fmt yuv420p ",
@@ -145,13 +293,13 @@ namespace DecklinkSwitcher
         /// Converts libx264 recording profile options to the active hardware GPU encoder (NVENC/QSV/AMF).
         /// Non-H.264 profiles (ProRes, XDCAM MPEG-2, DNxHD, HEVC) are returned unchanged.
         /// </summary>
-        public static string AdaptRecordingOptions(string options)
+        public static string AdaptRecordingOptions(string options, string? encoderOverride = null)
         {
             if (string.IsNullOrWhiteSpace(options) ||
                 !options.Contains("-c:v libx264", StringComparison.OrdinalIgnoreCase))
                 return options;
 
-            string enc = GetEffectiveEncoder();
+            string enc = encoderOverride ?? GetEffectiveEncoder();
             if (enc == "CPU") return options;
 
             string adapted = options;
@@ -188,4 +336,3 @@ namespace DecklinkSwitcher
         }
     }
 }
-

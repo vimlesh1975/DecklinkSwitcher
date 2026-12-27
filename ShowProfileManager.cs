@@ -246,16 +246,18 @@ namespace DecklinkSwitcher
     {
         private readonly Action _saveCurrentAppSettings;
         private readonly Action<string> _switchToProfileFolder;
+        private readonly Func<List<string>> _getActiveLiveOutputs;
         private readonly ListBox _lstProfiles;
         private readonly TextBox _tbName;
         private readonly TextBox _tbNotes;
         private List<ShowProfileMeta> _profiles = new();
 
-        public ShowProfileManagerWindow(Window owner, Action saveCurrentAppSettings, Action<string> switchToProfileFolder)
+        public ShowProfileManagerWindow(Window owner, Action saveCurrentAppSettings, Action<string> switchToProfileFolder, Func<List<string>>? getActiveLiveOutputs = null)
         {
             Owner = owner;
             _saveCurrentAppSettings = saveCurrentAppSettings;
             _switchToProfileFolder = switchToProfileFolder;
+            _getActiveLiveOutputs = getActiveLiveOutputs ?? (() => new List<string>());
 
             Title = "🎬 Show Profiles — Studio Setup Manager";
             Width = 560;
@@ -277,6 +279,31 @@ namespace DecklinkSwitcher
             };
             DockPanel.SetDock(desc, Dock.Top);
             root.Children.Add(desc);
+
+            var activeLive = _getActiveLiveOutputs();
+            bool isLive = activeLive.Count > 0;
+            if (isLive)
+            {
+                var liveBanner = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(127, 29, 29)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 10),
+                    Child = new TextBlock
+                    {
+                        Text = $"⛔ ON AIR GUARD: Loading a Show Profile is disabled while live ({string.Join(", ", activeLive)}). You can still save, update, export, or import shows.",
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = Brushes.White,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                DockPanel.SetDock(liveBanner, Dock.Top);
+                root.Children.Add(liveBanner);
+            }
 
             // Save New Show row
             var saveCard = new Border
@@ -331,7 +358,14 @@ namespace DecklinkSwitcher
 
             // Bottom action buttons
             var bottomBar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
-            bottomBar.Children.Add(MakeBtn("▶ Load & Switch Show", 22, 163, 74, LoadSelected));
+            var btnLoad = MakeBtn("▶ Load & Switch Show", 22, 163, 74, LoadSelected);
+            if (isLive)
+            {
+                btnLoad.IsEnabled = false;
+                btnLoad.Opacity = 0.45;
+                btnLoad.ToolTip = $"Disabled while live: {string.Join(", ", activeLive)}";
+            }
+            bottomBar.Children.Add(btnLoad);
             bottomBar.Children.Add(MakeBtn("↻ Update Selected", 14, 116, 144, () =>
             {
                 var sel = GetSelected();
@@ -420,6 +454,16 @@ namespace DecklinkSwitcher
         {
             var sel = GetSelected();
             if (sel == null) return;
+            var live = _getActiveLiveOutputs();
+            if (live.Count > 0)
+            {
+                MessageBox.Show(this,
+                    $"Cannot switch Show Profiles while live outputs are active:\n\n  • {string.Join("\n  • ", live)}\n\nStop all active streams, recordings, and replay buffers first.",
+                    "Show Profile Switch Blocked (On Air)",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
             Close();
             _switchToProfileFolder(sel.FolderName);
         }

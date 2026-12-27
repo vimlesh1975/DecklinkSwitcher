@@ -54,6 +54,10 @@ namespace DecklinkSwitcher
         public int ReconnectAttempt { get; private set; }
 
         private volatile bool _manualStop = false;
+        private HardwareEncoderManager.EncoderLease? _encoderLease;
+        private volatile bool _forceCpuFallback = false;
+        private volatile bool _hwErrorSeen = false;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
 
         private static readonly Regex FpsRegex = new(@"fps=\s*([0-9]+(?:\.[0-9]+)?)", RegexOptions.Compiled);
         private static readonly Regex BitrateRegex = new(@"bitrate=\s*([0-9]+(?:\.[0-9]+)?)kbits/s", RegexOptions.Compiled);
@@ -81,6 +85,7 @@ namespace DecklinkSwitcher
             _latestVideoFrame = null;
             _manualStop = false;
             _isRestartingForAbr = false;
+            _forceCpuFallback = false;
             _abrIndex = 0;
             _badSamples = 0;
             _goodSamples = 0;
@@ -136,7 +141,11 @@ namespace DecklinkSwitcher
                 int targetKbps = TargetBitrateKbps;
                 int bufKbps = targetKbps * 2;
                 int gop = Framerate * 2;
-                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(targetKbps, bufKbps, gop, highProfile: true, cpuPreset: "superfast");
+                _hwErrorSeen = false;
+                _sessionStartUtc = DateTime.UtcNow;
+                var lease = HardwareEncoderManager.AcquireForStream(StreamLabel, _forceCpuFallback);
+                _encoderLease = lease;
+                string encArgs = HardwareEncoderManager.BuildStreamingH264Args(targetKbps, bufKbps, gop, highProfile: true, cpuPreset: "superfast", encoderOverride: lease.Encoder);
                 string args = $"-y " +
                               $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
                               $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
@@ -157,6 +166,8 @@ namespace DecklinkSwitcher
 
                 currentProcess.ErrorDataReceived += (s, e) => {
                     if (e.Data == null) return;
+                    if (HardwareEncoderManager.IsHardwareEncoderErrorLine(e.Data))
+                        _hwErrorSeen = true;
                     ParseFfmpegTelemetry(e.Data);
                     OnLog?.Invoke("FFmpeg: " + e.Data);
                 };
@@ -168,12 +179,29 @@ namespace DecklinkSwitcher
                     OnLog?.Invoke($"FFmpeg process exited with code {code}");
                     if (_ffmpegProcess != currentProcess) return;
 
+                    bool earlyHwFail = code != 0 && lease.IsHardware && !_forceCpuFallback &&
+                                       (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0 && CurrentFps <= 0);
+                    if (earlyHwFail)
+                    {
+                        HardwareEncoderManager.NotifyHardwareEncoderFailure(StreamLabel, lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
+                    }
+                    lease.Dispose();
+
                     CurrentFps = 0;
                     CurrentBitrateKbps = 0;
                     CurrentSpeed = 0;
 
                     if (_manualStop || _isRestartingForAbr)
                         return;
+
+                    if (earlyHwFail && IsStreaming)
+                    {
+                        _forceCpuFallback = true;
+                        ConnectionState = "CONNECTING";
+                        LastError = $"{lease.Encoder} busy/failed — switching to CPU x264";
+                        Task.Run(() => LaunchFfmpegSession());
+                        return;
+                    }
 
                     if (AutoReconnectEnabled && IsStreaming)
                     {
@@ -296,6 +324,8 @@ namespace DecklinkSwitcher
             }
             catch { }
             _ffmpegProcess = null;
+            try { _encoderLease?.Dispose(); } catch { }
+            _encoderLease = null;
             try { _videoPipe?.Dispose(); } catch { }
             try { _audioPipe?.Dispose(); } catch { }
             _videoPipe = null;

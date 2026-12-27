@@ -489,6 +489,7 @@ namespace DecklinkSwitcher
             finally { _updatingHardwareEncoderUi = false; }
 
             HardwareEncoderManager.ProbeFinished += () => Dispatcher.BeginInvoke(RefreshHardwareEncoderStatusUi);
+            HardwareEncoderManager.SessionsChanged += () => Dispatcher.BeginInvoke(RefreshHardwareEncoderStatusUi);
             _ = HardwareEncoderManager.ProbeAsync();
             RefreshHardwareEncoderStatusUi();
         }
@@ -542,6 +543,20 @@ namespace DecklinkSwitcher
 
             string activeName = AppSettings.Load().ActiveShowProfileName ?? "Default";
             var profiles = ShowProfileManager.ListProfiles();
+            var liveOutputs = GetActiveLiveOutputs();
+            bool isLive = liveOutputs.Count > 0;
+
+            if (isLive)
+            {
+                cm.Items.Add(new System.Windows.Controls.MenuItem
+                {
+                    Header = $"⛔ LIVE ({string.Join(", ", liveOutputs)}) — Stop outputs to switch shows",
+                    IsEnabled = false,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 113, 113))
+                });
+                cm.Items.Add(new System.Windows.Controls.Separator());
+            }
 
             if (profiles.Count == 0)
             {
@@ -556,7 +571,8 @@ namespace DecklinkSwitcher
                     var mi = new System.Windows.Controls.MenuItem
                     {
                         Header = isCur ? $"● {p.Name} (Active)" : $"   {p.Name}",
-                        FontWeight = isCur ? FontWeights.Bold : FontWeights.Normal
+                        FontWeight = isCur ? FontWeights.Bold : FontWeights.Normal,
+                        IsEnabled = !isLive
                     };
                     mi.Click += (_, __) => SwitchToShowProfile(captured.FolderName);
                     cm.Items.Add(mi);
@@ -583,26 +599,41 @@ namespace DecklinkSwitcher
             cm.IsOpen = true;
         }
 
+        private System.Collections.Generic.List<string> GetActiveLiveOutputs()
+        {
+            var active = new System.Collections.Generic.List<string>();
+            if (LclRecorder.IsRecording) active.Add("PGM Recording");
+            if (IsoRecorder.IsRecording) active.Add("ISO Recording");
+            if (YtStreamer.IsStreaming) active.Add("YouTube 1");
+            if (YtStreamer2.IsStreaming) active.Add("YouTube 2");
+            if (FbStreamer.IsStreaming) active.Add("Facebook Live");
+            if (SrtOut.IsStreaming) active.Add("SRT Stream");
+            if (UdpOut.IsStreaming) active.Add("UDP Multicast");
+            if (HlsOut.IsStreaming) active.Add("HLS Stream");
+            if (ReplayEngine.IsBuffering) active.Add("Replay Buffer");
+            return active;
+        }
+
         private void OpenShowProfileManager()
         {
-            var dlg = new ShowProfileManagerWindow(this, SaveCurrentSettings, SwitchToShowProfile);
+            var dlg = new ShowProfileManagerWindow(this, SaveCurrentSettings, SwitchToShowProfile, GetActiveLiveOutputs);
             dlg.ShowDialog();
             RefreshShowProfileButtonLabel();
         }
 
         private void SwitchToShowProfile(string folderName)
         {
-            bool liveActive = LclRecorder.IsRecording || IsoRecorder.IsRecording ||
-                              YtStreamer.IsStreaming || YtStreamer2.IsStreaming ||
-                              FbStreamer.IsStreaming || SrtOut.IsStreaming;
-            if (liveActive)
+            var liveOutputs = GetActiveLiveOutputs();
+            if (liveOutputs.Count > 0)
             {
-                var warn = System.Windows.MessageBox.Show(this,
-                    "A recording or live stream is currently active.\nSwitching Show Profiles will stop active outputs and reload the studio.\n\nContinue?",
-                    "Switch Show Profile",
-                    MessageBoxButton.YesNo,
+                string list = string.Join("\n  • ", liveOutputs);
+                System.Windows.MessageBox.Show(this,
+                    $"Cannot switch Show Profiles while live outputs are active:\n\n  • {list}\n\nPlease stop all active recordings, streams, and replay buffers first so you don't go off-air or corrupt a recording.",
+                    "Show Profile Switch Blocked (On Air)",
+                    MessageBoxButton.OK,
                     MessageBoxImage.Warning);
-                if (warn != MessageBoxResult.Yes) return;
+                Log($"[ShowProfile] Blocked switch to '{folderName}' while live: {string.Join(", ", liveOutputs)}");
+                return;
             }
 
             // Save current settings before taking safety backup inside LoadProfileToActiveConfig

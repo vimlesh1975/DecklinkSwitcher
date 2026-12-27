@@ -53,6 +53,10 @@ namespace DecklinkSwitcher
         public Action<string>? OnLog;
         public Action<byte[]>? OnVideoFrame;
         public Action? OnReplayEnded;
+        private HardwareEncoderManager.EncoderLease? _encoderLease;
+        private volatile bool _forceCpuFallback;
+        private volatile bool _hwErrorSeen;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
 
         public InstantReplayEngine()
         {
@@ -79,6 +83,12 @@ namespace DecklinkSwitcher
 
         public void StartBuffer()
         {
+            _forceCpuFallback = false;
+            StartBufferInternal();
+        }
+
+        private void StartBufferInternal()
+        {
             if (IsBuffering) return;
 
             try
@@ -104,10 +114,14 @@ namespace DecklinkSwitcher
                 string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
                 string segPattern = Path.Combine(_ringDir, "seg_%02d.ts");
 
+                _hwErrorSeen = false;
+                _sessionStartUtc = DateTime.UtcNow;
+                var lease = HardwareEncoderManager.AcquireForStream("Instant Replay", _forceCpuFallback);
+                _encoderLease = lease;
                 string args =
                     $"-hide_banner -loglevel warning -y " +
                     $"-f rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Fps} -i \"\\\\.\\pipe\\{pipeName}\" " +
-                    HardwareEncoderManager.BuildReplayH264Args(Fps) +
+                    HardwareEncoderManager.BuildReplayH264Args(Fps, encoderOverride: lease.Encoder) +
                     $"-f segment -segment_time 1 -segment_wrap {RingWrapSegments} -reset_timestamps 0 \"{segPattern}\"";
 
                 _ffmpegProcess = new Process
@@ -124,8 +138,26 @@ namespace DecklinkSwitcher
                 };
                 _ffmpegProcess.ErrorDataReceived += (_, e) =>
                 {
-                    if (!string.IsNullOrWhiteSpace(e.Data))
-                        OnLog?.Invoke($"[ReplayBuffer] {e.Data}");
+                    if (string.IsNullOrWhiteSpace(e.Data)) return;
+                    if (HardwareEncoderManager.IsHardwareEncoderErrorLine(e.Data))
+                        _hwErrorSeen = true;
+                    OnLog?.Invoke($"[ReplayBuffer] {e.Data}");
+                };
+                _ffmpegProcess.Exited += (_, __) =>
+                {
+                    int code = -1;
+                    try { code = _ffmpegProcess?.ExitCode ?? -1; } catch { }
+                    bool earlyHwFail = IsBuffering && code != 0 && lease.IsHardware && !_forceCpuFallback &&
+                                       (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0);
+                    if (earlyHwFail)
+                        HardwareEncoderManager.NotifyHardwareEncoderFailure("Instant Replay", lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
+                    lease.Dispose();
+                    if (earlyHwFail)
+                    {
+                        _forceCpuFallback = true;
+                        StopBuffer();
+                        Task.Run(() => StartBufferInternal());
+                    }
                 };
 
                 _ffmpegProcess.Start();
@@ -222,6 +254,8 @@ namespace DecklinkSwitcher
             catch { }
             try { _ffmpegProcess?.Dispose(); } catch { }
             _ffmpegProcess = null;
+            try { _encoderLease?.Dispose(); } catch { }
+            _encoderLease = null;
             try { _videoQueue?.Dispose(); } catch { }
             _videoQueue = null;
             _hasStageFrame = false;
