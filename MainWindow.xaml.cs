@@ -533,6 +533,139 @@ namespace DecklinkSwitcher
 
             this.Loaded += MainWindow_Loaded;
             this.Closing += MainWindow_Closing;
+            InitPopupWindowManager();
+        }
+
+        private static bool _popupManagerInitialized;
+
+        private void InitPopupWindowManager()
+        {
+            if (_popupManagerInitialized) return;
+            _popupManagerInitialized = true;
+
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
+            {
+                if (s is not Window win || win == this) return;
+                if (win is SplashWindow || win is FullscreenPreviewWindow || win is ScreenRegionPickerWindow) return;
+
+                // Keep modal dialogs owned; detach modeless tool/editor popups so each gets its own taskbar entry
+                // and can be individually minimized/restored without fighting MainWindow Z-order.
+                if (!System.Windows.Interop.ComponentDispatcher.IsThreadModal && win.Owner == this)
+                {
+                    try
+                    {
+                        win.Owner = null;
+                        win.ShowInTaskbar = true;
+                        if (win.Icon == null && this.Icon != null) win.Icon = this.Icon;
+                    }
+                    catch { }
+                }
+
+                win.Closed -= OnPopupWindowChanged;
+                win.Closed += OnPopupWindowChanged;
+                win.StateChanged -= OnPopupWindowChanged;
+                win.StateChanged += OnPopupWindowChanged;
+                UpdateOpenWindowsBadge();
+            }));
+        }
+
+        private void OnPopupWindowChanged(object? sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(UpdateOpenWindowsBadge);
+        }
+
+        internal static void BringWindowToFront(Window? win)
+        {
+            if (win == null || !win.IsLoaded) return;
+            if (win.WindowState == WindowState.Minimized)
+                win.WindowState = WindowState.Normal;
+            if (!win.IsVisible)
+                win.Show();
+            win.Activate();
+            bool prevTop = win.Topmost;
+            win.Topmost = true;
+            win.Topmost = prevTop;
+            win.Focus();
+        }
+
+        private System.Collections.Generic.List<Window> GetOpenPopupWindows()
+        {
+            var list = new System.Collections.Generic.List<Window>();
+            if (Application.Current == null) return list;
+            foreach (Window w in Application.Current.Windows)
+            {
+                if (w == this || w is SplashWindow || w is ScreenRegionPickerWindow) continue;
+                if (!w.IsLoaded) continue;
+                list.Add(w);
+            }
+            return list;
+        }
+
+        private void UpdateOpenWindowsBadge()
+        {
+            if (BtnOpenWindowsMenu == null) return;
+            var popups = GetOpenPopupWindows();
+            int minCount = popups.Count(w => w.WindowState == WindowState.Minimized);
+            BtnOpenWindowsMenu.Content = popups.Count > 0
+                ? (minCount > 0 ? $"🪟 Windows ({popups.Count} • {minCount} min)" : $"🪟 Windows ({popups.Count})")
+                : "🪟 Windows";
+        }
+
+        private void BtnOpenWindowsMenu_Click(object sender, RoutedEventArgs e)
+        {
+            var menu = new ContextMenu
+            {
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 28, 42)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(59, 77, 112))
+            };
+
+            var popups = GetOpenPopupWindows();
+            if (popups.Count == 0)
+            {
+                menu.Items.Add(new MenuItem { Header = "(No popup windows open)", IsEnabled = false });
+            }
+            else
+            {
+                foreach (var w in popups)
+                {
+                    var target = w;
+                    string stateTag = target.WindowState == WindowState.Minimized ? "  [Minimized]" : "";
+                    string title = string.IsNullOrWhiteSpace(target.Title) ? target.GetType().Name : target.Title;
+                    var item = new MenuItem { Header = $"{title}{stateTag}" };
+                    item.Click += (_, __) => BringWindowToFront(target);
+                    menu.Items.Add(item);
+                }
+
+                menu.Items.Add(new Separator());
+
+                var miRestoreAll = new MenuItem { Header = "⬆ Restore All Popups" };
+                miRestoreAll.Click += (_, __) =>
+                {
+                    foreach (var w in GetOpenPopupWindows()) BringWindowToFront(w);
+                    UpdateOpenWindowsBadge();
+                };
+                menu.Items.Add(miRestoreAll);
+
+                var miMinAll = new MenuItem { Header = "⬇ Minimize All Popups" };
+                miMinAll.Click += (_, __) =>
+                {
+                    foreach (var w in GetOpenPopupWindows()) w.WindowState = WindowState.Minimized;
+                    UpdateOpenWindowsBadge();
+                };
+                menu.Items.Add(miMinAll);
+
+                var miCloseAll = new MenuItem { Header = "✕ Close All Popups" };
+                miCloseAll.Click += (_, __) =>
+                {
+                    foreach (var w in GetOpenPopupWindows()) { try { w.Close(); } catch { } }
+                    UpdateOpenWindowsBadge();
+                };
+                menu.Items.Add(miCloseAll);
+            }
+
+            menu.PlacementTarget = BtnOpenWindowsMenu;
+            menu.IsOpen = true;
         }
 
         public void SaveCurrentSettings()
@@ -2772,6 +2905,10 @@ namespace DecklinkSwitcher
             try { HlsOut.Dispose(); } catch { }
             try { ReplayEngine.Dispose(); } catch { }
             try { SrtOut.Stop(); } catch { }
+            foreach (var w in GetOpenPopupWindows())
+            {
+                try { w.Close(); } catch { }
+            }
             base.OnClosed(e);
         }
     }

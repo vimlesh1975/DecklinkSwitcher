@@ -2769,7 +2769,7 @@ namespace DecklinkSwitcher
             if (_localCgPages.Count == 0) InitializeLocalCg();
             if (_localCgDesignerWindow != null && _localCgDesignerWindow.IsLoaded)
             {
-                _localCgDesignerWindow.Activate();
+                BringWindowToFront(_localCgDesignerWindow);
                 return;
             }
             _localCgDesignerWindow = new LocalCgDesignerWindow(
@@ -5065,7 +5065,7 @@ namespace DecklinkSwitcher
         {
             if (_tickerEditorWindow != null && _tickerEditorWindow.IsVisible)
             {
-                _tickerEditorWindow.Activate();
+                BringWindowToFront(_tickerEditorWindow);
                 return;
             }
             _tickerEditorWindow = new TickerEditorWindow(this, _tickerItems);
@@ -5371,7 +5371,7 @@ namespace DecklinkSwitcher
         {
             if (_breakingEditorWindow != null && _breakingEditorWindow.IsVisible)
             {
-                _breakingEditorWindow.Activate();
+                BringWindowToFront(_breakingEditorWindow);
                 return;
             }
             _breakingEditorWindow = new TickerEditorWindow(this, _breakingNewsItems, isBreakingNews: true);
@@ -5689,7 +5689,7 @@ namespace DecklinkSwitcher
         {
             if (_clockEditorWindow != null && _clockEditorWindow.IsVisible)
             {
-                _clockEditorWindow.Activate();
+                BringWindowToFront(_clockEditorWindow);
                 return;
             }
             _clockEditorWindow = new ClockEditorWindow(this);
@@ -5920,7 +5920,7 @@ namespace DecklinkSwitcher
         {
             if (_lowerThirdEditorWindow != null && _lowerThirdEditorWindow.IsVisible)
             {
-                _lowerThirdEditorWindow.Activate();
+                BringWindowToFront(_lowerThirdEditorWindow);
                 return;
             }
             _lowerThirdEditorWindow = new LowerThirdEditorWindow(this);
@@ -6110,7 +6110,7 @@ namespace DecklinkSwitcher
         {
             if (_scoreboardEditorWindow != null && _scoreboardEditorWindow.IsVisible)
             {
-                _scoreboardEditorWindow.Activate();
+                BringWindowToFront(_scoreboardEditorWindow);
                 return;
             }
             _scoreboardEditorWindow = new ScoreboardEditorWindow(this);
@@ -6194,7 +6194,7 @@ namespace DecklinkSwitcher
         {
             if (_visualizerEditorWindow != null && _visualizerEditorWindow.IsVisible)
             {
-                _visualizerEditorWindow.Activate();
+                BringWindowToFront(_visualizerEditorWindow);
                 return;
             }
             _visualizerEditorWindow = new VisualizerEditorWindow(
@@ -6260,7 +6260,7 @@ namespace DecklinkSwitcher
         {
             if (_telestratorWindow != null && _telestratorWindow.IsVisible)
             {
-                _telestratorWindow.Activate();
+                BringWindowToFront(_telestratorWindow);
                 return;
             }
             _telestratorWindow = new TelestratorWindow(
@@ -6328,7 +6328,7 @@ namespace DecklinkSwitcher
         {
             if (_qrEditorWindow != null && _qrEditorWindow.IsVisible)
             {
-                _qrEditorWindow.Activate();
+                BringWindowToFront(_qrEditorWindow);
                 return;
             }
             _qrEditorWindow = new QrEditorWindow(
@@ -6431,7 +6431,7 @@ namespace DecklinkSwitcher
         {
             if (_liveEditorWindow != null && _liveEditorWindow.IsVisible)
             {
-                _liveEditorWindow.Activate();
+                BringWindowToFront(_liveEditorWindow);
                 return;
             }
             _liveEditorWindow = new LiveBadgeEditorWindow(
@@ -6511,7 +6511,7 @@ namespace DecklinkSwitcher
         {
             if (_locationEditorWindow != null && _locationEditorWindow.IsVisible)
             {
-                _locationEditorWindow.Activate();
+                BringWindowToFront(_locationEditorWindow);
                 return;
             }
             _locationEditorWindow = new LocationBandEditorWindow(
@@ -6642,7 +6642,7 @@ namespace DecklinkSwitcher
         {
             if (_captionsWindow != null && _captionsWindow.IsVisible)
             {
-                _captionsWindow.Activate();
+                BringWindowToFront(_captionsWindow);
                 return;
             }
             _captionsWindow = new LiveCaptionsEditorWindow(this)
@@ -6856,7 +6856,7 @@ namespace DecklinkSwitcher
         {
             if (_creditsEditorWindow != null && _creditsEditorWindow.IsVisible)
             {
-                _creditsEditorWindow.Activate();
+                BringWindowToFront(_creditsEditorWindow);
                 return;
             }
             _creditsEditorWindow = new CreditsEditorWindow(
@@ -7002,7 +7002,7 @@ namespace DecklinkSwitcher
         {
             if (_pipEditorWindow != null && _pipEditorWindow.IsVisible)
             {
-                _pipEditorWindow.Activate();
+                BringWindowToFront(_pipEditorWindow);
                 return;
             }
             _pipEditorWindow = new PipEditorWindow(this, BuildCompositeSourceList());

@@ -1829,7 +1829,7 @@ namespace DecklinkSwitcher
         {
             if (_dataSourceWindow != null && _dataSourceWindow.IsVisible)
             {
-                _dataSourceWindow.Activate();
+                BringWindowToFront(_dataSourceWindow);
                 return;
             }
             _dataSourceWindow = new DataSourceWindow(this)
@@ -1844,7 +1844,7 @@ namespace DecklinkSwitcher
         {
             if (_colorGradeWindow != null && _colorGradeWindow.IsVisible)
             {
-                _colorGradeWindow.Activate();
+                BringWindowToFront(_colorGradeWindow);
                 return;
             }
             _colorGradeWindow = new ColorGradeWindow(
@@ -1879,7 +1879,7 @@ namespace DecklinkSwitcher
         {
             if (_teleprompterWindow != null && _teleprompterWindow.IsVisible)
             {
-                _teleprompterWindow.Activate();
+                BringWindowToFront(_teleprompterWindow);
                 return;
             }
             _teleprompterWindow = new TeleprompterEditorWindow(SaveCurrentSettings) { Owner = this };
@@ -1891,7 +1891,7 @@ namespace DecklinkSwitcher
         {
             if (_soundboardWindow != null && _soundboardWindow.IsVisible)
             {
-                _soundboardWindow.Activate();
+                BringWindowToFront(_soundboardWindow);
                 return;
             }
             _soundboardWindow = new SoundboardWindow(Soundboard, SaveCurrentSettings) { Owner = this };
@@ -1903,7 +1903,7 @@ namespace DecklinkSwitcher
         {
             if (_asRunLogWindow != null && _asRunLogWindow.IsVisible)
             {
-                _asRunLogWindow.Activate();
+                BringWindowToFront(_asRunLogWindow);
                 return;
             }
             _asRunLogWindow = new AsRunLogWindow { Owner = this };

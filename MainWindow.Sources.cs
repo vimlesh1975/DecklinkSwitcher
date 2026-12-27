@@ -389,7 +389,7 @@ namespace DecklinkSwitcher
         {
             if (_stillStoreWindow != null && _stillStoreWindow.IsLoaded)
             {
-                _stillStoreWindow.Activate();
+                BringWindowToFront(_stillStoreWindow);
                 return;
             }
             _stillStoreWindow = new StillStoreWindow(
@@ -427,7 +427,7 @@ namespace DecklinkSwitcher
         {
             if (_bgmPlayerWindow != null && _bgmPlayerWindow.IsLoaded)
             {
-                _bgmPlayerWindow.Activate();
+                BringWindowToFront(_bgmPlayerWindow);
                 return;
             }
             _bgmPlayerWindow = new BgmPlayerWindow(BgmPlayer) { Owner = this };
@@ -4143,7 +4143,7 @@ namespace DecklinkSwitcher
                 {
                     if (playlistWin != null && playlistWin.IsVisible)
                     {
-                        playlistWin.Activate();
+                        BringWindowToFront(playlistWin);
                         return;
                     }
                     playlistWin = new MediaPlaylistWindow(
@@ -5024,7 +5024,7 @@ namespace DecklinkSwitcher
                 {
                     if (extra.SlideDeckWindow != null && extra.SlideDeckWindow.IsLoaded)
                     {
-                        extra.SlideDeckWindow.Activate();
+                        BringWindowToFront(extra.SlideDeckWindow);
                         return;
                     }
                     var win = new SlideDeckBrowserWindow(cfg.Name, deck, () => syncDeckCfg(true))
@@ -6217,7 +6217,7 @@ namespace DecklinkSwitcher
         {
             if (_mediaPlaylistWindow != null && _mediaPlaylistWindow.IsVisible)
             {
-                _mediaPlaylistWindow.Activate();
+                BringWindowToFront(_mediaPlaylistWindow);
                 return;
             }
             _mediaPlaylistWindow = new MediaPlaylistWindow(

@@ -217,7 +217,7 @@ namespace DecklinkSwitcher
         {
             if (_audioMixerWindow != null && _audioMixerWindow.IsLoaded)
             {
-                _audioMixerWindow.Activate();
+                BringWindowToFront(_audioMixerWindow);
                 return;
             }
             _audioMixerWindow = new AudioMixerWindow(
