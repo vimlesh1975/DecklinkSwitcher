@@ -713,6 +713,7 @@ namespace DecklinkSwitcher
                     }
                     
                     settings.AudioLevelPgm = SldPgmAudio.Value;
+                    AudioDspManager.SaveToSettings(settings);
                     settings.AudioLevelColorBars = SldColorBarsAudio.Value;
                     settings.AudioLevelMedia = SldMediaAudio.Value;
                     settings.MatteColorHex = $"#{MatteR:X2}{MatteG:X2}{MatteB:X2}";
@@ -2010,6 +2011,7 @@ namespace DecklinkSwitcher
                 if (ChkStreamAdaptiveBitrate != null) ChkStreamAdaptiveBitrate.IsChecked = settings.StreamAdaptiveBitrate;
                 InitializeHardwareEncoderUi(settings.HardwareEncoderMode);
                 RefreshShowProfileButtonLabel(settings.ActiveShowProfileName);
+                AudioDspManager.LoadFromSettings(settings);
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

@@ -47,6 +47,7 @@ namespace DecklinkSwitcher
             public Button BtnOn = null!;
             public Button? BtnAfv;
             public Button BtnOff = null!;
+            public Button BtnDsp = null!;
             public ToggleButton? BtnPfl;
             public VuMeterControl MeterL = null!;
             public VuMeterControl MeterR = null!;
@@ -77,6 +78,9 @@ namespace DecklinkSwitcher
         private readonly Slider _masterFader;
         private readonly TextBlock _txtMasterDb;
         private readonly Border _masterClipLed;
+        private readonly Button _btnMasterDsp;
+        private readonly ProgressBar _masterGrBar;
+        private readonly TextBlock _txtMasterGr;
         private bool _updatingMaster;
         private double _preDimGain = 1.0;
         private bool _isDimmed;
@@ -284,6 +288,54 @@ namespace DecklinkSwitcher
             };
             StyleToggle(_btnDim, false, Color.FromRgb(217, 119, 6));
             masterBottom.Children.Add(_btnDim);
+
+            // Master Bus DSP (Compressor + Limiter) button + compact GR meter
+            _btnMasterDsp = new Button
+            {
+                Content = "🛡 MASTER DSP",
+                Height = 26,
+                Margin = new Thickness(0, 0, 0, 4),
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Open Master Bus Broadcast Compressor & Brickwall Limiter"
+            };
+            _btnMasterDsp.Click += (_, __) =>
+            {
+                var dlg = new MasterAudioDspWindow(_onPersist) { Owner = this };
+                dlg.ShowDialog();
+                RefreshMasterDspButton();
+            };
+            RefreshMasterDspButton();
+            masterBottom.Children.Add(_btnMasterDsp);
+
+            var grRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            _txtMasterGr = new TextBlock
+            {
+                Text = "GR 0.0",
+                FontSize = 8.5,
+                FontFamily = new FontFamily("Consolas"),
+                Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(_txtMasterGr, Dock.Left);
+            grRow.Children.Add(_txtMasterGr);
+            _masterGrBar = new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = 18,
+                Height = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                BorderThickness = new Thickness(0),
+                ToolTip = "Master Bus Gain Reduction (dB)"
+            };
+            grRow.Children.Add(_masterGrBar);
+            masterBottom.Children.Add(grRow);
 
             _btnMonitor = new ToggleButton
             {
@@ -517,6 +569,7 @@ namespace DecklinkSwitcher
                 {
                     ch.SetState(state);
                     RefreshModeButtons(ui);
+                RefreshChannelDspButton(ui);
                     _onPersist();
                 };
                 return b;
@@ -541,6 +594,27 @@ namespace DecklinkSwitcher
                 modeGrid.Children.Add(ui.BtnOff);
             }
             bottom.Children.Add(modeGrid);
+
+            ui.BtnDsp = new Button
+            {
+                Content = "DSP",
+                Height = 20,
+                Margin = new Thickness(0, 0, 0, 4),
+                FontSize = 9,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "Per-channel Audio Delay (0-500 ms), Noise Gate & Compressor"
+            };
+            ui.BtnDsp.Click += (_, __) =>
+            {
+                var dlg = new ChannelAudioDspWindow(ch.Key, ch.Name, _onPersist) { Owner = this };
+                dlg.ShowDialog();
+                RefreshChannelDspButton(ui);
+            };
+            RefreshChannelDspButton(ui);
+            bottom.Children.Add(ui.BtnDsp);
 
             if (ch.SupportsPfl && !string.IsNullOrWhiteSpace(ch.PflKey))
             {
@@ -627,6 +701,11 @@ namespace DecklinkSwitcher
             if (ml >= 98 || mr >= 98)
                 _masterClipLed.Background = new SolidColorBrush(Color.FromRgb(220, 38, 38));
 
+            float masterGr = AudioDspManager.MasterProcessor.GainReductionDb;
+            _masterGrBar.Value = Math.Clamp(masterGr, 0, 18);
+            _txtMasterGr.Text = masterGr >= 0.1f ? $"GR -{masterGr:0.0}" : "GR 0.0";
+            RefreshMasterDspButton();
+
             if (!_isDimmed)
             {
                 double mg = Math.Clamp(_getMasterGain(), 0.0, 1.5);
@@ -658,6 +737,7 @@ namespace DecklinkSwitcher
                 }
 
                 RefreshModeButtons(ui);
+                RefreshChannelDspButton(ui);
 
                 if (ui.BtnPfl != null && !string.IsNullOrWhiteSpace(ui.Binding.PflKey))
                 {
@@ -712,6 +792,25 @@ namespace DecklinkSwitcher
         private static void StyleToggle(ToggleButton tb, bool active, Color activeColor)
         {
             tb.Background = new SolidColorBrush(active ? activeColor : Color.FromRgb(51, 65, 85));
+        }
+
+        private void RefreshMasterDspButton()
+        {
+            var cfg = AudioDspManager.MasterConfig;
+            bool active = cfg.HasAnyActive;
+            _btnMasterDsp.Content = cfg.CompEnabled && cfg.LimiterEnabled
+                ? "🛡 COMP + LIM"
+                : (cfg.LimiterEnabled ? $"🛡 LIM {cfg.LimiterCeilingDb:0.0}dB" : (cfg.CompEnabled ? "🎚 MASTER COMP" : "🛡 MASTER DSP"));
+            _btnMasterDsp.Background = new SolidColorBrush(active ? Color.FromRgb(14, 116, 144) : Color.FromRgb(51, 65, 85));
+        }
+
+        private static void RefreshChannelDspButton(StripUi ui)
+        {
+            bool active = AudioDspManager.HasActiveChannelDsp(ui.Binding.Key, out int delayMs);
+            ui.BtnDsp.Content = delayMs > 0 ? $"DSP · {delayMs}ms" : (active ? "DSP · ON" : "DSP");
+            ui.BtnDsp.Background = new SolidColorBrush(active
+                ? (delayMs > 0 ? Color.FromRgb(180, 83, 9) : Color.FromRgb(14, 116, 144))
+                : Color.FromRgb(45, 52, 68));
         }
 
         private static string FormatDb(double gain)

@@ -792,10 +792,12 @@ namespace DecklinkSwitcher
                 if (AudioFifos.TryGetValue(name, out var q))
                 {
                     bool needReturn = wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(name);
-                    if (needReturn || isPfl)
+                    bool hasDsp = AudioDspManager.HasActiveChannelDsp(name, out _);
+                    if (needReturn || isPfl || (shouldMix && hasDsp))
                     {
                         int[] rawBuf = new int[totalSamples];
                         q.MixInto(rawBuf, totalSamples, 1.0f);
+                        if (hasDsp) AudioDspManager.ProcessChannelInPlace(name, rawBuf, totalSamples);
                         if (needReturn)
                         {
                             int[] retBuf = new int[totalSamples];
@@ -869,6 +871,7 @@ namespace DecklinkSwitcher
                     {
                         int[] micBuf = new int[totalSamples];
                         micQ.MixInto(micBuf, totalSamples, 1.0f);
+                        AudioDspManager.ProcessChannelInPlace(key, micBuf, totalSamples);
                         if (needRet)
                         {
                             int[] retBuf = new int[totalSamples];
@@ -930,6 +933,7 @@ namespace DecklinkSwitcher
                     {
                         int[] rawBuf = new int[totalSamples];
                         q.MixInto(rawBuf, totalSamples, 1.0f);
+                        AudioDspManager.ProcessChannelInPlace(name, rawBuf, totalSamples);
                         if (needRet)
                         {
                             int[] retBuf = new int[totalSamples];
@@ -1009,6 +1013,7 @@ namespace DecklinkSwitcher
                         {
                             int[] rawCall = new int[totalSamples];
                             callFifo.MixInto(rawCall, totalSamples, 1.0f);
+                            AudioDspManager.ProcessChannelInPlace(extra.Config.Id, rawCall, totalSamples);
                             if (shouldMixCall)
                             {
                                 float afvGain = extra.AudioState == AudioState.ON
@@ -1124,23 +1129,7 @@ namespace DecklinkSwitcher
             unsafe
             {
                 short* dstPtr = (short*)outBuffer.ToPointer();
-                for (int i = 0; i < totalSamples; i += 2)
-                {
-                    float finalL = mixed[i] * effectivePgmLevel;
-                    if (finalL > 32767) finalL = 32767;
-                    else if (finalL < -32768) finalL = -32768;
-                    dstPtr[i] = (short)finalL;
-                    
-                    float finalR = mixed[i+1] * effectivePgmLevel;
-                    if (finalR > 32767) finalR = 32767;
-                    else if (finalR < -32768) finalR = -32768;
-                    dstPtr[i+1] = (short)finalR;
-
-                    int valL = Math.Abs((int)dstPtr[i]);
-                    int valR = Math.Abs((int)dstPtr[i+1]);
-                    if (valL > maxL) maxL = valL;
-                    if (valR > maxR) maxR = valR;
-                }
+                AudioDspManager.ProcessMasterToPcm16(mixed, totalSamples, effectivePgmLevel, dstPtr, out maxL, out maxR);
             }
             
             int volL = (maxL * 100) / 32768;
