@@ -2009,6 +2009,7 @@ namespace DecklinkSwitcher
                 if (ChkStreamAutoReconnect != null) ChkStreamAutoReconnect.IsChecked = settings.StreamAutoReconnect;
                 if (ChkStreamAdaptiveBitrate != null) ChkStreamAdaptiveBitrate.IsChecked = settings.StreamAdaptiveBitrate;
                 InitializeHardwareEncoderUi(settings.HardwareEncoderMode);
+                RefreshShowProfileButtonLabel(settings.ActiveShowProfileName);
 
                 // Initialize SRT UI
                 _isUpdatingSrtUrl = true;

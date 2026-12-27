@@ -79,6 +79,7 @@ namespace DecklinkSwitcher
         public bool StreamAutoReconnect { get; set; } = true;
         public bool StreamAdaptiveBitrate { get; set; } = true;
         public string HardwareEncoderMode { get; set; } = "Auto";
+        public string ActiveShowProfileName { get; set; } = "Default";
         public string DataSourcePathOrUrl { get; set; } = "";
         public int DataSourceAutoRefreshSec { get; set; } = 0;
         public string CaptionsInputMode { get; set; } = "Microphone";

@@ -521,6 +521,124 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void RefreshShowProfileButtonLabel(string? profileName = null)
+        {
+            if (BtnShowProfiles == null) return;
+            string name = string.IsNullOrWhiteSpace(profileName)
+                ? (AppSettings.Load().ActiveShowProfileName ?? "Default")
+                : profileName.Trim();
+            if (string.IsNullOrWhiteSpace(name)) name = "Default";
+            BtnShowProfiles.Content = $"🎬 Show: {name} ▾";
+        }
+
+        private void BtnShowProfiles_Click(object sender, RoutedEventArgs e)
+        {
+            var cm = new System.Windows.Controls.ContextMenu
+            {
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 29, 44)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248))
+            };
+
+            string activeName = AppSettings.Load().ActiveShowProfileName ?? "Default";
+            var profiles = ShowProfileManager.ListProfiles();
+
+            if (profiles.Count == 0)
+            {
+                cm.Items.Add(new System.Windows.Controls.MenuItem { Header = "(No saved shows yet)", IsEnabled = false });
+            }
+            else
+            {
+                foreach (var p in profiles)
+                {
+                    var captured = p;
+                    bool isCur = string.Equals(p.Name, activeName, StringComparison.OrdinalIgnoreCase);
+                    var mi = new System.Windows.Controls.MenuItem
+                    {
+                        Header = isCur ? $"● {p.Name} (Active)" : $"   {p.Name}",
+                        FontWeight = isCur ? FontWeights.Bold : FontWeights.Normal
+                    };
+                    mi.Click += (_, __) => SwitchToShowProfile(captured.FolderName);
+                    cm.Items.Add(mi);
+                }
+            }
+
+            cm.Items.Add(new System.Windows.Controls.Separator());
+
+            var miSaveCur = new System.Windows.Controls.MenuItem { Header = $"💾 Save Current Show ('{activeName}')" };
+            miSaveCur.Click += (_, __) =>
+            {
+                SaveCurrentSettings();
+                ShowProfileManager.SaveProfile(activeName);
+                RefreshShowProfileButtonLabel(activeName);
+                if (TxtStatus != null) TxtStatus.Text = $"Saved show profile '{activeName}'.";
+            };
+            cm.Items.Add(miSaveCur);
+
+            var miManage = new System.Windows.Controls.MenuItem { Header = "⚙ Manage Shows (New / Rename / Export / Import)..." };
+            miManage.Click += (_, __) => OpenShowProfileManager();
+            cm.Items.Add(miManage);
+
+            cm.PlacementTarget = BtnShowProfiles;
+            cm.IsOpen = true;
+        }
+
+        private void OpenShowProfileManager()
+        {
+            var dlg = new ShowProfileManagerWindow(this, SaveCurrentSettings, SwitchToShowProfile);
+            dlg.ShowDialog();
+            RefreshShowProfileButtonLabel();
+        }
+
+        private void SwitchToShowProfile(string folderName)
+        {
+            bool liveActive = LclRecorder.IsRecording || IsoRecorder.IsRecording ||
+                              YtStreamer.IsStreaming || YtStreamer2.IsStreaming ||
+                              FbStreamer.IsStreaming || SrtOut.IsStreaming;
+            if (liveActive)
+            {
+                var warn = System.Windows.MessageBox.Show(this,
+                    "A recording or live stream is currently active.\nSwitching Show Profiles will stop active outputs and reload the studio.\n\nContinue?",
+                    "Switch Show Profile",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (warn != MessageBoxResult.Yes) return;
+            }
+
+            // Save current settings before taking safety backup inside LoadProfileToActiveConfig
+            SaveCurrentSettings();
+
+            if (!ShowProfileManager.LoadProfileToActiveConfig(folderName, out string loadedName, out string err))
+            {
+                System.Windows.MessageBox.Show(this, $"Could not load show profile:\n{err}", "Show Profiles", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            RefreshShowProfileButtonLabel(loadedName);
+            Log($"[ShowProfile] Switching studio to '{loadedName}' — relaunching cleanly...");
+
+            try
+            {
+                OutputManager.StopAllOutputs();
+            }
+            catch { }
+
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath) && System.IO.File.Exists(exePath))
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = exePath,
+                        UseShellExecute = true
+                    });
+                }
+                catch { }
+            }
+            Application.Current.Shutdown();
+        }
+
         private void UpdateStreamCardTelemetry(YouTubeStreamer streamer, System.Windows.Controls.TextBlock? statusBadge, System.Windows.Controls.TextBlock? telemetryText)
         {
             string? abrTag = streamer.AdaptiveBitrateEnabled ? $"ABR {streamer.TargetBitrateKbps}k" : null;
