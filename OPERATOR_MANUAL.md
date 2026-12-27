@@ -147,7 +147,7 @@ Each audio-capable source has an audio state selector:
 - **`ON`**: Always mixed into Program audio regardless of which video source is on air.
 - **`OFF`**: Always muted.
 
-Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM** slider to balance levels while monitoring the L/R peak meters.
+Use each channel's vertical gain slider (`0.0` – `1.5`) and the **Master PGM** slider to balance levels while monitoring the L/R peak meters, or click **`🎚 Audio`** in the Tools strip to open the dedicated **ATEM-Style Audio Mixer Console** (vertical channel strips for every input, dynamic source, Mic, System Audio, and BGM Bed with stereo peak-hold VU meters, `CLIP` LEDs, dB faders, illuminated `ON`/`AFV`/`OFF`/`PFL SOLO` buttons, and a pinned **MASTER PGM** strip with `DIM -15 dB`, `PC MONITOR`, `Auto-Ducking`, and `Clear PFL`).
 
 - **`PFL` (Pre-Fader Listen)**: Toggle the amber **`PFL`** button next to any channel's `AFV/ON/OFF` selector to solo that channel's pre-fader unity audio to your PC speakers/headphones without affecting PGM output (even if the PGM Speaker Monitor checkbox is off). Turn off all `PFL` buttons to return to normal monitoring.
 - **Soundboard, BGM Bed Player (`🎵 BGM`) & Instant Still-Store (`📸 Still`)**: Open **Soundboard** to trigger 12 built-in synth/SFX pads or custom `.wav`/`.mp3` clips with 20 ms de-click fade-out and **Auto-Ducking** (`-40/-48 dB` mic hysteresis, `400 ms` hold). Open **`🎵 BGM`** for a dedicated background-music folder playlist with Loop/Shuffle, smooth 2-second **Fade In / Fade Out** buttons, volume slider, and mic Auto-Ducking. Open **`📸 Still`** to grab instant `1920×1080` PNG frames from live PGM into a thumbnail bank with 1-click **Open Stills in Slide Deck**.

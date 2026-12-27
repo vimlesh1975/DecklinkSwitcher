@@ -211,6 +211,213 @@ namespace DecklinkSwitcher
             }
         }
 
+        private AudioMixerWindow? _audioMixerWindow;
+
+        private void BtnAudioMixer_Click(object sender, RoutedEventArgs e)
+        {
+            if (_audioMixerWindow != null && _audioMixerWindow.IsLoaded)
+            {
+                _audioMixerWindow.Activate();
+                return;
+            }
+            _audioMixerWindow = new AudioMixerWindow(
+                BuildAudioMixerChannels,
+                () => SldPgmAudio != null ? SldPgmAudio.Value : PgmAudioLevel,
+                v => { if (SldPgmAudio != null) SldPgmAudio.Value = v; else PgmAudioLevel = (float)v; },
+                () => (AudioOutputL?.Value ?? 0, AudioOutputR?.Value ?? 0),
+                () => SystemAudioPlayer.IsEnabled,
+                on =>
+                {
+                    SystemAudioPlayer.IsEnabled = on;
+                    if (ChkSystemAudioOut != null) ChkSystemAudioOut.IsChecked = on;
+                    SaveCurrentSettings();
+                },
+                () => TxtPgmActiveSource?.Text ?? "—",
+                () => SaveCurrentSettings())
+            { Owner = this };
+            _audioMixerWindow.Closed += (_, __) => _audioMixerWindow = null;
+            _audioMixerWindow.Show();
+        }
+
+        private System.Collections.Generic.List<AudioMixerWindow.MixerChannelBinding> BuildAudioMixerChannels()
+        {
+            var list = new System.Collections.Generic.List<AudioMixerWindow.MixerChannelBinding>();
+
+            // 1. DeckLink Inputs
+            foreach (var inp in DynamicInputs)
+            {
+                var captured = inp;
+                list.Add(new AudioMixerWindow.MixerChannelBinding
+                {
+                    Key = captured.DisplayName,
+                    Name = captured.DisplayName,
+                    Category = "SDI",
+                    PflKey = captured.DisplayName,
+                    SupportsAfv = true,
+                    GetGain = () => captured.AudioLevel,
+                    SetGain = v => captured.AudioLevel = v,
+                    GetState = () => captured.State,
+                    SetState = st => captured.AudioStateIndex = (int)st,
+                    GetMeters = () => (captured.AudioL, captured.AudioR),
+                    IsOnAir = () => _activeSourceType == 0 && _activeInput == captured.Device
+                });
+            }
+
+            // 2. Webcams
+            foreach (var cam in DynamicWebcams)
+            {
+                var captured = cam;
+                list.Add(new AudioMixerWindow.MixerChannelBinding
+                {
+                    Key = captured.DisplayName,
+                    Name = captured.DisplayName,
+                    Category = "CAM",
+                    PflKey = captured.DisplayName,
+                    SupportsAfv = true,
+                    GetGain = () => captured.AudioLevel,
+                    SetGain = v => captured.AudioLevel = v,
+                    GetState = () => captured.State,
+                    SetState = st => captured.AudioStateIndex = (int)st,
+                    GetMeters = () => (captured.AudioL, captured.AudioR),
+                    IsOnAir = () => _activeSourceType == 5 && _activeWebcam == captured
+                });
+            }
+
+            // 3. Built-in Media, YouTube, SRT, NDI, OMT
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "Media", Name = "Local Media", Category = "MEDIA", PflKey = "Media", SupportsAfv = true,
+                GetGain = () => SldMediaAudio?.Value ?? MediaAudioLevel,
+                SetGain = v => { if (SldMediaAudio != null) SldMediaAudio.Value = v; else MediaAudioLevel = (float)v; },
+                GetState = () => StateMedia,
+                SetState = st => { StateMedia = st; if (CmbAudioStateMedia != null) CmbAudioStateMedia.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarMediaL?.Value ?? 0, AudioBarMediaR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 3
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "YouTube", Name = "YouTube Live", Category = "NET", PflKey = "YouTube", SupportsAfv = true,
+                GetGain = () => SldYouTubeAudio?.Value ?? YouTubeAudioLevel,
+                SetGain = v => { if (SldYouTubeAudio != null) SldYouTubeAudio.Value = v; else YouTubeAudioLevel = (float)v; },
+                GetState = () => StateYouTube,
+                SetState = st => { StateYouTube = st; if (CmbAudioStateYouTube != null) CmbAudioStateYouTube.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarYTL?.Value ?? 0, AudioBarYTR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 6
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "SRT", Name = "SRT Input", Category = "NET", PflKey = "SRT", SupportsAfv = true,
+                GetGain = () => SldSrtAudio?.Value ?? SrtAudioLevel,
+                SetGain = v => { if (SldSrtAudio != null) SldSrtAudio.Value = v; else SrtAudioLevel = (float)v; },
+                GetState = () => StateSrt,
+                SetState = st => { StateSrt = st; if (CmbAudioStateSrt != null) CmbAudioStateSrt.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarSrtL?.Value ?? 0, AudioBarSrtR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 11
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "NDI", Name = "NDI Source", Category = "NET", PflKey = "NDI", SupportsAfv = true,
+                GetGain = () => SldNdiAudio?.Value ?? NdiAudioLevel,
+                SetGain = v => { if (SldNdiAudio != null) SldNdiAudio.Value = v; else NdiAudioLevel = (float)v; },
+                GetState = () => StateNdi,
+                SetState = st => { StateNdi = st; if (CmbAudioStateNdi != null) CmbAudioStateNdi.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarNdiL?.Value ?? 0, AudioBarNdiR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 8
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "OMT", Name = "OMT Source", Category = "NET", PflKey = "OMT", SupportsAfv = true,
+                GetGain = () => SldOmtAudio?.Value ?? OmtAudioLevel,
+                SetGain = v => { if (SldOmtAudio != null) SldOmtAudio.Value = v; else OmtAudioLevel = (float)v; },
+                GetState = () => StateOmt,
+                SetState = st => { StateOmt = st; if (CmbAudioStateOmt != null) CmbAudioStateOmt.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarOmtL?.Value ?? 0, AudioBarOmtR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 14
+            });
+
+            // 4. Dynamic Extra Sources with Audio
+            foreach (var extra in GetExtraSourcesSnapshot())
+            {
+                if (extra.Config.Kind is not ("Media" or "YouTube" or "SRT" or "Ndi" or "Omt" or "Call")) continue;
+                var ex = extra;
+                string cat = ex.Config.Kind == "Call" ? "CALL" : (ex.Config.Kind == "Media" ? "MEDIA" : "NET");
+                list.Add(new AudioMixerWindow.MixerChannelBinding
+                {
+                    Key = ex.Config.Id,
+                    Name = ex.Config.Name,
+                    Category = cat,
+                    PflKey = ex.Config.Id,
+                    SupportsAfv = true,
+                    GetGain = () => ex.AudioLevel,
+                    SetGain = v => { ex.AudioLevel = v; ex.Config.AudioLevel = v; if (ex.MediaSrc != null) ex.MediaSrc.AudioLevel = (float)v; },
+                    GetState = () => ex.AudioState,
+                    SetState = st => { ex.AudioState = st; ex.Config.AudioState = st.ToString(); UpdateHtmlSourceMuteState(); },
+                    GetMeters = () => { float p = GetSourceAudioPeak(ex.Config.Id) * 100f; return (p, p); },
+                    IsOnAir = () => _activeSourceType == 10 && _activeExtraSource == ex
+                });
+            }
+
+            // 5. System Audio, Microphone, BGM Bed, Color Bars Tone
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "System Audio", Name = "System Audio", Category = "SYS", PflKey = "System Audio", SupportsAfv = true,
+                GetGain = () => SldSystemAudio?.Value ?? SystemAudioLevel,
+                SetGain = v => { if (SldSystemAudio != null) SldSystemAudio.Value = v; else SystemAudioLevel = (float)v; },
+                GetState = () => StateSystemAudio,
+                SetState = st => { StateSystemAudio = st; if (CmbAudioStateSystemAudio != null) CmbAudioStateSystemAudio.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarSysL?.Value ?? 0, AudioBarSysR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 4
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "MainMic", Name = "Microphone", Category = "MIC", PflKey = "MainMic", SupportsAfv = false,
+                GetGain = () => SldMicAudio?.Value ?? (DynamicMicLevels.TryGetValue("MainMic", out float mv) ? mv : 1.0),
+                SetGain = v => { if (SldMicAudio != null) SldMicAudio.Value = v; else DynamicMicLevels["MainMic"] = (float)v; },
+                GetState = () => DynamicMicStates.TryGetValue("MainMic", out var ms) ? ms : AudioState.ON,
+                SetState = st =>
+                {
+                    var norm = st == AudioState.OFF ? AudioState.OFF : AudioState.ON;
+                    DynamicMicStates["MainMic"] = norm;
+                    if (CmbAudioStateMic != null) CmbAudioStateMic.SelectedIndex = norm == AudioState.OFF ? 1 : 0;
+                },
+                GetMeters = () => (AudioBarMicL?.Value ?? 0, AudioBarMicR?.Value ?? 0),
+                IsOnAir = () => DynamicMicStates.TryGetValue("MainMic", out var ms) && ms == AudioState.ON
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "BGM", Name = "BGM Bed", Category = "BGM", PflKey = "", SupportsAfv = false, SupportsPfl = false,
+                GetGain = () => BgmPlayer.Volume,
+                SetGain = v => BgmPlayer.Volume = (float)v,
+                GetState = () => BgmPlayer.IsPlaying ? AudioState.ON : AudioState.OFF,
+                SetState = st =>
+                {
+                    if (st == AudioState.ON && !BgmPlayer.IsPlaying) BgmPlayer.PlayPause();
+                    else if (st == AudioState.OFF && BgmPlayer.IsPlaying) BgmPlayer.PlayPause();
+                },
+                GetMeters = () => BgmPlayer.IsPlaying ? (Math.Min(100, BgmPlayer.Volume * 62), Math.Min(100, BgmPlayer.Volume * 62)) : (0, 0),
+                IsOnAir = () => BgmPlayer.IsPlaying
+            });
+
+            list.Add(new AudioMixerWindow.MixerChannelBinding
+            {
+                Key = "Color Bars", Name = "Color Bars 1kHz", Category = "TONE", PflKey = "Color Bars", SupportsAfv = true,
+                GetGain = () => SldColorBarsAudio?.Value ?? ColorBarsAudioLevel,
+                SetGain = v => { if (SldColorBarsAudio != null) SldColorBarsAudio.Value = v; else ColorBarsAudioLevel = (float)v; },
+                GetState = () => StateColorBars,
+                SetState = st => { StateColorBars = st; if (CmbAudioStateColorBars != null) CmbAudioStateColorBars.SelectedIndex = (int)st; },
+                GetMeters = () => (AudioBarCBL?.Value ?? 0, AudioBarCBR?.Value ?? 0),
+                IsOnAir = () => _activeSourceType == 1
+            });
+
+            return list;
+        }
+
         private void SldPgmAudio_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             PgmAudioLevel = (float)e.NewValue;
