@@ -596,6 +596,846 @@ namespace DecklinkSwitcher
                     };
                 }
 
+                case "DualGuestLT":
+                {
+                    var lBg = new CgElement
+                    {
+                        Name = "Left Guest Card", Kind = "Rect",
+                        X = 76, Y = 876, W = 540, H = 108,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 10,
+                        BorderHex = "#38BDF8", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    lBg.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, lBg, x: -580, op: 0.0, easing: "Linear"),
+                        Kf(520, lBg, x: 76, op: 0.94, easing: "EaseOutCubic"),
+                        Kf(1100, lBg, x: 76, op: 0.94, easing: "Linear"),
+                        Kf(1750, lBg, x: -580, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var lName = new CgElement
+                    {
+                        Name = "Left Guest Name", Kind = "Text",
+                        X = 100, Y = 886, W = 492, H = 48,
+                        Text = "DR. PRIYA SHARMA", FontFamily = "Segoe UI", FontSize = 34, Bold = true,
+                        TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    lName.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, lName, x: -520, op: 0.0, easing: "Linear"),
+                        Kf(160, lName, x: -520, op: 0.0, easing: "Linear"),
+                        Kf(680, lName, x: 100, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, lName, x: 100, op: 1.0, easing: "Linear"),
+                        Kf(1650, lName, x: -520, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var lRole = new CgElement
+                    {
+                        Name = "Left Guest Role", Kind = "Text",
+                        X = 100, Y = 936, W = 492, H = 36,
+                        Text = "Chief Analyst  •  New Delhi", FontFamily = "Segoe UI", FontSize = 22, Bold = false,
+                        TextColorHex = "#7DD3FC", FillHex = "", Opacity = 1.0
+                    };
+                    lRole.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, lRole, x: -520, op: 0.0, easing: "Linear"),
+                        Kf(240, lRole, x: -520, op: 0.0, easing: "Linear"),
+                        Kf(760, lRole, x: 100, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, lRole, x: 100, op: 1.0, easing: "Linear"),
+                        Kf(1600, lRole, x: -520, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var rBg = new CgElement
+                    {
+                        Name = "Right Guest Card", Kind = "Rect",
+                        X = 1304, Y = 876, W = 540, H = 108,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 10,
+                        BorderHex = "#F59E0B", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    rBg.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, rBg, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(520, rBg, x: 1304, op: 0.94, easing: "EaseOutCubic"),
+                        Kf(1100, rBg, x: 1304, op: 0.94, easing: "Linear"),
+                        Kf(1750, rBg, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var rName = new CgElement
+                    {
+                        Name = "Right Guest Name", Kind = "Text",
+                        X = 1328, Y = 886, W = 492, H = 48,
+                        Text = "ROHAN KULKARNI", FontFamily = "Segoe UI", FontSize = 34, Bold = true,
+                        TextAlign = "Right", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    rName.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, rName, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(160, rName, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(680, rName, x: 1328, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, rName, x: 1328, op: 1.0, easing: "Linear"),
+                        Kf(1650, rName, x: 1980, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var rRole = new CgElement
+                    {
+                        Name = "Right Guest Role", Kind = "Text",
+                        X = 1328, Y = 936, W = 492, H = 36,
+                        Text = "Technology Editor  •  Mumbai", FontFamily = "Segoe UI", FontSize = 22, Bold = false,
+                        TextAlign = "Right", TextColorHex = "#FDE047", FillHex = "", Opacity = 1.0
+                    };
+                    rRole.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, rRole, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(240, rRole, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(760, rRole, x: 1328, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, rRole, x: 1328, op: 1.0, easing: "Linear"),
+                        Kf(1600, rRole, x: 1980, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1800,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { lBg, lName, lRole, rBg, rName, rRole }
+                    };
+                }
+
+                case "ComingUpNext":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Up Next Card", Kind = "Rect",
+                        X = 1260, Y = 864, W = 584, H = 124,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 12,
+                        BorderHex = "#F59E0B", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(520, card, x: 1260, op: 0.94, easing: "EaseOutCubic"),
+                        Kf(1100, card, x: 1260, op: 0.94, easing: "Linear"),
+                        Kf(1700, card, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var tag = new CgElement
+                    {
+                        Name = "Up Next Pill", Kind = "Rect",
+                        X = 1282, Y = 846, W = 216, H = 36,
+                        FillHex = "#D97706", CornerRadius = 6, Opacity = 1.0
+                    };
+                    tag.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, tag, y: 800, op: 0.0, easing: "Linear"),
+                        Kf(180, tag, y: 800, op: 0.0, easing: "Linear"),
+                        Kf(600, tag, y: 846, op: 1.0, easing: "EaseOutBack"),
+                        Kf(1100, tag, y: 846, op: 1.0, easing: "Linear"),
+                        Kf(1620, tag, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var tagTxt = new CgElement
+                    {
+                        Name = "Up Next Label", Kind = "Text",
+                        X = 1282, Y = 848, W = 216, H = 32,
+                        Text = "COMING UP NEXT", FontFamily = "Segoe UI", FontSize = 18, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    tagTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, tagTxt, y: 802, op: 0.0, easing: "Linear"),
+                        Kf(180, tagTxt, y: 802, op: 0.0, easing: "Linear"),
+                        Kf(600, tagTxt, y: 848, op: 1.0, easing: "EaseOutBack"),
+                        Kf(1100, tagTxt, y: 848, op: 1.0, easing: "Linear"),
+                        Kf(1620, tagTxt, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var body = new CgElement
+                    {
+                        Name = "Up Next Title", Kind = "Text",
+                        X = 1286, Y = 894, W = 534, H = 78,
+                        Text = "Exclusive Panel: Future of Live Broadcast Production",
+                        FontFamily = "Segoe UI", FontSize = 26, Bold = true,
+                        TextColorHex = "#F8FAFC", FillHex = "", Opacity = 1.0
+                    };
+                    body.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, body, x: 1420, op: 0.0, easing: "Linear"),
+                        Kf(260, body, x: 1420, op: 0.0, easing: "Linear"),
+                        Kf(740, body, x: 1286, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, body, x: 1286, op: 1.0, easing: "Linear"),
+                        Kf(1650, body, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1750,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { card, tag, tagTxt, body }
+                    };
+                }
+
+                case "QuoteCard":
+                {
+                    var panel = new CgElement
+                    {
+                        Name = "Quote Panel", Kind = "Rect",
+                        X = 1230, Y = 170, W = 610, H = 560,
+                        FillHex = "#0B1120", GradientHex = "#1E293B", CornerRadius = 16,
+                        BorderHex = "#38BDF8", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    panel.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, panel, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(540, panel, x: 1230, op: 0.94, easing: "EaseOutCubic"),
+                        Kf(1150, panel, x: 1230, op: 0.94, easing: "Linear"),
+                        Kf(1800, panel, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var qMark = new CgElement
+                    {
+                        Name = "Quote Mark", Kind = "Text",
+                        X = 1264, Y = 186, W = 120, H = 100,
+                        Text = "“", FontFamily = "Georgia", FontSize = 96, Bold = true,
+                        TextColorHex = "#38BDF8", FillHex = "", Opacity = 0.9
+                    };
+                    qMark.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, qMark, y: 120, op: 0.0, easing: "Linear"),
+                        Kf(200, qMark, y: 120, op: 0.0, easing: "Linear"),
+                        Kf(640, qMark, y: 186, op: 0.9, easing: "EaseOutBack"),
+                        Kf(1150, qMark, y: 186, op: 0.9, easing: "Linear"),
+                        Kf(1700, qMark, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var quoteTxt = new CgElement
+                    {
+                        Name = "Quote Text", Kind = "Text",
+                        X = 1272, Y = 290, W = 526, H = 290,
+                        Text = "Innovation in live storytelling begins when technology disappears and the story takes center stage.",
+                        FontFamily = "Segoe UI", FontSize = 33, Bold = true,
+                        TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    quoteTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, quoteTxt, y: 340, op: 0.0, easing: "Linear"),
+                        Kf(280, quoteTxt, y: 340, op: 0.0, easing: "Linear"),
+                        Kf(780, quoteTxt, y: 290, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1150, quoteTxt, y: 290, op: 1.0, easing: "Linear"),
+                        Kf(1720, quoteTxt, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var author = new CgElement
+                    {
+                        Name = "Quote Author", Kind = "Text",
+                        X = 1272, Y = 620, W = 526, H = 70,
+                        Text = "— MAYA NAIR\nExecutive Director, Global Media",
+                        FontFamily = "Segoe UI", FontSize = 23, Bold = false,
+                        TextColorHex = "#7DD3FC", FillHex = "", Opacity = 1.0
+                    };
+                    author.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, author, y: 660, op: 0.0, easing: "Linear"),
+                        Kf(400, author, y: 660, op: 0.0, easing: "Linear"),
+                        Kf(880, author, y: 620, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1150, author, y: 620, op: 1.0, easing: "Linear"),
+                        Kf(1720, author, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1850,
+                        TimelineHoldMs = 1150,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { panel, qMark, quoteTxt, author }
+                    };
+                }
+
+                case "SportsScorebug":
+                {
+                    var mainBg = new CgElement
+                    {
+                        Name = "Scorebug Bar", Kind = "Rect",
+                        X = 72, Y = 54, W = 620, H = 64,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 10,
+                        BorderHex = "#475569", BorderWidth = 1.5, Opacity = 0.95, DropShadow = true
+                    };
+                    mainBg.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, mainBg, y: -90, op: 0.0, easing: "Linear"),
+                        Kf(480, mainBg, y: 54, op: 0.95, easing: "EaseOutBack"),
+                        Kf(1100, mainBg, y: 54, op: 0.95, easing: "Linear"),
+                        Kf(1700, mainBg, y: -90, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var teamABadge = new CgElement
+                    {
+                        Name = "Team A Tab", Kind = "Rect",
+                        X = 72, Y = 54, W = 132, H = 64,
+                        FillHex = "#1D4ED8", CornerRadius = 8, Opacity = 1.0
+                    };
+                    teamABadge.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, teamABadge, x: -160, op: 0.0, easing: "Linear"),
+                        Kf(120, teamABadge, x: -160, op: 0.0, easing: "Linear"),
+                        Kf(560, teamABadge, x: 72, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, teamABadge, x: 72, op: 1.0, easing: "Linear"),
+                        Kf(1700, teamABadge, y: -90, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var teamATxt = new CgElement
+                    {
+                        Name = "Team A Name", Kind = "Text",
+                        X = 72, Y = 66, W = 132, H = 40,
+                        Text = "IND", FontFamily = "Segoe UI", FontSize = 30, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    teamATxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, teamATxt, x: -160, op: 0.0, easing: "Linear"),
+                        Kf(120, teamATxt, x: -160, op: 0.0, easing: "Linear"),
+                        Kf(560, teamATxt, x: 72, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, teamATxt, x: 72, op: 1.0, easing: "Linear"),
+                        Kf(1700, teamATxt, y: -78, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var scoreTxt = new CgElement
+                    {
+                        Name = "Score Readout", Kind = "Text",
+                        X = 212, Y = 64, W = 152, H = 44,
+                        Text = "2  -  1", FontFamily = "Consolas", FontSize = 34, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FDE047", FillHex = "", Opacity = 1.0
+                    };
+                    scoreTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, scoreTxt, y: -80, op: 0.0, easing: "Linear"),
+                        Kf(220, scoreTxt, y: -80, op: 0.0, easing: "Linear"),
+                        Kf(640, scoreTxt, y: 64, op: 1.0, easing: "EaseOutBack"),
+                        Kf(1100, scoreTxt, y: 64, op: 1.0, easing: "Linear"),
+                        Kf(1700, scoreTxt, y: -80, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var teamBBadge = new CgElement
+                    {
+                        Name = "Team B Tab", Kind = "Rect",
+                        X = 372, Y = 54, W = 132, H = 64,
+                        FillHex = "#D97706", CornerRadius = 8, Opacity = 1.0
+                    };
+                    teamBBadge.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, teamBBadge, y: -90, op: 0.0, easing: "Linear"),
+                        Kf(160, teamBBadge, y: -90, op: 0.0, easing: "Linear"),
+                        Kf(580, teamBBadge, y: 54, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, teamBBadge, y: 54, op: 1.0, easing: "Linear"),
+                        Kf(1700, teamBBadge, y: -90, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var teamBTxt = new CgElement
+                    {
+                        Name = "Team B Name", Kind = "Text",
+                        X = 372, Y = 66, W = 132, H = 40,
+                        Text = "AUS", FontFamily = "Segoe UI", FontSize = 30, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    teamBTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, teamBTxt, y: -78, op: 0.0, easing: "Linear"),
+                        Kf(160, teamBTxt, y: -78, op: 0.0, easing: "Linear"),
+                        Kf(580, teamBTxt, y: 66, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, teamBTxt, y: 66, op: 1.0, easing: "Linear"),
+                        Kf(1700, teamBTxt, y: -78, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var matchClk = new CgElement
+                    {
+                        Name = "Match Clock", Kind = "Text",
+                        X = 514, Y = 66, W = 166, H = 40,
+                        Text = "2ND  64:12", FontFamily = "Consolas", FontSize = 24, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#E2E8F0", FillHex = "", Opacity = 1.0
+                    };
+                    matchClk.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, matchClk, x: 640, op: 0.0, easing: "Linear"),
+                        Kf(280, matchClk, x: 640, op: 0.0, easing: "Linear"),
+                        Kf(720, matchClk, x: 514, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, matchClk, x: 514, op: 1.0, easing: "Linear"),
+                        Kf(1700, matchClk, y: -78, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1750,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { mainBg, teamABadge, teamATxt, scoreTxt, teamBBadge, teamBTxt, matchClk }
+                    };
+                }
+
+                case "CountdownBanner":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Countdown Card", Kind = "Rect",
+                        X = 560, Y = 842, W = 800, H = 148,
+                        FillHex = "#0F172A", GradientHex = "#1E1B4B", CornerRadius = 16,
+                        BorderHex = "#818CF8", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, y: 1100, op: 0.0, easing: "Linear"),
+                        Kf(520, card, y: 842, op: 0.94, easing: "EaseOutBack"),
+                        Kf(1100, card, y: 842, op: 0.94, easing: "Linear"),
+                        Kf(1700, card, y: 1100, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var lbl = new CgElement
+                    {
+                        Name = "Event Label", Kind = "Text",
+                        X = 590, Y = 858, W = 740, H = 40,
+                        Text = "LIVE KEYNOTE STARTS IN", FontFamily = "Segoe UI", FontSize = 24, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#A5B4FC", FillHex = "", Opacity = 1.0
+                    };
+                    lbl.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, lbl, y: 1116, op: 0.0, easing: "Linear"),
+                        Kf(180, lbl, y: 920, op: 0.0, easing: "Linear"),
+                        Kf(640, lbl, y: 858, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, lbl, y: 858, op: 1.0, easing: "Linear"),
+                        Kf(1650, lbl, y: 1116, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var tmr = new CgElement
+                    {
+                        Name = "Countdown Timer", Kind = "Timer",
+                        X = 590, Y = 900, W = 740, H = 76,
+                        TimerDurationSec = 300, TimerCountUp = false, TimerRunning = true,
+                        FontFamily = "Consolas", FontSize = 62, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    tmr.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, tmr, y: 1140, op: 0.0, easing: "Linear"),
+                        Kf(260, tmr, y: 960, op: 0.0, easing: "Linear"),
+                        Kf(740, tmr, y: 900, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, tmr, y: 900, op: 1.0, easing: "Linear"),
+                        Kf(1650, tmr, y: 1140, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1750,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { card, lbl, tmr }
+                    };
+                }
+
+                case "AwardReveal":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Award Card", Kind = "Rect",
+                        X = 460, Y = 816, W = 1000, H = 172,
+                        FillHex = "#1C1917", GradientHex = "#451A03", CornerRadius = 16,
+                        BorderHex = "#F59E0B", BorderWidth = 3, Opacity = 0.96, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, y: 1120, op: 0.0, easing: "Linear"),
+                        Kf(580, card, y: 816, op: 0.96, easing: "EaseOutBack"),
+                        Kf(1200, card, y: 816, op: 0.96, easing: "Linear"),
+                        Kf(1850, card, y: 1120, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var badge = new CgElement
+                    {
+                        Name = "Award Ribbon", Kind = "Rect",
+                        X = 780, Y = 792, W = 360, H = 44,
+                        FillHex = "#F59E0B", CornerRadius = 22, Opacity = 1.0, DropShadow = true
+                    };
+                    badge.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, badge, y: 740, op: 0.0, easing: "Linear"),
+                        Kf(220, badge, y: 740, op: 0.0, easing: "Linear"),
+                        Kf(680, badge, y: 792, op: 1.0, easing: "EaseOutBounce"),
+                        Kf(1200, badge, y: 792, op: 1.0, easing: "Linear"),
+                        Kf(1800, badge, y: 1100, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var badgeTxt = new CgElement
+                    {
+                        Name = "Award Category", Kind = "Text",
+                        X = 780, Y = 796, W = 360, H = 36,
+                        Text = "🏆  WINNER 2026", FontFamily = "Segoe UI", FontSize = 22, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#1C1917", FillHex = "", Opacity = 1.0
+                    };
+                    badgeTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, badgeTxt, y: 744, op: 0.0, easing: "Linear"),
+                        Kf(220, badgeTxt, y: 744, op: 0.0, easing: "Linear"),
+                        Kf(680, badgeTxt, y: 796, op: 1.0, easing: "EaseOutBounce"),
+                        Kf(1200, badgeTxt, y: 796, op: 1.0, easing: "Linear"),
+                        Kf(1800, badgeTxt, y: 1104, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var winner = new CgElement
+                    {
+                        Name = "Winner Name", Kind = "Text",
+                        X = 490, Y = 852, W = 940, H = 64,
+                        Text = "BEST LIVE BROADCAST PRODUCTION", FontFamily = "Segoe UI", FontSize = 42, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FEF08A", FillHex = "", Opacity = 1.0, DropShadow = true
+                    };
+                    winner.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, winner, y: 900, op: 0.0, easing: "Linear"),
+                        Kf(320, winner, y: 900, op: 0.0, easing: "Linear"),
+                        Kf(820, winner, y: 852, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, winner, y: 852, op: 1.0, easing: "Linear"),
+                        Kf(1780, winner, y: 1120, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var sub = new CgElement
+                    {
+                        Name = "Winner Subtitle", Kind = "Text",
+                        X = 490, Y = 924, W = 940, H = 44,
+                        Text = "Studio Vision Team  •  Presented by Global Media Awards",
+                        FontFamily = "Segoe UI", FontSize = 24, Bold = false,
+                        TextAlign = "Center", TextColorHex = "#FDE68A", FillHex = "", Opacity = 1.0
+                    };
+                    sub.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, sub, y: 960, op: 0.0, easing: "Linear"),
+                        Kf(420, sub, y: 960, op: 0.0, easing: "Linear"),
+                        Kf(920, sub, y: 924, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, sub, y: 924, op: 1.0, easing: "Linear"),
+                        Kf(1760, sub, y: 1140, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1900,
+                        TimelineHoldMs = 1200,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { card, badge, badgeTxt, winner, sub }
+                    };
+                }
+
+                case "SocialComment":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Comment Card", Kind = "Rect",
+                        X = 80, Y = 770, W = 760, H = 200,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 16,
+                        BorderHex = "#22C55E", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, x: -800, op: 0.0, easing: "Linear"),
+                        Kf(520, card, x: 80, op: 0.94, easing: "EaseOutBack"),
+                        Kf(1100, card, x: 80, op: 0.94, easing: "Linear"),
+                        Kf(1700, card, x: -800, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var handle = new CgElement
+                    {
+                        Name = "Viewer Handle", Kind = "Text",
+                        X = 112, Y = 792, W = 690, H = 44,
+                        Text = "💬  @ViewerLive  •  YouTube Chat", FontFamily = "Segoe UI", FontSize = 25, Bold = true,
+                        TextColorHex = "#4ADE80", FillHex = "", Opacity = 1.0
+                    };
+                    handle.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, handle, x: -720, op: 0.0, easing: "Linear"),
+                        Kf(180, handle, x: -720, op: 0.0, easing: "Linear"),
+                        Kf(680, handle, x: 112, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, handle, x: 112, op: 1.0, easing: "Linear"),
+                        Kf(1640, handle, x: -720, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var msg = new CgElement
+                    {
+                        Name = "Viewer Message", Kind = "Text",
+                        X = 112, Y = 844, W = 696, H = 108,
+                        Text = "“Amazing coverage tonight! Can you ask the guest what's coming next in 2026?”",
+                        FontFamily = "Segoe UI", FontSize = 28, Bold = false,
+                        TextColorHex = "#F8FAFC", FillHex = "", Opacity = 1.0
+                    };
+                    msg.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, msg, y: 880, op: 0.0, easing: "Linear"),
+                        Kf(300, msg, y: 880, op: 0.0, easing: "Linear"),
+                        Kf(780, msg, y: 844, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, msg, y: 844, op: 1.0, easing: "Linear"),
+                        Kf(1620, msg, x: -720, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1750,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { card, handle, msg }
+                    };
+                }
+
+                case "LivePoll":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Poll Card", Kind = "Rect",
+                        X = 1320, Y = 580, W = 520, H = 310,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 14,
+                        BorderHex = "#38BDF8", BorderWidth = 2, Opacity = 0.94, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(520, card, x: 1320, op: 0.94, easing: "EaseOutCubic"),
+                        Kf(1200, card, x: 1320, op: 0.94, easing: "Linear"),
+                        Kf(1800, card, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var title = new CgElement
+                    {
+                        Name = "Poll Question", Kind = "Text",
+                        X = 1348, Y = 602, W = 464, H = 74,
+                        Text = "📊 LIVE AUDIENCE POLL\nWill AI transform live TV?",
+                        FontFamily = "Segoe UI", FontSize = 24, Bold = true,
+                        TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    title.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, title, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(180, title, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(660, title, x: 1348, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, title, x: 1348, op: 1.0, easing: "Linear"),
+                        Kf(1750, title, x: 1980, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var optA = new CgElement
+                    {
+                        Name = "Option A Bar", Kind = "Rect",
+                        X = 1348, Y = 700, W = 350, H = 48,
+                        FillHex = "#0284C7", CornerRadius = 8, Opacity = 0.95
+                    };
+                    optA.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, optA, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(280, optA, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(780, optA, x: 1348, op: 0.95, easing: "EaseOutBack"),
+                        Kf(1200, optA, x: 1348, op: 0.95, easing: "Linear"),
+                        Kf(1750, optA, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var optATxt = new CgElement
+                    {
+                        Name = "Option A Label", Kind = "Text",
+                        X = 1362, Y = 708, W = 440, H = 34,
+                        Text = "YES — 74%", FontFamily = "Segoe UI", FontSize = 23, Bold = true,
+                        TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    optATxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, optATxt, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(320, optATxt, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(820, optATxt, x: 1362, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, optATxt, x: 1362, op: 1.0, easing: "Linear"),
+                        Kf(1750, optATxt, x: 1980, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var optB = new CgElement
+                    {
+                        Name = "Option B Bar", Kind = "Rect",
+                        X = 1348, Y = 772, W = 180, H = 48,
+                        FillHex = "#475569", CornerRadius = 8, Opacity = 0.95
+                    };
+                    optB.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, optB, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(380, optB, x: 1960, op: 0.0, easing: "Linear"),
+                        Kf(880, optB, x: 1348, op: 0.95, easing: "EaseOutBack"),
+                        Kf(1200, optB, x: 1348, op: 0.95, easing: "Linear"),
+                        Kf(1750, optB, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var optBTxt = new CgElement
+                    {
+                        Name = "Option B Label", Kind = "Text",
+                        X = 1362, Y = 780, W = 440, H = 34,
+                        Text = "NO — 26%", FontFamily = "Segoe UI", FontSize = 23, Bold = true,
+                        TextColorHex = "#E2E8F0", FillHex = "", Opacity = 1.0
+                    };
+                    optBTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, optBTxt, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(420, optBTxt, x: 1980, op: 0.0, easing: "Linear"),
+                        Kf(920, optBTxt, x: 1362, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, optBTxt, x: 1362, op: 1.0, easing: "Linear"),
+                        Kf(1750, optBTxt, x: 1980, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var votes = new CgElement
+                    {
+                        Name = "Poll Footer", Kind = "Text",
+                        X = 1348, Y = 838, W = 464, H = 32,
+                        Text = "12,480 votes  •  Vote in live chat!", FontFamily = "Segoe UI", FontSize = 18, Bold = false,
+                        TextColorHex = "#94A3B8", FillHex = "", Opacity = 1.0
+                    };
+                    votes.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, votes, op: 0.0, easing: "Linear"),
+                        Kf(520, votes, op: 0.0, easing: "Linear"),
+                        Kf(960, votes, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1200, votes, op: 1.0, easing: "Linear"),
+                        Kf(1720, votes, x: 1960, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1850,
+                        TimelineHoldMs = 1200,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { card, title, optA, optATxt, optB, optBTxt, votes }
+                    };
+                }
+
+                case "SubscribeBar":
+                {
+                    var pill = new CgElement
+                    {
+                        Name = "Subscribe Pill", Kind = "Rect",
+                        X = 630, Y = 918, W = 660, H = 78,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 39,
+                        BorderHex = "#EF4444", BorderWidth = 2, Opacity = 0.96, DropShadow = true
+                    };
+                    pill.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, pill, y: 1100, op: 0.0, easing: "Linear"),
+                        Kf(520, pill, y: 918, op: 0.96, easing: "EaseOutBack"),
+                        Kf(1100, pill, y: 918, op: 0.96, easing: "Linear"),
+                        Kf(1700, pill, y: 1100, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var btnBg = new CgElement
+                    {
+                        Name = "Red Subscribe Btn", Kind = "Rect",
+                        X = 648, Y = 930, W = 216, H = 54,
+                        FillHex = "#DC2626", CornerRadius = 27, Opacity = 1.0
+                    };
+                    btnBg.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, btnBg, y: 1112, op: 0.0, easing: "Linear"),
+                        Kf(140, btnBg, y: 1020, op: 0.0, easing: "Linear"),
+                        Kf(600, btnBg, y: 930, op: 1.0, easing: "EaseOutBounce"),
+                        Kf(1100, btnBg, y: 930, op: 1.0, easing: "Linear"),
+                        Kf(1680, btnBg, y: 1112, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var btnTxt = new CgElement
+                    {
+                        Name = "Subscribe Label", Kind = "Text",
+                        X = 648, Y = 939, W = 216, H = 36,
+                        Text = "▶ SUBSCRIBE", FontFamily = "Segoe UI", FontSize = 23, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    btnTxt.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, btnTxt, y: 1120, op: 0.0, easing: "Linear"),
+                        Kf(140, btnTxt, y: 1028, op: 0.0, easing: "Linear"),
+                        Kf(600, btnTxt, y: 939, op: 1.0, easing: "EaseOutBounce"),
+                        Kf(1100, btnTxt, y: 939, op: 1.0, easing: "Linear"),
+                        Kf(1680, btnTxt, y: 1120, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    var cta = new CgElement
+                    {
+                        Name = "Bell CTA Text", Kind = "Text",
+                        X = 882, Y = 938, W = 388, H = 40,
+                        Text = "🔔  Tap the bell for live alerts!", FontFamily = "Segoe UI", FontSize = 24, Bold = true,
+                        TextColorHex = "#F8FAFC", FillHex = "", Opacity = 1.0
+                    };
+                    cta.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, cta, x: 960, op: 0.0, easing: "Linear"),
+                        Kf(280, cta, x: 960, op: 0.0, easing: "Linear"),
+                        Kf(740, cta, x: 882, op: 1.0, easing: "EaseOutCubic"),
+                        Kf(1100, cta, x: 882, op: 1.0, easing: "Linear"),
+                        Kf(1660, cta, y: 1120, op: 0.0, easing: "EaseInCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 1750,
+                        TimelineHoldMs = 1100,
+                        TimelineLoop = false,
+                        Elements = new List<CgElement> { pill, btnBg, btnTxt, cta }
+                    };
+                }
+
+                case "SponsorBug":
+                {
+                    var card = new CgElement
+                    {
+                        Name = "Sponsor Card", Kind = "Rect",
+                        X = 72, Y = 924, W = 330, H = 82,
+                        FillHex = "#0F172A", GradientHex = "#1E293B", CornerRadius = 12,
+                        BorderHex = "#38BDF8", BorderWidth = 1.5, Opacity = 0.90, DropShadow = true
+                    };
+                    card.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, card, y: 924, op: 0.86, easing: "Linear"),
+                        Kf(2000, card, y: 916, op: 0.98, easing: "EaseInOutCubic"),
+                        Kf(4000, card, y: 924, op: 0.86, easing: "EaseInOutCubic")
+                    };
+
+                    var topLbl = new CgElement
+                    {
+                        Name = "Presented By", Kind = "Text",
+                        X = 90, Y = 932, W = 294, H = 26,
+                        Text = "PRESENTED BY", FontFamily = "Segoe UI", FontSize = 14, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#7DD3FC", FillHex = "", Opacity = 0.95
+                    };
+                    topLbl.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, topLbl, y: 932, op: 0.85, easing: "Linear"),
+                        Kf(2000, topLbl, y: 924, op: 1.0, easing: "EaseInOutCubic"),
+                        Kf(4000, topLbl, y: 932, op: 0.85, easing: "EaseInOutCubic")
+                    };
+
+                    var brand = new CgElement
+                    {
+                        Name = "Sponsor Name", Kind = "Text",
+                        X = 90, Y = 956, W = 294, H = 40,
+                        Text = "ACME BROADCAST", FontFamily = "Segoe UI", FontSize = 25, Bold = true,
+                        TextAlign = "Center", TextColorHex = "#FFFFFF", FillHex = "", Opacity = 1.0
+                    };
+                    brand.Keyframes = new List<CgKeyframe>
+                    {
+                        Kf(0, brand, y: 956, op: 0.90, easing: "Linear"),
+                        Kf(2000, brand, y: 948, op: 1.0, easing: "EaseInOutCubic"),
+                        Kf(4000, brand, y: 956, op: 0.90, easing: "EaseInOutCubic")
+                    };
+
+                    return new CgPage
+                    {
+                        Name = pageName,
+                        TimelineDurationMs = 4000,
+                        TimelineHoldMs = 0,
+                        TimelineLoop = true,
+                        Elements = new List<CgElement> { card, topLbl, brand }
+                    };
+                }
+
                 default: // FloatingPromo (Looping)
                 {
                     var card = new CgElement

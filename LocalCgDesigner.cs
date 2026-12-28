@@ -3832,23 +3832,41 @@ namespace DecklinkSwitcher
         private void ShowNewPageMenu(Button anchor)
         {
             var menu = new ContextMenu();
-            void AddItem(string header, Action action)
+            void AddTo(ItemsControl parent, string header, Action action)
             {
                 var mi = new MenuItem { Header = header };
                 mi.Click += (_, __) => action();
-                menu.Items.Add(mi);
+                parent.Items.Add(mi);
             }
 
-            AddItem("📄  Blank Page (1920×1080)", CreateNewPage);
+            AddTo(menu, "📄  Blank Page (1920×1080)", CreateNewPage);
             menu.Items.Add(new Separator());
-            var hdr = new MenuItem { Header = "🎬  ANIMATED KEYFRAME SAMPLES", IsEnabled = false, FontWeight = FontWeights.Bold };
-            menu.Items.Add(hdr);
-            AddItem("🎬  Sample Animated Lower Third (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LowerThird", "Animated Lower Third"));
-            AddItem("📍  Sample Animated Location Band (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LocationBand", "Animated Location Band"));
-            AddItem("💬  Sample Animated Live Caption (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveCaption", "Animated Live Caption"));
-            AddItem("🚨  Sample Animated Breaking News Banner (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("BreakingNews", "Animated Breaking News"));
-            AddItem("🔴  Sample Animated LIVE + Clock Bug (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveClockBug", "Animated LIVE + Clock"));
-            AddItem("⭐  Sample Floating Promo Card (Looping)", () => CreateAnimatedSamplePage("FloatingPromo", "Animated Promo Card"));
+            menu.Items.Add(new MenuItem { Header = "🎬  ANIMATED KEYFRAME SAMPLES", IsEnabled = false, FontWeight = FontWeights.Bold });
+
+            var mNews = new MenuItem { Header = "📺  News & Live Broadcast" };
+            AddTo(mNews, "🎬  Lower Third (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LowerThird", "Animated Lower Third"));
+            AddTo(mNews, "👥  Dual Guest Split Lower Third (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("DualGuestLT", "Dual Guest Lower Third"));
+            AddTo(mNews, "📍  Location Band + LIVE (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LocationBand", "Animated Location Band"));
+            AddTo(mNews, "💬  Live Caption Card (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveCaption", "Animated Live Caption"));
+            AddTo(mNews, "🚨  Breaking News Banner (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("BreakingNews", "Animated Breaking News"));
+            AddTo(mNews, "🔴  LIVE + Clock Bug (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveClockBug", "Animated LIVE + Clock"));
+            AddTo(mNews, "📡  Coming Up Next Banner (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("ComingUpNext", "Coming Up Next"));
+            AddTo(mNews, "📰  Editorial Quote Card (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("QuoteCard", "Animated Quote Card"));
+            menu.Items.Add(mNews);
+
+            var mSports = new MenuItem { Header = "🏆  Sports & Events" };
+            AddTo(mSports, "⚽  Sports Scorebug (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("SportsScorebug", "Sports Scorebug"));
+            AddTo(mSports, "⏱  Event Countdown Banner (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("CountdownBanner", "Event Countdown"));
+            AddTo(mSports, "🏆  Winner / Award Reveal (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("AwardReveal", "Award Reveal"));
+            menu.Items.Add(mSports);
+
+            var mSocial = new MenuItem { Header = "⭐  Social, Poll & Promo" };
+            AddTo(mSocial, "💬  Social Media Comment Card (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("SocialComment", "Social Comment"));
+            AddTo(mSocial, "📊  Live Audience Poll (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LivePoll", "Live Audience Poll"));
+            AddTo(mSocial, "🔔  Subscribe / Bell Reminder (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("SubscribeBar", "Subscribe Reminder"));
+            AddTo(mSocial, "⭐  Floating Promo Card (Looping)", () => CreateAnimatedSamplePage("FloatingPromo", "Animated Promo Card"));
+            AddTo(mSocial, "📢  Sponsor / Partner Bug (Looping)", () => CreateAnimatedSamplePage("SponsorBug", "Sponsor Bug"));
+            menu.Items.Add(mSocial);
 
             menu.PlacementTarget = anchor;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
