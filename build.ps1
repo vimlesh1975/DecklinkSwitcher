@@ -81,5 +81,34 @@ if (Test-Path $runtimesDir) {
 
 if (-not $NoLaunch -and $destExe -and (Test-Path $destExe)) {
     Write-Host "Launching $destExe..." -ForegroundColor Cyan
-    Start-Process -FilePath $destExe -WorkingDirectory $binDir
+    $launched = Start-Process -FilePath $destExe -WorkingDirectory $binDir -PassThru
+    if ($launched) {
+        try {
+            $deadline = (Get-Date).AddSeconds(10)
+            while ((Get-Date) -lt $deadline -and -not $launched.HasExited) {
+                $launched.Refresh()
+                if ($launched.MainWindowHandle -ne [IntPtr]::Zero) { break }
+                Start-Sleep -Milliseconds 150
+            }
+            if (-not $launched.HasExited -and $launched.MainWindowHandle -ne [IntPtr]::Zero) {
+                Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class BuildLaunchWinApi {
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+}
+"@ -ErrorAction SilentlyContinue
+                $hwnd = $launched.MainWindowHandle
+                [BuildLaunchWinApi]::ShowWindow($hwnd, 9) | Out-Null
+                [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
+                [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-2), 0, 0, 0, 0, 0x0003) | Out-Null
+                [BuildLaunchWinApi]::SetForegroundWindow($hwnd) | Out-Null
+            }
+        }
+        catch {
+            # Non-fatal if window activation is blocked
+        }
+    }
 }
