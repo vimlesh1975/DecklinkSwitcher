@@ -138,6 +138,10 @@ namespace DecklinkSwitcher
         public double LoopIntervalSec { get; set; } = 0; // 0 = no loop, >0 = animate out & back in every N seconds
         public bool StayStaticOnRoller { get; set; } = false; // on Roller pages, keep this element pinned instead of scrolling
 
+        // Optional keyframe timeline (empty = standard In/Out animation workflow untouched)
+        public List<CgKeyframe> Keyframes { get; set; } = new();
+        public bool HasKeyframes => Keyframes != null && Keyframes.Count > 0;
+
         public string[] GetTextSlides()
         {
             if (string.IsNullOrEmpty(Text)) return new[] { "" };
@@ -151,8 +155,23 @@ namespace DecklinkSwitcher
         {
             var c = (CgElement)MemberwiseClone();
             c.Id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            c.Keyframes = Keyframes != null ? Keyframes.Select(k => k.Clone()).ToList() : new List<CgKeyframe>();
             return c;
         }
+    }
+
+    public sealed class CgKeyframe
+    {
+        public int TimeMs { get; set; } = 0;
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double W { get; set; }
+        public double H { get; set; }
+        public double RotationDeg { get; set; }
+        public double Opacity { get; set; } = 1.0;
+        public string Easing { get; set; } = "EaseInOutCubic";
+
+        public CgKeyframe Clone() => (CgKeyframe)MemberwiseClone();
     }
 
     public sealed class CgPage
@@ -185,6 +204,9 @@ namespace DecklinkSwitcher
         public int DataRowIndex { get; set; } = 0;
         public double DataAutoAdvanceSec { get; set; } = 0; // 0 = off, >0 = auto-step row every N seconds when on air
         public int DataRefreshIntervalSec { get; set; } = 0; // 0 = manual only, >0 = auto-refresh data source every N seconds
+        public int TimelineDurationMs { get; set; } = 5000; // total timeline length in ms
+        public int TimelineHoldMs { get; set; } = 0; // 0 = no hold; >0 = play 0..HoldMs on IN, HoldMs..Duration on OUT
+        public bool TimelineLoop { get; set; } = false;
         public List<CgElement> Elements { get; set; } = new();
 
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
@@ -205,6 +227,7 @@ namespace DecklinkSwitcher
             string.Equals(e.Kind, "Image", StringComparison.OrdinalIgnoreCase) &&
             LocalCgGifDecoder.IsAnimatedGif(LocalCgBrandKitStore.ResolveImage(LocalCgDataBinder.ResolveText(this, e.ImagePath ?? ""))));
         public bool HasFlareEffect => !IsScrollingPage && Elements.Any(e => e.Visible && e.HasFlare);
+        public bool HasTimeline => !IsScrollingPage && Elements.Any(e => e.Visible && e.HasKeyframes);
 
         public CgPage Clone(string? newName = null) => new()
         {
@@ -223,6 +246,9 @@ namespace DecklinkSwitcher
             DataRowIndex = DataRowIndex,
             DataAutoAdvanceSec = DataAutoAdvanceSec,
             DataRefreshIntervalSec = DataRefreshIntervalSec,
+            TimelineDurationMs = TimelineDurationMs,
+            TimelineHoldMs = TimelineHoldMs,
+            TimelineLoop = TimelineLoop,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
     }

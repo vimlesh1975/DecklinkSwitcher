@@ -57,6 +57,8 @@ namespace DecklinkSwitcher
         private System.Windows.Threading.DispatcherTimer? _testAnimTimer;
         private System.Windows.Threading.DispatcherTimer? _liveCommitTimer;
         private System.Windows.Threading.DispatcherTimer? _livePgmTimer;
+        private LocalCgTimelinePanel _timelinePanel = null!;
+        private double? _timelineScrubMs;
         private bool _previewRenderQueued;
         private readonly Button _btnOnAir;
         private readonly Button _btnAllOff;
@@ -547,6 +549,30 @@ namespace DecklinkSwitcher
             DockPanel.SetDock(thumbCard, Dock.Bottom);
             root.Children.Add(thumbCard);
 
+            _timelinePanel = new LocalCgTimelinePanel(
+                () => CurrentPage,
+                () => SelectedElement,
+                idx =>
+                {
+                    _selectedElementIdx = idx;
+                    _selectedIndices.Clear();
+                    if (idx >= 0) _selectedIndices.Add(idx);
+                    RefreshAll(false);
+                },
+                scrubMs =>
+                {
+                    _timelineScrubMs = scrubMs;
+                    QueueFastPreviewRender();
+                },
+                () =>
+                {
+                    PushUndoSnapshot();
+                    LocalCgStore.SavePages(_pages);
+                    _onPageChanged(CurrentPage, _pageIndex);
+                });
+            DockPanel.SetDock(_timelinePanel, Dock.Bottom);
+            root.Children.Add(_timelinePanel);
+
             root.Children.Add(body);
             Content = root;
 
@@ -563,6 +589,7 @@ namespace DecklinkSwitcher
                 _livePgmTimer?.Stop();
                 _testAnimTimer?.Stop();
                 _liveCommitTimer?.Stop();
+                _timelinePanel?.StopPlayback();
                 _gifPreviewTimer?.Stop();
             };
             _lastSavedUndoState = CaptureUndoStateJson();
@@ -788,6 +815,7 @@ namespace DecklinkSwitcher
             RenderCanvasPreview();
             RedrawSelectionOverlay();
             BuildInspector();
+            _timelinePanel?.Refresh();
             SyncGifPreviewTimer();
 
             if (notifyLive)
@@ -1047,7 +1075,10 @@ namespace DecklinkSwitcher
             int dh = EffectiveDesignHeight;
             int cw = Math.Max((int)CanvasW, (int)Math.Round(dw * Scale));
             int ch = Math.Max((int)CanvasH, (int)Math.Round(dh * Scale));
-            using var bmp = LocalCgRenderer.RenderPageScaled(CurrentPage, cw, ch, dh, dw);
+            var pageToDraw = (_timelineScrubMs.HasValue && CurrentPage.HasTimeline)
+                ? LocalCgTimeline.BuildEvaluatedPage(CurrentPage, _timelineScrubMs.Value)
+                : CurrentPage;
+            using var bmp = LocalCgRenderer.RenderPageScaled(pageToDraw, cw, ch, dh, dw);
             _imgRender.Source = LocalCgRenderer.ToWpfBitmapSource(bmp);
         }
 
@@ -1852,6 +1883,7 @@ namespace DecklinkSwitcher
             _snapGuideY = null;
             _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
+            _timelinePanel?.RecordAutoKeyIfEnabled(SelectedElement);
             RefreshAll(true);
         }
 

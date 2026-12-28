@@ -107,6 +107,10 @@ namespace DecklinkSwitcher
             public int AnimationDelayMs = 0;
             public double LoopIntervalSec = 0;
             public string LastRenderSignature = "";
+            public CgKeyframe[]? Keyframes;
+            public double BaseX;
+            public double BaseY;
+            public double BaseOpacity = 1.0;
 
             public string GetEffectiveAnim(bool targetOn)
             {
@@ -220,6 +224,11 @@ namespace DecklinkSwitcher
             public System.Windows.Media.Imaging.BitmapSource? RollerStaticFrontPreview;
             public volatile LocalCgElementLayer[]? Elements; // non-null when page uses per-element animation or loop
             public volatile bool HasAnyLoop;
+            public volatile bool HasTimeline;
+            public int TimelineDurationMs = 5000;
+            public int TimelineHoldMs = 0;
+            public volatile bool TimelineLoop;
+            public double TimelineLastInMs;
             public volatile bool IsRoller;
             public volatile bool IsCrawl;
             public double RollerSpeedPxPerSec = 90.0;
@@ -624,8 +633,12 @@ namespace DecklinkSwitcher
 
             layer.IsRoller = false;
             layer.IsCrawl = false;
+            layer.HasTimeline = page.HasTimeline;
+            layer.TimelineDurationMs = Math.Max(500, page.TimelineDurationMs);
+            layer.TimelineHoldMs = Math.Max(0, page.TimelineHoldMs);
+            layer.TimelineLoop = page.TimelineLoop;
 
-            bool usePerElement = page.HasPerElementAnimation || page.HasLiveClock || page.HasAnimatedGif || page.HasFlareEffect || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
+            bool usePerElement = page.HasPerElementAnimation || page.HasTimeline || page.HasLiveClock || page.HasAnimatedGif || page.HasFlareEffect || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
             if (usePerElement)
             {
                 // Skip full 1920x1080 GDI+ render & bake; compositor uses tight per-element overlays directly
@@ -784,11 +797,15 @@ namespace DecklinkSwitcher
                         AnimationDurationMs = resolvedDur,
                         AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                         LoopIntervalSec = loopSec,
-                        LastRenderSignature = ComputeElementDataSignature(page, el)
+                        LastRenderSignature = ComputeElementDataSignature(page, el),
+                        Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
+                        BaseX = el.X,
+                        BaseY = el.Y,
+                        BaseOpacity = Math.Max(0.05, el.Opacity)
                     });
                 }
                 layer.Elements = elemLayers.ToArray();
-                layer.HasAnyLoop = anyLoop;
+                layer.HasAnyLoop = anyLoop || (page.HasTimeline && page.TimelineLoop);
 
                 if (pendingGifBakes.Count > 0 || pendingFlareBakes.Count > 0)
                 {
@@ -1350,6 +1367,38 @@ namespace DecklinkSwitcher
             {
                 long now = Stopwatch.GetTimestamp();
                 double op = LocalCgOpacityPercent;
+                if (layer.HasTimeline)
+                {
+                    var (tMs, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
+                        layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
+                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                    if (layer.TargetOn) layer.TimelineLastInMs = tMs;
+                    if (!vis || fadeMul <= 0.001) return;
+
+                    for (int i = 0; i < elems.Length; i++)
+                    {
+                        var el = elems[i];
+                        var (_, slideIdx) = el.Evaluate(layer, now);
+                        var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
+                        if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
+
+                        if (el.Keyframes != null && el.Keyframes.Length > 0)
+                        {
+                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity }, tMs);
+                            double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
+                            if (effOp <= 0.1) continue;
+                            int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                            int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                            BlendShiftedRegionUyvy(uyvyBuffer, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                        }
+                        else
+                        {
+                            BlendShiftedRegionUyvy(uyvyBuffer, el.OriginX, el.OriginY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * fadeMul);
+                        }
+                    }
+                    return;
+                }
+
                 for (int i = 0; i < elems.Length; i++)
                 {
                     var el = elems[i];
@@ -1490,6 +1539,38 @@ namespace DecklinkSwitcher
             {
                 long now = Stopwatch.GetTimestamp();
                 double op = LocalCgOpacityPercent;
+                if (layer.HasTimeline)
+                {
+                    var (tMs, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
+                        layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
+                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                    if (layer.TargetOn) layer.TimelineLastInMs = tMs;
+                    if (!vis || fadeMul <= 0.001) return;
+
+                    for (int i = 0; i < elems.Length; i++)
+                    {
+                        var el = elems[i];
+                        var (_, slideIdx) = el.Evaluate(layer, now);
+                        var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
+                        if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
+
+                        if (el.Keyframes != null && el.Keyframes.Length > 0)
+                        {
+                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity }, tMs);
+                            double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
+                            if (effOp <= 0.1) continue;
+                            int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                            int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                            BlendShiftedRegionBgra(bgraPtr, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                        }
+                        else
+                        {
+                            BlendShiftedRegionBgra(bgraPtr, el.OriginX, el.OriginY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * fadeMul);
+                        }
+                    }
+                    return;
+                }
+
                 for (int i = 0; i < elems.Length; i++)
                 {
                     var el = elems[i];
