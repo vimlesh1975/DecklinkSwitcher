@@ -227,7 +227,7 @@ namespace DecklinkSwitcher
             string.Equals(e.Kind, "Image", StringComparison.OrdinalIgnoreCase) &&
             LocalCgGifDecoder.IsAnimatedGif(LocalCgBrandKitStore.ResolveImage(LocalCgDataBinder.ResolveText(this, e.ImagePath ?? ""))));
         public bool HasFlareEffect => !IsScrollingPage && Elements.Any(e => e.Visible && e.HasFlare);
-        public bool HasTimeline => !IsScrollingPage && Elements.Any(e => e.Visible && e.HasKeyframes);
+        public bool HasTimeline => !IsScrollingPage && Elements.Any(e => e.Visible && e.Keyframes != null && e.Keyframes.Count >= 2);
 
         public CgPage Clone(string? newName = null) => new()
         {

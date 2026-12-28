@@ -540,7 +540,18 @@ namespace DecklinkSwitcher
             page.AnimationType = CmbLocalCgAnim.SelectedItem.ToString() ?? "SlideLeft";
             LocalCgAnimationType = page.AnimationType;
             if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+            {
                 layer.AnimationType = page.AnimationType;
+                if (layer.Elements != null)
+                {
+                    foreach (var elLayer in layer.Elements)
+                    {
+                        var srcEl = page.Elements.FirstOrDefault(x => x.Id == elLayer.ElementId);
+                        if (srcEl == null || string.IsNullOrWhiteSpace(srcEl.AnimationType) || string.Equals(srcEl.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
+                            elLayer.AnimationType = page.AnimationType;
+                    }
+                }
+            }
             LocalCgStore.SavePages(_localCgPages);
         }
 
@@ -553,7 +564,18 @@ namespace DecklinkSwitcher
                 page.AnimationDurationMs = Math.Clamp(ms, 150, 2000);
                 LocalCgAnimationDurationMs = page.AnimationDurationMs;
                 if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+                {
                     layer.AnimationDurationMs = page.AnimationDurationMs;
+                    if (layer.Elements != null)
+                    {
+                        foreach (var elLayer in layer.Elements)
+                        {
+                            var srcEl = page.Elements.FirstOrDefault(x => x.Id == elLayer.ElementId);
+                            if (srcEl == null || string.IsNullOrWhiteSpace(srcEl.AnimationType) || string.Equals(srcEl.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
+                                elLayer.AnimationDurationMs = page.AnimationDurationMs;
+                        }
+                    }
+                }
                 LocalCgStore.SavePages(_localCgPages);
             }
         }

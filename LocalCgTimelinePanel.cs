@@ -136,7 +136,8 @@ namespace DecklinkSwitcher
             toolbar.Children.Add(MakeBtn("■", 51, 65, 85, (_, __) => StopPlayback(), "Stop & return to edit pose"));
 
             toolbar.Children.Add(MakeBtn("◆ +Key", 37, 99, 235, (_, __) => AddKeyframeAtPlayhead(), "Insert/update keyframe for selected element at playhead"));
-            toolbar.Children.Add(MakeBtn("✕ -Key", 127, 29, 29, (_, __) => DeleteSelectedKeyframe(), "Delete selected keyframe"));
+            toolbar.Children.Add(MakeBtn("✕ -Key", 127, 29, 29, (_, __) => DeleteSelectedKeyframe(), "Delete selected keyframe (or keyframe at playhead)"));
+            toolbar.Children.Add(MakeBtn("🗑 Clear", 71, 85, 105, (_, __) => ClearAllKeyframesOnPage(), "Clear all timeline keyframes on this page and use standard page animation"));
 
             _btnAutoKey = new ToggleButton
             {
@@ -401,13 +402,37 @@ namespace DecklinkSwitcher
 
         private void DeleteSelectedKeyframe()
         {
+            var page = _getPage();
             if (_selectedKfElement != null && _selectedKf != null)
             {
                 _selectedKfElement.Keyframes.Remove(_selectedKf);
                 _selectedKf = null;
-                _onKeyframesMutated();
-                Refresh();
             }
+            else
+            {
+                var el = _getSelectedElement();
+                if (el?.Keyframes != null && el.Keyframes.Count > 0)
+                {
+                    var near = el.Keyframes.OrderBy(k => Math.Abs(k.TimeMs - _playheadMs)).FirstOrDefault();
+                    if (near != null && Math.Abs(near.TimeMs - _playheadMs) <= 150)
+                        el.Keyframes.Remove(near);
+                }
+            }
+            if (!page.HasTimeline) StopPlayback();
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void ClearAllKeyframesOnPage()
+        {
+            var page = _getPage();
+            foreach (var el in page.Elements)
+                el.Keyframes?.Clear();
+            _selectedKfElement = null;
+            _selectedKf = null;
+            StopPlayback();
+            _onKeyframesMutated();
+            Refresh();
         }
 
         private void RedrawTracks()
