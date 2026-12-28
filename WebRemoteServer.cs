@@ -505,7 +505,7 @@ namespace DecklinkSwitcher
                         string resp = UpdateLocalCgText?.Invoke(pageRef, elId, text) ?? "{\"ok\":false}";
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
-                    else if (path == "/api/audio")
+                    else if (path == "/api/audiomixer")
                     {
                         if (method == "POST")
                         {
@@ -1773,7 +1773,7 @@ let audioDraggingKey = null;
 async function pollAudio() {
   if (mode !== 'audio') return;
   try {
-    const r = await fetch('/api/audio', { cache: 'no-store' });
+    const r = await fetch('/api/audiomixer', { cache: 'no-store' });
     audioState = await r.json();
     renderAudio();
   } catch (e) {}
@@ -1833,7 +1833,7 @@ function onChanSlider(key, v) {
 }
 async function setAudio(key, gain, state) {
   try {
-    let url = `/api/audio?key=${encodeURIComponent(key)}`;
+    let url = `/api/audiomixer?key=${encodeURIComponent(key)}`;
     if (gain !== null && gain !== undefined) url += `&gain=${gain}`;
     if (state) url += `&state=${encodeURIComponent(state)}`;
     const r = await fetch(url, { method: 'POST' });
