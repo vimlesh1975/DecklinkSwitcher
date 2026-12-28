@@ -81,17 +81,37 @@ if (Test-Path $runtimesDir) {
 
 if (-not $NoLaunch -and $destExe -and (Test-Path $destExe)) {
     Write-Host "Launching $destExe..." -ForegroundColor Cyan
-    $launched = Start-Process -FilePath $destExe -WorkingDirectory $binDir -PassThru
-    if ($launched) {
-        try {
-            $deadline = (Get-Date).AddSeconds(10)
-            while ((Get-Date) -lt $deadline -and -not $launched.HasExited) {
-                $launched.Refresh()
-                if ($launched.MainWindowHandle -ne [IntPtr]::Zero) { break }
-                Start-Sleep -Milliseconds 150
+    $launchedPid = $null
+    try {
+        # Launch via WMI Win32_Process.Create so the GUI app is fully detached from the shell/job object
+        $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+            CommandLine      = "`"$destExe`""
+            CurrentDirectory = $binDir
+        } -ErrorAction Stop
+        if ($res.ReturnValue -eq 0 -and $res.ProcessId) {
+            $launchedPid = [int]$res.ProcessId
+        }
+    }
+    catch {
+        # Fallback to explorer.exe (also detached from shell job object)
+        Start-Process -FilePath "explorer.exe" -ArgumentList "`"$destExe`""
+    }
+
+    try {
+        $exeBaseName = [System.IO.Path]::GetFileNameWithoutExtension($destExe)
+        $deadline = (Get-Date).AddSeconds(10)
+        $proc = $null
+        while ((Get-Date) -lt $deadline) {
+            $proc = if ($launchedPid) {
+                Get-Process -Id $launchedPid -ErrorAction SilentlyContinue
+            } else {
+                Get-Process -Name $exeBaseName -ErrorAction SilentlyContinue | Select-Object -First 1
             }
-            if (-not $launched.HasExited -and $launched.MainWindowHandle -ne [IntPtr]::Zero) {
-                Add-Type -TypeDefinition @"
+            if ($proc -and $proc.MainWindowHandle -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 150
+        }
+        if ($proc -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
+            Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public static class BuildLaunchWinApi {
@@ -100,15 +120,14 @@ public static class BuildLaunchWinApi {
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 }
 "@ -ErrorAction SilentlyContinue
-                $hwnd = $launched.MainWindowHandle
-                [BuildLaunchWinApi]::ShowWindow($hwnd, 9) | Out-Null
-                [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
-                [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-2), 0, 0, 0, 0, 0x0003) | Out-Null
-                [BuildLaunchWinApi]::SetForegroundWindow($hwnd) | Out-Null
-            }
+            $hwnd = $proc.MainWindowHandle
+            [BuildLaunchWinApi]::ShowWindow($hwnd, 9) | Out-Null
+            [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0003) | Out-Null
+            [BuildLaunchWinApi]::SetWindowPos($hwnd, [IntPtr](-2), 0, 0, 0, 0, 0x0003) | Out-Null
+            [BuildLaunchWinApi]::SetForegroundWindow($hwnd) | Out-Null
         }
-        catch {
-            # Non-fatal if window activation is blocked
-        }
+    }
+    catch {
+        # Non-fatal if window activation is blocked
     }
 }
