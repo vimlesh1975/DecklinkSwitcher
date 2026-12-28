@@ -217,7 +217,9 @@ namespace DecklinkSwitcher
             topBar.Children.Add(_cmbPages);
 
             topBar.Children.Add(Btn("✎ Rename", 51, 65, 85, (_, __) => RenameCurrentPage(), "Rename the current CG page"));
-            topBar.Children.Add(Btn("+ New Page", 37, 99, 235, (_, __) => CreateNewPage(), "Create a new standard 1920×1080 CG page"));
+            var btnNewPage = Btn("+ New Page ▾", 37, 99, 235, (_, __) => { }, "Create a blank CG page or an animated keyframe sample template");
+            btnNewPage.Click += (_, __) => ShowNewPageMenu(btnNewPage);
+            topBar.Children.Add(btnNewPage);
             topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage(), "Create a new vertical scrolling End Credits Roller page"));
             topBar.Children.Add(Btn("+ New Crawl", 124, 58, 237, (_, __) => CreateNewCrawlPage(), "Create a new horizontal scrolling End Credits Crawl page"));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage(), "Duplicate the current CG page"));
@@ -3823,6 +3825,46 @@ namespace DecklinkSwitcher
             string? newName = PromptForPageName("Rename CG Page", CurrentPage.Name);
             if (string.IsNullOrWhiteSpace(newName)) return;
             CurrentPage.Name = newName;
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
+        private void ShowNewPageMenu(Button anchor)
+        {
+            var menu = new ContextMenu();
+            void AddItem(string header, Action action)
+            {
+                var mi = new MenuItem { Header = header };
+                mi.Click += (_, __) => action();
+                menu.Items.Add(mi);
+            }
+
+            AddItem("📄  Blank Page (1920×1080)", CreateNewPage);
+            menu.Items.Add(new Separator());
+            var hdr = new MenuItem { Header = "🎬  ANIMATED KEYFRAME SAMPLES", IsEnabled = false, FontWeight = FontWeights.Bold };
+            menu.Items.Add(hdr);
+            AddItem("🎬  Sample Animated Lower Third (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LowerThird", "Animated Lower Third"));
+            AddItem("📍  Sample Animated Location Band (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LocationBand", "Animated Location Band"));
+            AddItem("💬  Sample Animated Live Caption (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveCaption", "Animated Live Caption"));
+            AddItem("🚨  Sample Animated Breaking News Banner (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("BreakingNews", "Animated Breaking News"));
+            AddItem("🔴  Sample Animated LIVE + Clock Bug (IN → HOLD → OUT)", () => CreateAnimatedSamplePage("LiveClockBug", "Animated LIVE + Clock"));
+            AddItem("⭐  Sample Floating Promo Card (Looping)", () => CreateAnimatedSamplePage("FloatingPromo", "Animated Promo Card"));
+
+            menu.PlacementTarget = anchor;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        private void CreateAnimatedSamplePage(string templateKey, string defaultBaseName)
+        {
+            string? pageName = PromptForPageName($"New {defaultBaseName}", $"{defaultBaseName} {_pages.Count + 1}");
+            if (string.IsNullOrWhiteSpace(pageName)) return;
+            var page = LocalCgTimeline.CreateSampleAnimatedPage(templateKey, pageName);
+            _pages.Add(page);
+            _pageIndex = _pages.Count - 1;
+            _selectedIndices.Clear();
+            _selectedElementIdx = page.Elements.Count > 0 ? 0 : -1;
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);
         }
