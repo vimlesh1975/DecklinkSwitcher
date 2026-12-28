@@ -52,6 +52,9 @@ namespace DecklinkSwitcher
         private bool _draggingKf;
         private bool _updatingControls;
 
+        private static List<CgKeyframe>? _copiedKeyframes;
+        private static double _copiedBaseX, _copiedBaseY, _copiedBaseW = 100, _copiedBaseH = 100;
+
         private const double RulerH = 22.0;
         private const double RowH = 22.0;
 
@@ -138,6 +141,10 @@ namespace DecklinkSwitcher
             toolbar.Children.Add(MakeBtn("◆ +Key", 37, 99, 235, (_, __) => AddKeyframeAtPlayhead(), "Insert/update keyframe for selected element at playhead"));
             toolbar.Children.Add(MakeBtn("✕ -Key", 127, 29, 29, (_, __) => DeleteSelectedKeyframe(), "Delete selected keyframe (or keyframe at playhead)"));
             toolbar.Children.Add(MakeBtn("🗑 Clear", 71, 85, 105, (_, __) => ClearAllKeyframesOnPage(), "Clear all timeline keyframes on this page and use standard page animation"));
+            toolbar.Children.Add(MakeBtn("📋 Copy", 51, 65, 85, (_, __) => CopySelectedElementKeyframes(), "Copy keyframes from selected element"));
+            toolbar.Children.Add(MakeBtn("📌 Paste", 14, 116, 144, (_, __) => PasteKeyframesToSelectedElement(), "Paste copied keyframes onto selected element (preserves relative motion)"));
+            toolbar.Children.Add(MakeBtn("◀ -100", 51, 65, 85, (_, __) => ShiftSelectedElementKeyframes(-100), "Shift all keyframes on selected element 100ms earlier"));
+            toolbar.Children.Add(MakeBtn("▶ +100", 51, 65, 85, (_, __) => ShiftSelectedElementKeyframes(100), "Shift all keyframes on selected element 100ms later"));
 
             _btnAutoKey = new ToggleButton
             {
@@ -431,6 +438,56 @@ namespace DecklinkSwitcher
             _selectedKfElement = null;
             _selectedKf = null;
             StopPlayback();
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void CopySelectedElementKeyframes()
+        {
+            var el = _getSelectedElement();
+            if (el?.Keyframes == null || el.Keyframes.Count == 0) return;
+            _copiedKeyframes = el.Keyframes.Select(k => k.Clone()).ToList();
+            _copiedBaseX = el.X;
+            _copiedBaseY = el.Y;
+            _copiedBaseW = Math.Max(8.0, el.W);
+            _copiedBaseH = Math.Max(8.0, el.H);
+            _txtHeaderSummary.Text = $"🎬 TIMELINE ANIMATION  •  Copied {_copiedKeyframes.Count} keyframes from '{el.Name}'";
+        }
+
+        private void PasteKeyframesToSelectedElement()
+        {
+            var el = _getSelectedElement();
+            if (el == null || _copiedKeyframes == null || _copiedKeyframes.Count == 0) return;
+            el.Keyframes = _copiedKeyframes.Select(k =>
+            {
+                var c = k.Clone();
+                c.X = Math.Round(el.X + (k.X - _copiedBaseX), 1);
+                c.Y = Math.Round(el.Y + (k.Y - _copiedBaseY), 1);
+                c.W = Math.Round(Math.Max(8.0, el.W * (k.W / _copiedBaseW)), 1);
+                c.H = Math.Round(Math.Max(8.0, el.H * (k.H / _copiedBaseH)), 1);
+                return c;
+            }).ToList();
+            el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+            _selectedKfElement = el;
+            _selectedKf = el.Keyframes.FirstOrDefault();
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void ShiftSelectedElementKeyframes(int deltaMs)
+        {
+            var el = _getSelectedElement();
+            if (el?.Keyframes == null || el.Keyframes.Count == 0) return;
+            var page = _getPage();
+            int maxT = page.TimelineDurationMs;
+            foreach (var k in el.Keyframes)
+            {
+                k.TimeMs = Math.Max(0, k.TimeMs + deltaMs);
+                if (k.TimeMs > maxT) maxT = k.TimeMs;
+            }
+            if (maxT > page.TimelineDurationMs)
+                page.TimelineDurationMs = Math.Min(60000, maxT);
+            el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
             _onKeyframesMutated();
             Refresh();
         }

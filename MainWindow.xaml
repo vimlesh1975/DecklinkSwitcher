@@ -724,6 +724,33 @@
                                         <Expander Name="ExpLocalCgQuickText" Header="✎ Quick Live Text" IsExpanded="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,0,4">
                                             <StackPanel Name="PnlLocalCgQuickText" Margin="0,4,0,0"/>
                                         </Expander>
+                                        <Expander Name="ExpLocalCgRundown" Header="🎬 CG Rundown Sequencer" IsExpanded="False" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold" Margin="0,0,0,4">
+                                            <StackPanel Margin="0,4,0,0">
+                                                <WrapPanel Margin="0,0,0,4">
+                                                    <Button Content="+ Queue" Height="21" Padding="6,0" Margin="0,0,3,2" FontSize="10" FontWeight="SemiBold" Background="#1D4ED8" Foreground="White" BorderThickness="0" Click="BtnCgRundownAdd_Click" Cursor="Hand" ToolTip="Add currently selected CG page to the Rundown queue"/>
+                                                    <Button Content="▲" Height="21" Width="22" Margin="0,0,2,2" FontSize="9.5" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnCgRundownUp_Click" Cursor="Hand" ToolTip="Move selected rundown step up"/>
+                                                    <Button Content="▼" Height="21" Width="22" Margin="0,0,2,2" FontSize="9.5" Background="#334155" Foreground="White" BorderThickness="0" Click="BtnCgRundownDown_Click" Cursor="Hand" ToolTip="Move selected rundown step down"/>
+                                                    <Button Content="✕" Height="21" Width="22" Margin="0,0,2,2" FontSize="9.5" Background="#7F1D1D" Foreground="White" BorderThickness="0" Click="BtnCgRundownRemove_Click" Cursor="Hand" ToolTip="Remove selected rundown step"/>
+                                                    <Button Content="Clear" Height="21" Padding="5,0" Margin="0,0,0,2" FontSize="9.5" Background="#475569" Foreground="White" BorderThickness="0" Click="BtnCgRundownClear_Click" Cursor="Hand" ToolTip="Clear all rundown steps"/>
+                                                </WrapPanel>
+                                                <Grid Margin="0,0,0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="4"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Name="BtnCgRundownNext" Grid.Column="0" Content="▶ Take Next" Height="24" FontSize="10.5" FontWeight="Bold" Background="#15803D" Foreground="White" BorderThickness="0" Click="BtnCgRundownNext_Click" Cursor="Hand" ToolTip="Take the next CG page in the Rundown queue ON AIR (auto-clears previous step)"/>
+                                                    <Button Grid.Column="2" Content="■ Stop" Height="24" Padding="8,0" FontSize="10" FontWeight="Bold" Background="#991B1B" Foreground="White" BorderThickness="0" Click="BtnCgRundownStop_Click" Cursor="Hand" ToolTip="Take active rundown CG OFF AIR and stop auto-advance"/>
+                                                </Grid>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                    <CheckBox Name="ChkCgRundownAuto" Content="Auto" Foreground="{DynamicResource TextPrimary}" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0" Checked="ChkCgRundownAuto_Changed" Unchecked="ChkCgRundownAuto_Changed" ToolTip="Automatically advance through the Rundown queue"/>
+                                                    <TextBlock Text="Hold(s):" FontSize="10" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                                    <TextBox Name="TxtCgRundownHoldSec" Text="6" Width="34" Height="20" FontSize="10" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Background="#0F172A" Foreground="White" BorderBrush="#334155" ToolTip="Seconds to hold each CG on air during Auto-Advance (2 - 120s)"/>
+                                                    <CheckBox Name="ChkCgRundownLoop" Content="Loop" Foreground="{DynamicResource TextPrimary}" FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Loop back to step 1 after the last rundown item"/>
+                                                </StackPanel>
+                                                <ListBox Name="LstCgRundown" MaxHeight="104" Background="#0B1120" Foreground="White" BorderBrush="#334155" FontSize="10.5" MouseDoubleClick="LstCgRundown_DoubleClick" ToolTip="Double-click any step to fire it immediately"/>
+                                            </StackPanel>
+                                        </Expander>
                                         <Expander Name="ExpLocalCgThumbs" Header="🖼 Page Thumbnails" IsExpanded="True" Foreground="{DynamicResource TextPrimary}" FontSize="10.5" FontWeight="SemiBold">
                                             <WrapPanel Name="PnlLocalCgThumbGrid" Margin="0,4,0,0"/>
                                         </Expander>

@@ -1558,6 +1558,138 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static unsafe void BlendRotatedScaledRegionUyvy(byte* uyvyBuffer, double offsetX, double offsetY, double dstW, double dstH, double angleDeg, int srcW, int srcH, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        {
+            if (dstW <= 1 || dstH <= 1 || srcW <= 0 || srcH <= 0) return;
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            double cx = offsetX + dstW * 0.5;
+            double cy = offsetY + dstH * 0.5;
+            double rad = angleDeg * Math.PI / 180.0;
+            double cos = Math.Cos(rad);
+            double sin = Math.Sin(rad);
+            double halfW = dstW * 0.5;
+            double halfH = dstH * 0.5;
+            double boundHalfW = Math.Abs(halfW * cos) + Math.Abs(halfH * sin) + 2.0;
+            double boundHalfH = Math.Abs(halfW * sin) + Math.Abs(halfH * cos) + 2.0;
+
+            int dstY0 = Math.Max(0, (int)Math.Floor(cy - boundHalfH));
+            int dstY1 = Math.Min(1080, (int)Math.Ceiling(cy + boundHalfH));
+            int dstX0 = Math.Max(0, (int)Math.Floor(cx - boundHalfW)) & ~1;
+            int dstX1 = Math.Min(1920, (int)Math.Ceiling(cx + boundHalfW)) & ~1;
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            double invX = srcW / dstW;
+            double invY = srcH / dstH;
+            double srcHalfW = srcW * 0.5;
+            double srcHalfH = srcH * 0.5;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    double relY = dy - cy;
+                    byte* dstRow = uyvyBuffer + dy * 1920 * 2;
+                    for (int dx = dstX0; dx + 1 < dstX1; dx += 2)
+                    {
+                        double relX0 = dx - cx;
+                        int sx0 = (int)((relX0 * cos + relY * sin) * invX + srcHalfW);
+                        int sy0 = (int)((-relX0 * sin + relY * cos) * invY + srcHalfH);
+
+                        double relX1 = relX0 + 1.0;
+                        int sx1 = (int)((relX1 * cos + relY * sin) * invX + srcHalfW);
+                        int sy1 = (int)((-relX1 * sin + relY * cos) * invY + srcHalfH);
+
+                        bool in0 = (uint)sx0 < (uint)srcW && (uint)sy0 < (uint)srcH;
+                        bool in1 = (uint)sx1 < (uint)srcW && (uint)sy1 < (uint)srcH;
+                        if (!in0 && !in1) continue;
+
+                        int i0 = in0 ? (sy0 * srcW + sx0) : 0;
+                        int i1 = in1 ? (sy1 * srcW + sx1) : 0;
+                        int a0 = in0 ? ((pA[i0] * opScale) >> 8) : 0;
+                        int a1 = in1 ? ((pA[i1] * opScale) >> 8) : 0;
+                        if ((a0 | a1) == 0) continue;
+
+                        int di = dx * 2;
+                        int aAvg = (a0 + a1) >> 1;
+                        if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
+                        if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i1] * a1) / 255);
+                        if (aAvg > 0)
+                        {
+                            int uSrc = (a0 > 0 && a1 > 0) ? ((pU[i0] + pU[i1]) >> 1) : (a0 > 0 ? pU[i0] : pU[i1]);
+                            int vSrc = (a0 > 0 && a1 > 0) ? ((pV[i0] + pV[i1]) >> 1) : (a0 > 0 ? pV[i0] : pV[i1]);
+                            dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
+                            dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static unsafe void BlendRotatedScaledRegionBgra(byte* bgraPtr, double offsetX, double offsetY, double dstW, double dstH, double angleDeg, int srcW, int srcH, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        {
+            if (dstW <= 1 || dstH <= 1 || srcW <= 0 || srcH <= 0) return;
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            double cx = offsetX + dstW * 0.5;
+            double cy = offsetY + dstH * 0.5;
+            double rad = angleDeg * Math.PI / 180.0;
+            double cos = Math.Cos(rad);
+            double sin = Math.Sin(rad);
+            double halfW = dstW * 0.5;
+            double halfH = dstH * 0.5;
+            double boundHalfW = Math.Abs(halfW * cos) + Math.Abs(halfH * sin) + 2.0;
+            double boundHalfH = Math.Abs(halfW * sin) + Math.Abs(halfH * cos) + 2.0;
+
+            int dstY0 = Math.Max(0, (int)Math.Floor(cy - boundHalfH));
+            int dstY1 = Math.Min(1080, (int)Math.Ceiling(cy + boundHalfH));
+            int dstX0 = Math.Max(0, (int)Math.Floor(cx - boundHalfW));
+            int dstX1 = Math.Min(1920, (int)Math.Ceiling(cx + boundHalfW));
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            double invX = srcW / dstW;
+            double invY = srcH / dstH;
+            double srcHalfW = srcW * 0.5;
+            double srcHalfH = srcH * 0.5;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    double relY = dy - cy;
+                    byte* dstRow = bgraPtr + dy * 1920 * 4;
+                    for (int dx = dstX0; dx < dstX1; dx++)
+                    {
+                        double relX = dx - cx;
+                        int sx = (int)((relX * cos + relY * sin) * invX + srcHalfW);
+                        int sy = (int)((-relX * sin + relY * cos) * invY + srcHalfH);
+                        if ((uint)sx >= (uint)srcW || (uint)sy >= (uint)srcH) continue;
+
+                        int i0 = sy * srcW + sx;
+                        int a = (pA[i0] * opScale) >> 8;
+                        if (a == 0) continue;
+
+                        int yv = pY[i0] - 16;
+                        int u = pU[i0] - 128;
+                        int v = pV[i0] - 128;
+                        int c = 298 * yv;
+                        int r = Math.Clamp((c + 409 * v + 128) >> 8, 0, 255);
+                        int g = Math.Clamp((c - 100 * u - 208 * v + 128) >> 8, 0, 255);
+                        int b = Math.Clamp((c + 516 * u + 128) >> 8, 0, 255);
+
+                        int di = dx * 4;
+                        int invA = 255 - a;
+                        dstRow[di]     = (byte)((dstRow[di] * invA + b * a) / 255);
+                        dstRow[di + 1] = (byte)((dstRow[di + 1] * invA + g * a) / 255);
+                        dstRow[di + 2] = (byte)((dstRow[di + 2] * invA + r * a) / 255);
+                        dstRow[di + 3] = (byte)Math.Min(255, dstRow[di + 3] + a);
+                    }
+                }
+            }
+        }
+
         private static unsafe void BlendLocalCgAnimatedUyvy(byte* uyvyBuffer)
         {
             var layers = ActiveLocalCgLayers;
@@ -1616,7 +1748,14 @@ namespace DecklinkSwitcher
                             if (effOp <= 0.1) continue;
                             double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
                             double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
-                            if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+                            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
+                            if (Math.Abs(deltaRot) > 0.05)
+                            {
+                                double padX = el.BaseX - el.OriginX;
+                                double padY = el.BaseY - el.OriginY;
+                                BlendRotatedScaledRegionUyvy(uyvyBuffer, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
+                            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
                             {
                                 int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
                                 int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
@@ -1803,7 +1942,14 @@ namespace DecklinkSwitcher
                             if (effOp <= 0.1) continue;
                             double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
                             double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
-                            if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+                            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
+                            if (Math.Abs(deltaRot) > 0.05)
+                            {
+                                double padX = el.BaseX - el.OriginX;
+                                double padY = el.BaseY - el.OriginY;
+                                BlendRotatedScaledRegionBgra(bgraPtr, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
+                            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
                             {
                                 int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
                                 int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
@@ -2828,23 +2974,50 @@ namespace DecklinkSwitcher
             {
                 var tbl = LocalCgDataBinder.GetCached(p.DataSourcePathOrUrl);
                 var st = LocalCgDataBinder.GetStatus(p.DataSourcePathOrUrl, out _);
+                var texts = p.Elements
+                    .Where(e => string.Equals(e.Kind, "Text", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => new { id = e.Id, name = string.IsNullOrWhiteSpace(e.Name) ? "Text" : e.Name, text = e.Text ?? "" })
+                    .ToList();
                 return new
                 {
                     index = idx + 1,
                     id = p.Id,
                     name = p.Name,
                     onAir = IsLocalCgPageOnAir(p.Id),
+                    hasTimeline = p.HasTimeline,
                     hasData = !string.IsNullOrWhiteSpace(p.DataSourcePathOrUrl),
                     dataStatus = st.ToString(),
                     rowIndex = p.DataRowIndex,
-                    rowCount = tbl?.Rows.Count ?? 0
+                    rowCount = tbl?.Rows.Count ?? 0,
+                    texts
                 };
             }).ToList();
-            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, pages = list });
+            return System.Text.Json.JsonSerializer.Serialize(new { ok = true, onAirCount = GetLocalCgOnAirCount(), pages = list });
+        }
+
+        internal string HandleLocalCgTextUpdateApi(string? pageRef, string? elId, string? text)
+        {
+            var page = FindLocalCgPageByRef(pageRef);
+            if (page == null) return "{\"ok\":false,\"error\":\"Page not found\"}";
+            var el = page.Elements.FirstOrDefault(e => string.Equals(e.Id, elId, StringComparison.OrdinalIgnoreCase))
+                  ?? page.Elements.FirstOrDefault(e => string.Equals(e.Kind, "Text", StringComparison.OrdinalIgnoreCase));
+            if (el == null) return "{\"ok\":false,\"error\":\"Text element not found\"}";
+            el.Text = text ?? "";
+            LocalCgStore.SavePages(_localCgPages);
+            RenderAndStorePageLayer(page);
+            PublishActiveLocalCgLayers();
+            UpdateLocalCgPreviewVisual();
+            RefreshLocalCgOnAirUi();
+            return BuildLocalCgPagesJson();
         }
 
         internal string HandleLocalCgToggleApi(string? pageRef, string? state)
         {
+            if (string.Equals(pageRef, "__all__", StringComparison.OrdinalIgnoreCase))
+            {
+                ClearAllLocalCgPages();
+                return BuildLocalCgPagesJson();
+            }
             var page = FindLocalCgPageByRef(pageRef);
             if (page == null) return "{\"ok\":false,\"error\":\"Page not found\"}";
             bool cur = IsLocalCgPageOnAir(page.Id);
@@ -3131,6 +3304,187 @@ namespace DecklinkSwitcher
             { Owner = this };
             _localCgDesignerWindow.Closed += (_, __) => _localCgDesignerWindow = null;
             _localCgDesignerWindow.Show();
+        }
+
+        // ==================== CG RUNDOWN / LIVE SEQUENCER ====================
+        private readonly List<string> _cgRundownPageIds = new();
+        private int _cgRundownActiveIdx = -1;
+        private System.Windows.Threading.DispatcherTimer? _cgRundownTimer;
+
+        private void RefreshCgRundownUi()
+        {
+            if (LstCgRundown == null) return;
+            int sel = LstCgRundown.SelectedIndex;
+            LstCgRundown.Items.Clear();
+            for (int i = 0; i < _cgRundownPageIds.Count; i++)
+            {
+                string pid = _cgRundownPageIds[i];
+                var p = _localCgPages.FirstOrDefault(x => x.Id == pid);
+                string name = p?.Name ?? "(deleted)";
+                bool onAir = i == _cgRundownActiveIdx && IsLocalCgPageOnAir(pid);
+                string prefix = onAir ? "● " : (i == _cgRundownActiveIdx ? "▸ " : "  ");
+                LstCgRundown.Items.Add($"{prefix}{i + 1}. {name}");
+            }
+            if (sel >= 0 && sel < LstCgRundown.Items.Count)
+                LstCgRundown.SelectedIndex = sel;
+        }
+
+        private void BtnCgRundownAdd_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            _cgRundownPageIds.Add(page.Id);
+            RefreshCgRundownUi();
+            if (LstCgRundown != null) LstCgRundown.SelectedIndex = _cgRundownPageIds.Count - 1;
+        }
+
+        private void BtnCgRundownUp_Click(object sender, RoutedEventArgs e)
+        {
+            if (LstCgRundown == null) return;
+            int idx = LstCgRundown.SelectedIndex;
+            if (idx <= 0 || idx >= _cgRundownPageIds.Count) return;
+            (_cgRundownPageIds[idx - 1], _cgRundownPageIds[idx]) = (_cgRundownPageIds[idx], _cgRundownPageIds[idx - 1]);
+            if (_cgRundownActiveIdx == idx) _cgRundownActiveIdx = idx - 1;
+            else if (_cgRundownActiveIdx == idx - 1) _cgRundownActiveIdx = idx;
+            RefreshCgRundownUi();
+            LstCgRundown.SelectedIndex = idx - 1;
+        }
+
+        private void BtnCgRundownDown_Click(object sender, RoutedEventArgs e)
+        {
+            if (LstCgRundown == null) return;
+            int idx = LstCgRundown.SelectedIndex;
+            if (idx < 0 || idx >= _cgRundownPageIds.Count - 1) return;
+            (_cgRundownPageIds[idx + 1], _cgRundownPageIds[idx]) = (_cgRundownPageIds[idx], _cgRundownPageIds[idx + 1]);
+            if (_cgRundownActiveIdx == idx) _cgRundownActiveIdx = idx + 1;
+            else if (_cgRundownActiveIdx == idx + 1) _cgRundownActiveIdx = idx;
+            RefreshCgRundownUi();
+            LstCgRundown.SelectedIndex = idx + 1;
+        }
+
+        private void BtnCgRundownRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (LstCgRundown == null) return;
+            int idx = LstCgRundown.SelectedIndex;
+            if (idx < 0 || idx >= _cgRundownPageIds.Count) return;
+            _cgRundownPageIds.RemoveAt(idx);
+            if (_cgRundownActiveIdx == idx) _cgRundownActiveIdx = -1;
+            else if (_cgRundownActiveIdx > idx) _cgRundownActiveIdx--;
+            RefreshCgRundownUi();
+        }
+
+        private void BtnCgRundownClear_Click(object sender, RoutedEventArgs e)
+        {
+            StopCgRundownAutoTimer();
+            _cgRundownPageIds.Clear();
+            _cgRundownActiveIdx = -1;
+            RefreshCgRundownUi();
+        }
+
+        private void FireCgRundownStep(int targetIdx)
+        {
+            if (_cgRundownPageIds.Count == 0) return;
+            // Take previous rundown step off air if different
+            if (_cgRundownActiveIdx >= 0 && _cgRundownActiveIdx < _cgRundownPageIds.Count)
+            {
+                string prevId = _cgRundownPageIds[_cgRundownActiveIdx];
+                if (prevId != _cgRundownPageIds[targetIdx] && IsLocalCgPageOnAir(prevId))
+                    SetLocalCgPageActiveState(prevId, false);
+            }
+
+            _cgRundownActiveIdx = targetIdx;
+            string pageId = _cgRundownPageIds[targetIdx];
+            int pIdx = _localCgPages.FindIndex(p => p.Id == pageId);
+            if (pIdx >= 0)
+            {
+                _activeLocalCgPageIndex = pIdx;
+                SetLocalCgPageActiveState(pageId, true);
+            }
+            RefreshCgRundownUi();
+            if (LstCgRundown != null) LstCgRundown.SelectedIndex = targetIdx;
+            if (ChkCgRundownAuto?.IsChecked == true)
+                StartCgRundownAutoTimer();
+        }
+
+        private void BtnCgRundownNext_Click(object sender, RoutedEventArgs e)
+        {
+            if (_cgRundownPageIds.Count == 0)
+            {
+                // Auto-populate with all pages if empty so 1-click Take Next works immediately
+                foreach (var p in _localCgPages) _cgRundownPageIds.Add(p.Id);
+                if (_cgRundownPageIds.Count == 0) return;
+            }
+            int next = _cgRundownActiveIdx + 1;
+            if (next >= _cgRundownPageIds.Count)
+            {
+                if (ChkCgRundownLoop?.IsChecked == true) next = 0;
+                else
+                {
+                    BtnCgRundownStop_Click(sender, e);
+                    return;
+                }
+            }
+            FireCgRundownStep(next);
+        }
+
+        private void BtnCgRundownStop_Click(object sender, RoutedEventArgs e)
+        {
+            StopCgRundownAutoTimer();
+            if (ChkCgRundownAuto != null) ChkCgRundownAuto.IsChecked = false;
+            if (_cgRundownActiveIdx >= 0 && _cgRundownActiveIdx < _cgRundownPageIds.Count)
+                SetLocalCgPageActiveState(_cgRundownPageIds[_cgRundownActiveIdx], false);
+            _cgRundownActiveIdx = -1;
+            RefreshCgRundownUi();
+        }
+
+        private void LstCgRundown_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (LstCgRundown != null && LstCgRundown.SelectedIndex >= 0 && LstCgRundown.SelectedIndex < _cgRundownPageIds.Count)
+                FireCgRundownStep(LstCgRundown.SelectedIndex);
+        }
+
+        private void ChkCgRundownAuto_Changed(object sender, RoutedEventArgs e)
+        {
+            if (ChkCgRundownAuto?.IsChecked == true)
+                StartCgRundownAutoTimer();
+            else
+                StopCgRundownAutoTimer();
+        }
+
+        private void StartCgRundownAutoTimer()
+        {
+            int holdSec = int.TryParse(TxtCgRundownHoldSec?.Text?.Trim(), out int s) ? Math.Clamp(s, 2, 120) : 6;
+            _cgRundownTimer ??= new System.Windows.Threading.DispatcherTimer();
+            _cgRundownTimer.Stop();
+            _cgRundownTimer.Interval = TimeSpan.FromSeconds(holdSec);
+            _cgRundownTimer.Tick -= OnCgRundownTimerTick;
+            _cgRundownTimer.Tick += OnCgRundownTimerTick;
+            _cgRundownTimer.Start();
+        }
+
+        private void StopCgRundownAutoTimer()
+        {
+            _cgRundownTimer?.Stop();
+        }
+
+        private void OnCgRundownTimerTick(object? sender, EventArgs e)
+        {
+            if (_cgRundownPageIds.Count == 0 || ChkCgRundownAuto?.IsChecked != true)
+            {
+                StopCgRundownAutoTimer();
+                return;
+            }
+            int next = _cgRundownActiveIdx + 1;
+            if (next >= _cgRundownPageIds.Count)
+            {
+                if (ChkCgRundownLoop?.IsChecked == true) next = 0;
+                else
+                {
+                    BtnCgRundownStop_Click(this, new RoutedEventArgs());
+                    return;
+                }
+            }
+            FireCgRundownStep(next);
         }
 
         private void BtnToggleLogo_Click(object sender, RoutedEventArgs e)

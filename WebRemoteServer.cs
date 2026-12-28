@@ -44,6 +44,9 @@ namespace DecklinkSwitcher
         public Func<string>? GetLocalCgPagesJson { get; set; }
         public Func<string, string, string>? ToggleLocalCgPage { get; set; }
         public Func<string, string, int, string, string>? ControlLocalCgRow { get; set; }
+        public Func<string, string, string, string>? UpdateLocalCgText { get; set; }
+        public Func<string>? GetAudioMixerJson { get; set; }
+        public Func<string, double?, string?, string>? HandleAudioCommand { get; set; }
         public Func<string>? GetSlidesJson { get; set; }
         public Func<string, string, int, string>? HandleSlideCommand { get; set; }
         public Func<string, int, bool, Task<byte[]?>>? GetSlideImageAsync { get; set; }
@@ -485,6 +488,36 @@ namespace DecklinkSwitcher
                         string resp = ControlLocalCgRow?.Invoke(pageRef, act, idx, name) ?? "{\"ok\":false}";
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
+                    else if (path == "/api/localcg/text" && method == "POST")
+                    {
+                        string pageRef = ParseQueryString(query, "page");
+                        string elId = ParseQueryString(query, "el");
+                        string text = body;
+                        try
+                        {
+                            using var doc = System.Text.Json.JsonDocument.Parse(body);
+                            var root = doc.RootElement;
+                            if (root.TryGetProperty("page", out var pEl)) pageRef = pEl.GetString() ?? pageRef;
+                            if (root.TryGetProperty("el", out var eEl)) elId = eEl.GetString() ?? elId;
+                            if (root.TryGetProperty("text", out var tEl)) text = tEl.GetString() ?? "";
+                        }
+                        catch { }
+                        string resp = UpdateLocalCgText?.Invoke(pageRef, elId, text) ?? "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/audio")
+                    {
+                        if (method == "POST")
+                        {
+                            string key = ParseQueryString(query, "key");
+                            string gainStr = ParseQueryString(query, "gain");
+                            string stStr = ParseQueryString(query, "state");
+                            double? gainVal = double.TryParse(gainStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double gv) ? gv : (double?)null;
+                            HandleAudioCommand?.Invoke(key, gainVal, stStr);
+                        }
+                        string resp = GetAudioMixerJson?.Invoke() ?? "{\"ok\":false,\"channels\":[]}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
                     else if (path == "/api/telestrator/stroke" && method == "POST")
                     {
                         bool ok = TryAddTelestratorStrokeJson(body);
@@ -781,6 +814,8 @@ namespace DecklinkSwitcher
       <button class=""audio-btn"" id=""btnPcVoice"" onclick=""togglePcVoice()"" title=""Toggle switcher PC microphone voice commands"">🎤 PC Voice: OFF</button>
       <button class=""audio-btn"" id=""btnWebVoice"" onclick=""toggleWebVoice()"" title=""Use this browser/phone microphone (requires localhost or HTTPS)"">🎙 Mic: OFF</button>
       <button class=""tab active"" id=""tabSwitcher"" onclick=""setMode('switcher')"">🎛 Switcher</button>
+      <button class=""tab"" id=""tabCg"" onclick=""setMode('cg')"">🎨 CG</button>
+      <button class=""tab"" id=""tabAudio"" onclick=""setMode('audio')"">🎚 Audio</button>
       <button class=""tab"" id=""tabDraw"" onclick=""setMode('draw')"">✏️ Draw</button>
       <button class=""tab"" id=""tabPrompter"" onclick=""setMode('prompter')"">📜 Prompter</button>
       <button class=""tab"" id=""tabSlides"" onclick=""setMode('slides')"">📑 Slides</button>
@@ -813,6 +848,30 @@ namespace DecklinkSwitcher
       <button class=""reorg-btn"" id=""btnRearrange"" onclick=""toggleRearrange()"">⇅ Rearrange Sources</button>
     </div>
     <div class=""grid"" id=""sourceGrid""></div>
+  </div>
+
+  <div class=""main"" id=""cgWrapper"" style=""display:none;"">
+    <div style=""display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px;"">
+      <div style=""font-size:14px;font-weight:800;color:#7dd3fc;"">🎨 CG PAGES <span id=""cgOnAirBadge"" style=""margin-left:8px;font-size:12px;color:#4ade80;""></span></div>
+      <button onclick=""cgClearAll()"" style=""background:#b91c1c;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;"">🗑 CLEAR ALL CG</button>
+    </div>
+    <div id=""cgGrid"" style=""display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;""></div>
+  </div>
+
+  <div class=""main"" id=""audioWrapper"" style=""display:none;"">
+    <div style=""background:var(--card);border:2px solid #2563eb;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;"">
+      <div style=""display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"">
+        <span style=""font-size:14px;font-weight:900;color:#93c5fd;"">🎚 MASTER PGM BUS</span>
+        <div style=""display:flex;gap:6px;align-items:center;"">
+          <span id=""masterGainLbl"" style=""font-family:Consolas,monospace;font-size:13px;font-weight:800;color:#e2e8f0;"">100%</span>
+          <button class=""reorg-btn"" onclick=""setAudio('MASTER', 1.0, null)"">100%</button>
+          <button class=""reorg-btn"" style=""background:#991b1b;color:#fff;"" onclick=""setAudio('MASTER', 0.0, null)"">Mute</button>
+        </div>
+      </div>
+      <div style=""height:8px;background:#0f172a;border-radius:4px;overflow:hidden;""><div id=""masterVuBar"" style=""height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);transition:width 0.08s;""></div></div>
+      <input type=""range"" id=""masterSlider"" min=""0"" max=""2"" step=""0.02"" value=""1"" oninput=""onMasterSliderInput(this.value)"" style=""width:100%;accent-color:#38bdf8;"">
+    </div>
+    <div id=""audioGrid"" style=""display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:10px;""></div>
   </div>
 
   <div class=""main"" id=""drawWrapper"" style=""display:none;"">
@@ -919,15 +978,21 @@ function setMode(m) {
   mode = m;
   localStorage.setItem('remoteMode', m);
   document.getElementById('switcherView').style.display = m === 'switcher' ? 'flex' : 'none';
+  document.getElementById('cgWrapper').style.display = m === 'cg' ? 'flex' : 'none';
+  document.getElementById('audioWrapper').style.display = m === 'audio' ? 'flex' : 'none';
   document.getElementById('drawWrapper').style.display = m === 'draw' ? 'flex' : 'none';
   document.getElementById('prompterWrapper').style.display = m === 'prompter' ? 'flex' : 'none';
   document.getElementById('slidesWrapper').style.display = m === 'slides' ? 'flex' : 'none';
   document.getElementById('tallyWrapper').style.display = m === 'tally' ? 'flex' : 'none';
   document.getElementById('tabSwitcher').classList.toggle('active', m === 'switcher');
+  document.getElementById('tabCg').classList.toggle('active', m === 'cg');
+  document.getElementById('tabAudio').classList.toggle('active', m === 'audio');
   document.getElementById('tabDraw').classList.toggle('active', m === 'draw');
   document.getElementById('tabPrompter').classList.toggle('active', m === 'prompter');
   document.getElementById('tabSlides').classList.toggle('active', m === 'slides');
   document.getElementById('tabTally').classList.toggle('active', m === 'tally');
+  if (m === 'cg') pollCg();
+  if (m === 'audio') pollAudio();
   if (m === 'prompter') pollPrompter();
   if (m === 'slides') pollSlides();
   render();
@@ -1627,6 +1692,156 @@ async function slideCmd(act, index) {
 }
 
 setInterval(pollSlides, 800);
+
+// ==================== WEB REMOTE CG TAB ====================
+let cgState = null;
+function escHtml(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;'); }
+
+async function pollCg() {
+  if (mode !== 'cg') return;
+  if (document.activeElement && document.activeElement.classList.contains('cg-txt-inp')) return;
+  try {
+    const r = await fetch('/api/localcg/pages', { cache: 'no-store' });
+    cgState = await r.json();
+    renderCg();
+  } catch (e) {}
+}
+
+function renderCg() {
+  const grid = document.getElementById('cgGrid');
+  const badge = document.getElementById('cgOnAirBadge');
+  if (!grid || !cgState || !cgState.pages) return;
+  const onCnt = cgState.onAirCount || 0;
+  badge.textContent = onCnt > 0 ? `● ${onCnt} ON AIR` : 'All OFF';
+  badge.style.color = onCnt > 0 ? '#4ade80' : '#94a3b8';
+
+  grid.innerHTML = cgState.pages.map(p => {
+    const on = !!p.onAir;
+    const tl = p.hasTimeline ? `<span style=""font-size:10px;background:#1e3a8a;color:#93c5fd;padding:2px 6px;border-radius:4px;margin-left:6px;"">🎬 Timeline</span>` : '';
+    const dataRow = p.hasData ? `<div style=""display:flex;align-items:center;gap:6px;margin-top:6px;"">
+      <button class=""reorg-btn"" onclick=""cgRow('${escHtml(p.id)}','prev')"">◀</button>
+      <span style=""font-size:11px;color:#94a3b8;flex:1;text-align:center;"">Row ${p.rowIndex + 1} / ${p.rowCount}</span>
+      <button class=""reorg-btn"" onclick=""cgRow('${escHtml(p.id)}','next')"">▶</button>
+    </div>` : '';
+    const txts = (p.texts || []).slice(0, 3).map(t => `<div style=""display:flex;gap:4px;margin-top:5px;"">
+      <input class=""cg-txt-inp"" id=""cgtx_${escHtml(p.id)}_${escHtml(t.id)}"" value=""${escHtml(t.text)}"" placeholder=""${escHtml(t.name)}"" style=""flex:1;min-width:0;background:#0b1120;color:#fff;border:1px solid #334155;border-radius:5px;padding:4px 6px;font-size:11px;"">
+      <button class=""reorg-btn"" onclick=""cgSaveText('${escHtml(p.id)}','${escHtml(t.id)}')"">Set</button>
+    </div>`).join('');
+    return `<div style=""background:var(--card);border:2px solid ${on ? '#22c55e' : 'var(--border)'};border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;"">
+      <div style=""display:flex;justify-content:space-between;align-items:center;gap:6px;"">
+        <div style=""font-size:13px;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"">${p.index}. ${escHtml(p.name)}${tl}</div>
+      </div>
+      <button onclick=""cgToggle('${escHtml(p.id)}')"" style=""width:100%;padding:10px;border:none;border-radius:8px;font-size:13px;font-weight:900;cursor:pointer;color:#fff;background:${on ? '#16a34a' : '#334155'};"">${on ? '● ON AIR (Tap to Take OFF)' : 'TAKE ON AIR'}</button>
+      ${dataRow}${txts}
+    </div>`;
+  }).join('');
+}
+
+async function cgToggle(id) {
+  try {
+    await fetch(`/api/localcg/toggle?page=${encodeURIComponent(id)}&state=toggle`, { method: 'POST' });
+    pollCg();
+  } catch (e) {}
+}
+async function cgClearAll() {
+  try {
+    await fetch('/api/localcg/toggle?page=__all__&state=off', { method: 'POST' });
+    pollCg();
+  } catch (e) {}
+}
+async function cgRow(id, act) {
+  try {
+    await fetch(`/api/localcg/row?page=${encodeURIComponent(id)}&action=${encodeURIComponent(act)}`, { method: 'POST' });
+    pollCg();
+  } catch (e) {}
+}
+async function cgSaveText(pageId, elId) {
+  const inp = document.getElementById(`cgtx_${pageId}_${elId}`);
+  if (!inp) return;
+  try {
+    await fetch('/api/localcg/text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: pageId, el: elId, text: inp.value }) });
+    inp.blur();
+    pollCg();
+  } catch (e) {}
+}
+setInterval(pollCg, 1200);
+
+// ==================== WEB REMOTE AUDIO MIXER TAB ====================
+let audioState = null;
+let audioDraggingKey = null;
+
+async function pollAudio() {
+  if (mode !== 'audio') return;
+  try {
+    const r = await fetch('/api/audio', { cache: 'no-store' });
+    audioState = await r.json();
+    renderAudio();
+  } catch (e) {}
+}
+
+function renderAudio() {
+  if (!audioState) return;
+  const mVu = Math.min(100, Math.max(audioState.masterL || 0, audioState.masterR || 0));
+  const mBar = document.getElementById('masterVuBar');
+  if (mBar) mBar.style.width = mVu + '%';
+  if (audioDraggingKey !== 'MASTER') {
+    const ms = document.getElementById('masterSlider');
+    const ml = document.getElementById('masterGainLbl');
+    if (ms) ms.value = audioState.masterGain ?? 1.0;
+    if (ml) ml.textContent = Math.round((audioState.masterGain ?? 1.0) * 100) + '%';
+  }
+
+  const grid = document.getElementById('audioGrid');
+  if (!grid || !audioState.channels) return;
+  if (audioDraggingKey && audioDraggingKey !== 'MASTER') return;
+
+  grid.innerHTML = audioState.channels.map(c => {
+    const pct = Math.round((c.gain ?? 1.0) * 100);
+    const vu = Math.min(100, Math.max(c.l || 0, c.r || 0));
+    const st = (c.state || 'OFF').toUpperCase();
+    const dot = c.onAir ? '#22c55e' : '#475569';
+    const afvBtn = c.supportsAfv ? `<button onclick=""setAudio('${escHtml(c.key)}',null,'AFV')"" style=""flex:1;padding:6px 0;border:none;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;color:#fff;background:${st==='AFV'?'#d97706':'#334155'};"">AFV</button>` : '';
+    return `<div style=""background:var(--card);border:1px solid ${c.onAir ? '#22c55e' : 'var(--border)'};border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;"">
+      <div style=""display:flex;justify-content:space-between;align-items:center;gap:6px;"">
+        <span style=""font-size:12px;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;""><span style=""color:${dot};"">●</span> ${escHtml(c.name)}</span>
+        <span id=""albl_${escHtml(c.key)}"" style=""font-family:Consolas,monospace;font-size:11px;color:#93c5fd;font-weight:700;"">${pct}%</span>
+      </div>
+      <div style=""height:6px;background:#0f172a;border-radius:3px;overflow:hidden;""><div style=""height:100%;width:${vu}%;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);""></div></div>
+      <input type=""range"" min=""0"" max=""2"" step=""0.02"" value=""${c.gain}"" onpointerdown=""audioDraggingKey='${escHtml(c.key)}'"" onpointerup=""audioDraggingKey=null"" oninput=""onChanSlider('${escHtml(c.key)}',this.value)"" style=""width:100%;accent-color:#38bdf8;"">
+      <div style=""display:flex;gap:5px;"">
+        <button onclick=""setAudio('${escHtml(c.key)}',null,'ON')"" style=""flex:1;padding:6px 0;border:none;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;color:#fff;background:${st==='ON'?'#16a34a':'#334155'};"">ON</button>
+        ${afvBtn}
+        <button onclick=""setAudio('${escHtml(c.key)}',null,'OFF')"" style=""flex:1;padding:6px 0;border:none;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;color:#fff;background:${st==='OFF'?'#b91c1c':'#334155'};"">OFF</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+let audioDebounce = null;
+function onMasterSliderInput(v) {
+  audioDraggingKey = 'MASTER';
+  const ml = document.getElementById('masterGainLbl');
+  if (ml) ml.textContent = Math.round(v * 100) + '%';
+  clearTimeout(audioDebounce);
+  audioDebounce = setTimeout(() => { setAudio('MASTER', parseFloat(v), null); audioDraggingKey = null; }, 60);
+}
+function onChanSlider(key, v) {
+  const lbl = document.getElementById('albl_' + key);
+  if (lbl) lbl.textContent = Math.round(v * 100) + '%';
+  clearTimeout(audioDebounce);
+  audioDebounce = setTimeout(() => { setAudio(key, parseFloat(v), null); }, 60);
+}
+async function setAudio(key, gain, state) {
+  try {
+    let url = `/api/audio?key=${encodeURIComponent(key)}`;
+    if (gain !== null && gain !== undefined) url += `&gain=${gain}`;
+    if (state) url += `&state=${encodeURIComponent(state)}`;
+    const r = await fetch(url, { method: 'POST' });
+    audioState = await r.json();
+    renderAudio();
+  } catch (e) {}
+}
+setInterval(pollAudio, 350);
 window.addEventListener('keydown', ev => {
   if (mode !== 'slides') return;
   if (ev.code === 'ArrowRight' || ev.code === 'PageDown' || ev.code === 'Space') { ev.preventDefault(); slideCmd('next'); }

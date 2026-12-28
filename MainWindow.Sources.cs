@@ -7144,6 +7144,56 @@ namespace DecklinkSwitcher
                     GetLocalCgPagesJson = () => Dispatcher.Invoke(BuildLocalCgPagesJson),
                     ToggleLocalCgPage = (pageRef, state) => Dispatcher.Invoke(() => HandleLocalCgToggleApi(pageRef, state)),
                     ControlLocalCgRow = (pageRef, act, idx, name) => Dispatcher.Invoke(() => HandleLocalCgRowApi(pageRef, act, idx, name)),
+                    UpdateLocalCgText = (pageRef, elId, text) => Dispatcher.Invoke(() => HandleLocalCgTextUpdateApi(pageRef, elId, text)),
+                    GetAudioMixerJson = () => Dispatcher.Invoke(() =>
+                    {
+                        var chs = BuildAudioMixerChannels().Select(c =>
+                        {
+                            var m = c.GetMeters();
+                            return new
+                            {
+                                key = c.Key,
+                                name = c.Name,
+                                category = c.Category,
+                                gain = Math.Round(c.GetGain(), 3),
+                                state = c.GetState().ToString(),
+                                supportsAfv = c.SupportsAfv,
+                                onAir = c.IsOnAir(),
+                                l = Math.Round(m.L, 1),
+                                r = Math.Round(m.R, 1)
+                            };
+                        }).ToList();
+                        double mg = SldPgmAudio != null ? Math.Round(SldPgmAudio.Value, 3) : 1.0;
+                        return System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            masterGain = mg,
+                            masterL = _webRemoteServer?.AudioLevelL ?? 0,
+                            masterR = _webRemoteServer?.AudioLevelR ?? 0,
+                            channels = chs
+                        });
+                    }),
+                    HandleAudioCommand = (key, gainOpt, stateStr) => Dispatcher.Invoke(() =>
+                    {
+                        if (string.Equals(key, "MASTER", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (gainOpt.HasValue && SldPgmAudio != null)
+                                SldPgmAudio.Value = Math.Clamp(gainOpt.Value, 0.0, 2.0);
+                            SaveCurrentSettings();
+                        }
+                        else
+                        {
+                            var ch = BuildAudioMixerChannels().FirstOrDefault(c => string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase));
+                            if (ch != null)
+                            {
+                                if (gainOpt.HasValue) ch.SetGain(Math.Clamp(gainOpt.Value, 0.0, 2.0));
+                                if (!string.IsNullOrWhiteSpace(stateStr) && Enum.TryParse<AudioState>(stateStr, true, out var st))
+                                    ch.SetState(st);
+                                SaveCurrentSettings();
+                            }
+                        }
+                        return "{\"ok\":true}";
+                    }),
                     GetSlidesJson = () => BuildSlideDecksJson(),
                     HandleSlideCommand = (id, act, idx) => Dispatcher.Invoke(() =>
                     {
