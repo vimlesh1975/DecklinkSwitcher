@@ -264,6 +264,18 @@ namespace DecklinkSwitcher
             _onScrubTimeMs(null);
         }
 
+        public void StartPlaybackFromZero()
+        {
+            _playheadMs = 0;
+            _isPlaying = true;
+            _playLastTick = Environment.TickCount64;
+            _btnPlay.Content = "⏸ Pause";
+            _btnPlay.Background = new SolidColorBrush(Color.FromRgb(217, 119, 6));
+            _onScrubTimeMs(0);
+            Refresh();
+            _playTimer.Start();
+        }
+
         public void RecordAutoKeyIfEnabled(CgElement? el)
         {
             if (!AutoKeyEnabled || el == null) return;

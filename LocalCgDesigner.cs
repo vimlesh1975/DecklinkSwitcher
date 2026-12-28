@@ -1126,6 +1126,15 @@ namespace DecklinkSwitcher
 
         private void RunTestAnimation()
         {
+            if (CurrentPage.HasTimeline && _timelinePanel != null)
+            {
+                if (_timelinePanel.IsPlaying)
+                    _timelinePanel.StopPlayback();
+                else
+                    _timelinePanel.StartPlaybackFromZero();
+                return;
+            }
+
             if (_testAnimTimer != null && _testAnimTimer.IsEnabled)
             {
                 _testAnimTimer.Stop();
