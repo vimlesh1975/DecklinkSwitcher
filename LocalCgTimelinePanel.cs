@@ -220,14 +220,15 @@ namespace DecklinkSwitcher
             trackGrid.Children.Add(_trackCanvas);
 
             trackScroll.Content = trackGrid;
-            Grid.SetRow(trackScroll, 1);
-            _bodyGrid.Children.Add(new Border
+            var trackBorder = new Border
             {
                 BorderBrush = new SolidColorBrush(Color.FromRgb(42, 52, 74)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4),
                 Child = trackScroll
-            });
+            };
+            Grid.SetRow(trackBorder, 1);
+            _bodyGrid.Children.Add(trackBorder);
 
             stack.Children.Add(_bodyGrid);
             Child = stack;
