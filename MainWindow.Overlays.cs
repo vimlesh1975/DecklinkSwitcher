@@ -110,6 +110,9 @@ namespace DecklinkSwitcher
             public CgKeyframe[]? Keyframes;
             public double BaseX;
             public double BaseY;
+            public double BaseW = 100.0;
+            public double BaseH = 100.0;
+            public double BaseRotationDeg = 0.0;
             public double BaseOpacity = 1.0;
 
             public string GetEffectiveAnim(bool targetOn)
@@ -730,6 +733,9 @@ namespace DecklinkSwitcher
                             Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                             BaseX = el.X,
                             BaseY = el.Y,
+                            BaseW = Math.Max(8.0, el.W),
+                            BaseH = Math.Max(8.0, el.H),
+                            BaseRotationDeg = el.RotationDeg,
                             BaseOpacity = Math.Max(0.05, el.Opacity)
                         };
                         elemLayers.Add(elemLayer);
@@ -771,6 +777,9 @@ namespace DecklinkSwitcher
                             Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                             BaseX = el.X,
                             BaseY = el.Y,
+                            BaseW = Math.Max(8.0, el.W),
+                            BaseH = Math.Max(8.0, el.H),
+                            BaseRotationDeg = el.RotationDeg,
                             BaseOpacity = Math.Max(0.05, el.Opacity)
                         };
                         elemLayers.Add(elemLayer);
@@ -818,6 +827,9 @@ namespace DecklinkSwitcher
                         Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                         BaseX = el.X,
                         BaseY = el.Y,
+                        BaseW = Math.Max(8.0, el.W),
+                        BaseH = Math.Max(8.0, el.H),
+                        BaseRotationDeg = el.RotationDeg,
                         BaseOpacity = Math.Max(0.05, el.Opacity)
                     });
                 }
@@ -1232,7 +1244,7 @@ namespace DecklinkSwitcher
                             if (el.Keyframes != null && el.Keyframes.Length > 0)
                             {
                                 var pose = LocalCgTimeline.EvaluatePose(
-                                    new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity },
+                                    new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity },
                                     tMs);
                                 double effOp = baseOp * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                                 if (effOp <= 0.001)
@@ -1240,13 +1252,22 @@ namespace DecklinkSwitcher
                                     eImg.Visibility = Visibility.Collapsed;
                                     continue;
                                 }
-                                double sx = el.OriginX + (pose.X - el.BaseX);
-                                double sy = el.OriginY + (pose.Y - el.BaseY);
+                                double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
+                                double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
+                                double padX = el.BaseX - el.OriginX;
+                                double padY = el.BaseY - el.OriginY;
+                                double sw = Math.Max(1.0, el.Width * scaleX * 0.25);
+                                double sh = Math.Max(1.0, el.Height * scaleY * 0.25);
+                                double sx = pose.X - padX * scaleX;
+                                double sy = pose.Y - padY * scaleY;
+                                eImg.Width = sw;
+                                eImg.Height = sh;
                                 System.Windows.Controls.Canvas.SetLeft(eImg, sx * 0.25);
                                 System.Windows.Controls.Canvas.SetTop(eImg, sy * 0.25);
                                 eImg.Opacity = Math.Clamp(effOp, 0.0, 1.0);
-                                eImg.RenderTransform = Math.Abs(pose.RotationDeg) > 0.05
-                                    ? new System.Windows.Media.RotateTransform(pose.RotationDeg, cw * 0.5, ch * 0.5)
+                                double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
+                                eImg.RenderTransform = Math.Abs(deltaRot) > 0.05
+                                    ? new System.Windows.Media.RotateTransform(deltaRot, sw * 0.5, sh * 0.5)
                                     : System.Windows.Media.Transform.Identity;
                                 eImg.Visibility = Visibility.Visible;
                             }
@@ -1415,6 +1436,106 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static unsafe void BlendScaledRegionUyvy(byte* uyvyBuffer, int offsetX, int offsetY, int dstW, int dstH, int srcW, int srcH, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        {
+            if (dstW <= 1 || dstH <= 0 || srcW <= 0 || srcH <= 0) return;
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            int dstY0 = Math.Max(0, offsetY);
+            int dstY1 = Math.Min(1080, offsetY + dstH);
+            int dstX0 = Math.Max(0, offsetX) & ~1;
+            int dstX1 = Math.Min(1920, offsetX + dstW) & ~1;
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            double invX = (double)srcW / dstW;
+            double invY = (double)srcH / dstH;
+            int maxSx = srcW - 1;
+            int maxSy = srcH - 1;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    int sy = Math.Clamp((int)((dy - offsetY) * invY), 0, maxSy);
+                    byte* dstRow = uyvyBuffer + dy * 1920 * 2;
+                    int srcRowOff = sy * srcW;
+                    for (int dx = dstX0; dx + 1 < dstX1; dx += 2)
+                    {
+                        int sx0 = Math.Clamp((int)((dx - offsetX) * invX), 0, maxSx);
+                        int sx1 = Math.Clamp((int)((dx + 1 - offsetX) * invX), 0, maxSx);
+                        int i0 = srcRowOff + sx0;
+                        int i1 = srcRowOff + sx1;
+                        int a0 = (pA[i0] * opScale) >> 8;
+                        int a1 = (pA[i1] * opScale) >> 8;
+                        if ((a0 | a1) == 0) continue;
+
+                        int di = dx * 2;
+                        int aAvg = (a0 + a1) >> 1;
+                        if (a0 > 0) dstRow[di + 1] = (byte)((dstRow[di + 1] * (255 - a0) + pY[i0] * a0) / 255);
+                        if (a1 > 0) dstRow[di + 3] = (byte)((dstRow[di + 3] * (255 - a1) + pY[i1] * a1) / 255);
+                        if (aAvg > 0)
+                        {
+                            int uSrc = (pU[i0] + pU[i1]) >> 1;
+                            int vSrc = (pV[i0] + pV[i1]) >> 1;
+                            dstRow[di] = (byte)((dstRow[di] * (255 - aAvg) + uSrc * aAvg) / 255);
+                            dstRow[di + 2] = (byte)((dstRow[di + 2] * (255 - aAvg) + vSrc * aAvg) / 255);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static unsafe void BlendScaledRegionBgra(byte* bgraPtr, int offsetX, int offsetY, int dstW, int dstH, int srcW, int srcH, byte[] yArr, byte[] uArr, byte[] vArr, byte[] aArr, double opacityPercent)
+        {
+            if (dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0) return;
+            int opScale = (int)Math.Round(Math.Clamp(opacityPercent, 0.0, 100.0) * 2.55);
+            if (opScale <= 0) return;
+
+            int dstY0 = Math.Max(0, offsetY);
+            int dstY1 = Math.Min(1080, offsetY + dstH);
+            int dstX0 = Math.Max(0, offsetX);
+            int dstX1 = Math.Min(1920, offsetX + dstW);
+            if (dstY0 >= dstY1 || dstX0 >= dstX1) return;
+
+            double invX = (double)srcW / dstW;
+            double invY = (double)srcH / dstH;
+            int maxSx = srcW - 1;
+            int maxSy = srcH - 1;
+
+            fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
+            {
+                for (int dy = dstY0; dy < dstY1; dy++)
+                {
+                    int sy = Math.Clamp((int)((dy - offsetY) * invY), 0, maxSy);
+                    byte* dstRow = bgraPtr + dy * 1920 * 4;
+                    int srcRowOff = sy * srcW;
+                    for (int dx = dstX0; dx < dstX1; dx++)
+                    {
+                        int sx = Math.Clamp((int)((dx - offsetX) * invX), 0, maxSx);
+                        int i0 = srcRowOff + sx;
+                        int a = (pA[i0] * opScale) >> 8;
+                        if (a == 0) continue;
+
+                        int yv = pY[i0] - 16;
+                        int u = pU[i0] - 128;
+                        int v = pV[i0] - 128;
+                        int c = 298 * yv;
+                        int r = Math.Clamp((c + 409 * v + 128) >> 8, 0, 255);
+                        int g = Math.Clamp((c - 100 * u - 208 * v + 128) >> 8, 0, 255);
+                        int b = Math.Clamp((c + 516 * u + 128) >> 8, 0, 255);
+
+                        int di = dx * 4;
+                        int invA = 255 - a;
+                        dstRow[di]     = (byte)((dstRow[di] * invA + b * a) / 255);
+                        dstRow[di + 1] = (byte)((dstRow[di + 1] * invA + g * a) / 255);
+                        dstRow[di + 2] = (byte)((dstRow[di + 2] * invA + r * a) / 255);
+                        dstRow[di + 3] = (byte)Math.Min(255, dstRow[di + 3] + a);
+                    }
+                }
+            }
+        }
+
         private static unsafe void BlendLocalCgAnimatedUyvy(byte* uyvyBuffer)
         {
             var layers = ActiveLocalCgLayers;
@@ -1468,12 +1589,27 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity }, tMs);
+                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity }, tMs);
                             double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
-                            int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
-                            int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
-                            BlendShiftedRegionUyvy(uyvyBuffer, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
+                            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
+                            if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+                            {
+                                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                                BlendShiftedRegionUyvy(uyvyBuffer, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
+                            else
+                            {
+                                double padX = el.BaseX - el.OriginX;
+                                double padY = el.BaseY - el.OriginY;
+                                int sx = (int)Math.Round(pose.X - padX * scaleX);
+                                int sy = (int)Math.Round(pose.Y - padY * scaleY);
+                                int dw = Math.Max(2, (int)Math.Round(cg.Width * scaleX));
+                                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
+                                BlendScaledRegionUyvy(uyvyBuffer, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
                         }
                         else
                         {
@@ -1640,12 +1776,27 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity }, tMs);
+                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity }, tMs);
                             double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
-                            int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
-                            int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
-                            BlendShiftedRegionBgra(bgraPtr, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
+                            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
+                            if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+                            {
+                                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                                BlendShiftedRegionBgra(bgraPtr, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
+                            else
+                            {
+                                double padX = el.BaseX - el.OriginX;
+                                double padY = el.BaseY - el.OriginY;
+                                int sx = (int)Math.Round(pose.X - padX * scaleX);
+                                int sy = (int)Math.Round(pose.Y - padY * scaleY);
+                                int dw = Math.Max(1, (int)Math.Round(cg.Width * scaleX));
+                                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
+                                BlendScaledRegionBgra(bgraPtr, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                            }
                         }
                         else
                         {
