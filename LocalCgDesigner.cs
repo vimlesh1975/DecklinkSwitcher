@@ -59,6 +59,9 @@ namespace DecklinkSwitcher
         private System.Windows.Threading.DispatcherTimer? _livePgmTimer;
         private LocalCgTimelinePanel _timelinePanel = null!;
         private double? _timelineScrubMs;
+        private TextBox? _inspX, _inspY, _inspW, _inspH, _inspRot;
+        private Slider? _inspOpacity;
+        private TextBlock? _inspOpacityLabel;
         private bool _previewRenderQueued;
         private readonly Button _btnOnAir;
         private readonly Button _btnAllOff;
@@ -640,6 +643,7 @@ namespace DecklinkSwitcher
                 scrubMs =>
                 {
                     _timelineScrubMs = scrubMs;
+                    SyncInspectorFromTimelineScrub();
                     QueueFastPreviewRender();
                 },
                 () =>
@@ -2847,9 +2851,36 @@ namespace DecklinkSwitcher
             return border;
         }
 
+        private void SyncInspectorFromTimelineScrub()
+        {
+            var el = SelectedElement;
+            if (el == null) return;
+            double x = el.X, y = el.Y, w = el.W, h = el.H, rot = el.RotationDeg, op = el.Opacity;
+            if (_timelineScrubMs.HasValue && el.HasKeyframes)
+            {
+                var pose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
+                x = pose.X; y = pose.Y; w = pose.W; h = pose.H; rot = pose.RotationDeg; op = pose.Opacity;
+            }
+            _updatingUi = true;
+            try
+            {
+                if (_inspX != null && !_inspX.IsKeyboardFocused) _inspX.Text = Math.Round(x).ToString();
+                if (_inspY != null && !_inspY.IsKeyboardFocused) _inspY.Text = Math.Round(y).ToString();
+                if (_inspW != null && !_inspW.IsKeyboardFocused) _inspW.Text = Math.Round(w).ToString();
+                if (_inspH != null && !_inspH.IsKeyboardFocused) _inspH.Text = Math.Round(h).ToString();
+                if (_inspRot != null && !_inspRot.IsKeyboardFocused) _inspRot.Text = Math.Round(rot).ToString();
+                if (_inspOpacity != null) _inspOpacity.Value = Math.Clamp(op, 0.05, 1.0);
+                if (_inspOpacityLabel != null) _inspOpacityLabel.Text = $"Opacity ({Math.Round(op * 100)}%):";
+            }
+            finally { _updatingUi = false; }
+        }
+
         private void BuildInspector()
         {
             _inspectorPanel.Children.Clear();
+            _inspX = _inspY = _inspW = _inspH = _inspRot = null;
+            _inspOpacity = null;
+            _inspOpacityLabel = null;
 
             void AddHeader(string t) => _inspectorPanel.Children.Add(new TextBlock
             {
@@ -2911,20 +2942,22 @@ namespace DecklinkSwitcher
                 return tb;
             }
 
-            void AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange, string? tooltip = null)
+            TextBox AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange, string? tooltip = null)
             {
                 var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
                 var lblTb = new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
                 dp.Children.Add(lblTb);
                 var numBox = CreateNumericBox(val, min, max, step, d =>
                 {
+                    if (_updatingUi) return;
                     onChange(d);
                     QueueFastPreviewRender();
                     RedrawSelectionOverlay();
                     ScheduleLiveCommit();
-                }, out _, height: 24, tooltip: tooltip, scrubLabel: lblTb, onScrubCommit: FlushLiveCommit);
+                }, out var tbOut, height: 24, tooltip: tooltip, scrubLabel: lblTb, onScrubCommit: FlushLiveCommit);
                 dp.Children.Add(numBox);
                 _inspectorPanel.Children.Add(dp);
+                return tbOut;
             }
 
             void AddColorRow(string lbl, string curHex, Action<string> onPick, bool allowClear = false)
@@ -3354,10 +3387,14 @@ namespace DecklinkSwitcher
 
             var txtOpLabel = new TextBlock { Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):", FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
             var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, IsMoveToPointEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
+            _inspOpacityLabel = txtOpLabel;
+            _inspOpacity = sldOp;
             sldOp.ValueChanged += (_, e) =>
             {
+                if (_updatingUi) return;
                 el.Opacity = e.NewValue;
                 txtOpLabel.Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):";
+                _timelinePanel?.RecordAutoKeyIfEnabled(el);
                 QueueFastPreviewRender();
                 ScheduleLiveCommit();
             };
@@ -3430,11 +3467,12 @@ namespace DecklinkSwitcher
             int maxW = EffectiveDesignWidth;
             int maxH = EffectiveDesignHeight;
             AddHeader($"GEOMETRY ({maxW}×{maxH})");
-            AddNumericRow("X:", el.X, -1920, maxW, 5, d => el.X = d, "Horizontal position on canvas in pixels (left edge)");
-            AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => el.Y = d, "Vertical position on canvas in pixels (top edge)");
-            AddNumericRow("Width:", el.W, 16, maxW, 10, d => el.W = Math.Max(16, d), "Element width in pixels");
-            AddNumericRow("Height:", el.H, 16, maxH, 10, d => el.H = Math.Max(16, d), "Element height in pixels");
-            AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => el.RotationDeg = Math.Clamp(d, -360, 360), "Element rotation angle in degrees (-360° to +360° clockwise)");
+            _inspX = AddNumericRow("X:", el.X, -1920, maxW, 5, d => { el.X = d; _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Horizontal position on canvas in pixels (left edge)");
+            _inspY = AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => { el.Y = d; _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Vertical position on canvas in pixels (top edge)");
+            _inspW = AddNumericRow("Width:", el.W, 16, maxW, 10, d => { el.W = Math.Max(16, d); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element width in pixels");
+            _inspH = AddNumericRow("Height:", el.H, 16, maxH, 10, d => { el.H = Math.Max(16, d); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element height in pixels");
+            _inspRot = AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => { el.RotationDeg = Math.Clamp(d, -360, 360); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element rotation angle in degrees (-360° to +360° clockwise)");
+            if (_timelineScrubMs.HasValue) SyncInspectorFromTimelineScrub();
 
             if (CurrentPage.IsScrollingPage)
             {
