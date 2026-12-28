@@ -202,7 +202,7 @@ namespace DecklinkSwitcher
             trackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
             trackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _trackLabels = new StackPanel { Margin = new Thickness(0, RulerH, 0, 0) };
+            _trackLabels = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
             Grid.SetColumn(_trackLabels, 0);
             trackGrid.Children.Add(_trackLabels);
 
@@ -210,7 +210,8 @@ namespace DecklinkSwitcher
             {
                 Background = new SolidColorBrush(Color.FromRgb(14, 19, 30)),
                 ClipToBounds = true,
-                MinHeight = 110
+                MinHeight = 110,
+                VerticalAlignment = VerticalAlignment.Top
             };
             _trackCanvas.SizeChanged += (_, __) => RedrawTracks();
             _trackCanvas.MouseLeftButtonDown += TrackCanvas_MouseDown;
@@ -420,6 +421,24 @@ namespace DecklinkSwitcher
 
             _trackLabels.Children.Clear();
             _trackCanvas.Children.Clear();
+
+            // Left ruler header spacer (exact RulerH height so every label aligns 1:1 with its track lane)
+            _trackLabels.Children.Add(new Border
+            {
+                Height = RulerH,
+                Padding = new Thickness(6, 0, 4, 0),
+                Background = new SolidColorBrush(Color.FromRgb(22, 30, 46)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(32, 42, 62)),
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Child = new TextBlock
+                {
+                    Text = "LAYERS",
+                    FontSize = 9,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            });
 
             // Ruler background & tick marks
             var rulerBg = new Rectangle { Width = w, Height = RulerH, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 46)) };
