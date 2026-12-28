@@ -359,6 +359,15 @@ namespace DecklinkSwitcher
                     return (Overlay != null || RollerStaticBackOverlay != null || RollerStaticFrontOverlay != null) && (TargetOn || EvaluateRoller(nowTicks).Visible);
                 if (IsCrawl)
                     return (Overlay != null || RollerStaticBackOverlay != null || RollerStaticFrontOverlay != null) && (TargetOn || EvaluateCrawl(nowTicks).Visible);
+                if (HasTimeline)
+                {
+                    if (Elements == null || Elements.Length == 0) return false;
+                    if (TargetOn) return true;
+                    var (_, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
+                        false, Interlocked.Read(ref AnimStartTicks), nowTicks,
+                        TimelineDurationMs, TimelineHoldMs, TimelineLoop, TimelineLastInMs);
+                    return vis && fadeMul > 0.001;
+                }
                 if (TargetOn) return Overlay != null || (Elements != null && Elements.Length > 0);
                 var els = Elements;
                 if (els != null && els.Length > 0)
@@ -717,7 +726,11 @@ namespace DecklinkSwitcher
                             AnimationDurationMs = resolvedDur,
                             AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                             LoopIntervalSec = loopSec,
-                            LastRenderSignature = ComputeElementDataSignature(page, el)
+                            LastRenderSignature = ComputeElementDataSignature(page, el),
+                            Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
+                            BaseX = el.X,
+                            BaseY = el.Y,
+                            BaseOpacity = Math.Max(0.05, el.Opacity)
                         };
                         elemLayers.Add(elemLayer);
                         pendingGifBakes.Add((elemLayer, el.Clone(), animGif, ov0, pv0));
@@ -754,7 +767,11 @@ namespace DecklinkSwitcher
                             AnimationDurationMs = resolvedDur,
                             AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                             LoopIntervalSec = loopSec,
-                            LastRenderSignature = ComputeElementDataSignature(page, el)
+                            LastRenderSignature = ComputeElementDataSignature(page, el),
+                            Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
+                            BaseX = el.X,
+                            BaseY = el.Y,
+                            BaseOpacity = Math.Max(0.05, el.Opacity)
                         };
                         elemLayers.Add(elemLayer);
                         pendingFlareBakes.Add((elemLayer, el.Clone(), txtOverride, ov0, pv0));
@@ -1179,29 +1196,96 @@ namespace DecklinkSwitcher
                         PreviewLocalCgContainer.Children.Add(canvas);
                     }
 
-                    for (int i = 0; i < elems.Length; i++)
+                    if (layer.HasTimeline)
                     {
-                        var el = elems[i];
-                        var eImg = (System.Windows.Controls.Image)canvas.Children[i];
-                        var (p, slideIdx) = el.Evaluate(layer, now);
-                        if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)) || (!layer.TargetOn && p > 0.001))
+                        var (tMs, fadeMul, visTl) = LocalCgTimeline.EvaluateOnAirTime(
+                            layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
+                            layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                        if (layer.TargetOn) layer.TimelineLastInMs = tMs;
+
+                        int dur = Math.Max(250, layer.TimelineDurationMs);
+                        int hold = layer.TimelineHoldMs > 0 && layer.TimelineHoldMs < dur ? layer.TimelineHoldMs : 0;
+                        double endIn = hold > 0 ? hold : dur;
+                        if ((layer.TargetOn && (layer.TimelineLoop || tMs < endIn - 1.0)) || (!layer.TargetOn && visTl))
                             anyAnimating = true;
-                        if (p <= 0.001)
+
+                        for (int i = 0; i < elems.Length; i++)
                         {
-                            eImg.Visibility = Visibility.Collapsed;
-                            continue;
+                            var el = elems[i];
+                            var eImg = (System.Windows.Controls.Image)canvas.Children[i];
+                            if (!visTl || fadeMul <= 0.001)
+                            {
+                                eImg.Visibility = Visibility.Collapsed;
+                                continue;
+                            }
+                            var (_, slideIdx) = el.Evaluate(layer, now);
+                            if (el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)
+                                anyAnimating = true;
+
+                            double cw = el.Width * 0.25;
+                            double ch = el.Height * 0.25;
+                            eImg.Width = cw;
+                            eImg.Height = ch;
+                            eImg.Source = el.SlidePreviews[Math.Clamp(slideIdx, 0, el.SlidePreviews.Length - 1)];
+                            eImg.Clip = null;
+
+                            if (el.Keyframes != null && el.Keyframes.Length > 0)
+                            {
+                                var pose = LocalCgTimeline.EvaluatePose(
+                                    new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, Opacity = el.BaseOpacity },
+                                    tMs);
+                                double effOp = baseOp * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
+                                if (effOp <= 0.001)
+                                {
+                                    eImg.Visibility = Visibility.Collapsed;
+                                    continue;
+                                }
+                                double sx = el.OriginX + (pose.X - el.BaseX);
+                                double sy = el.OriginY + (pose.Y - el.BaseY);
+                                System.Windows.Controls.Canvas.SetLeft(eImg, sx * 0.25);
+                                System.Windows.Controls.Canvas.SetTop(eImg, sy * 0.25);
+                                eImg.Opacity = Math.Clamp(effOp, 0.0, 1.0);
+                                eImg.RenderTransform = Math.Abs(pose.RotationDeg) > 0.05
+                                    ? new System.Windows.Media.RotateTransform(pose.RotationDeg, cw * 0.5, ch * 0.5)
+                                    : System.Windows.Media.Transform.Identity;
+                                eImg.Visibility = Visibility.Visible;
+                            }
+                            else
+                            {
+                                System.Windows.Controls.Canvas.SetLeft(eImg, el.OriginX * 0.25);
+                                System.Windows.Controls.Canvas.SetTop(eImg, el.OriginY * 0.25);
+                                eImg.Opacity = Math.Clamp(baseOp * fadeMul, 0.0, 1.0);
+                                eImg.RenderTransform = System.Windows.Media.Transform.Identity;
+                                eImg.Visibility = Visibility.Visible;
+                            }
                         }
-                        double cw = el.Width * 0.25;
-                        double ch = el.Height * 0.25;
-                        System.Windows.Controls.Canvas.SetLeft(eImg, el.OriginX * 0.25);
-                        System.Windows.Controls.Canvas.SetTop(eImg, el.OriginY * 0.25);
-                        eImg.Width = cw;
-                        eImg.Height = ch;
-                        eImg.Source = el.SlidePreviews[Math.Clamp(slideIdx, 0, el.SlidePreviews.Length - 1)];
-                        eImg.Visibility = Visibility.Visible;
-                        double sx = Math.Min(110.0, cw * 0.6 + 20.0);
-                        double sy = Math.Min(70.0, ch * 0.6 + 16.0);
-                        ApplyWpfElementAnim(eImg, el.GetEffectiveAnim(layer.TargetOn), p, baseOp, cw, ch, sx, sy);
+                    }
+                    else
+                    {
+                        for (int i = 0; i < elems.Length; i++)
+                        {
+                            var el = elems[i];
+                            var eImg = (System.Windows.Controls.Image)canvas.Children[i];
+                            var (p, slideIdx) = el.Evaluate(layer, now);
+                            if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)) || (!layer.TargetOn && p > 0.001))
+                                anyAnimating = true;
+                            if (p <= 0.001)
+                            {
+                                eImg.Visibility = Visibility.Collapsed;
+                                continue;
+                            }
+                            double cw = el.Width * 0.25;
+                            double ch = el.Height * 0.25;
+                            System.Windows.Controls.Canvas.SetLeft(eImg, el.OriginX * 0.25);
+                            System.Windows.Controls.Canvas.SetTop(eImg, el.OriginY * 0.25);
+                            eImg.Width = cw;
+                            eImg.Height = ch;
+                            eImg.Source = el.SlidePreviews[Math.Clamp(slideIdx, 0, el.SlidePreviews.Length - 1)];
+                            eImg.Visibility = Visibility.Visible;
+                            double sx = Math.Min(110.0, cw * 0.6 + 20.0);
+                            double sy = Math.Min(70.0, ch * 0.6 + 16.0);
+                            ApplyWpfElementAnim(eImg, el.GetEffectiveAnim(layer.TargetOn), p, baseOp, cw, ch, sx, sy);
+                        }
                     }
                 }
                 else
@@ -2732,6 +2816,7 @@ namespace DecklinkSwitcher
                 Interlocked.Exchange(ref layer.AnimStartTicks, Stopwatch.GetTimestamp());
                 if (enabled)
                 {
+                    layer.TimelineLastInMs = 0;
                     layer.RollerPaused = false;
                     Interlocked.Exchange(ref layer.RollerPausedAtTicks, 0);
                     Interlocked.Exchange(ref layer.RollerAccumulatedPausedTicks, 0);

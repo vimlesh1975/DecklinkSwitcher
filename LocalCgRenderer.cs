@@ -156,13 +156,26 @@ namespace DecklinkSwitcher
             int shadowPad = el.DropShadow ? (int)Math.Ceiling(Math.Max(Math.Abs(el.ShadowOffsetX), Math.Abs(el.ShadowOffsetY)) + el.ShadowBlur) : 0;
             int flarePad = el.NeedsOuterFlarePad ? 34 : 0;
             int pad = Math.Max(14, Math.Max(flarePad, (int)Math.Ceiling(Math.Max(el.BorderWidth, el.OutlineWidth * 2)) + shadowPad + 8));
-            int ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
-            int oy = Math.Clamp((int)Math.Floor(bounds.Y) - pad, 0, 1076);
-            ox &= ~1; // keep even for UYVY chroma alignment
-            int right = Math.Clamp((int)Math.Ceiling(bounds.Right) + pad, ox + 4, 1920);
-            int bottom = Math.Clamp((int)Math.Ceiling(bounds.Bottom) + pad, oy + 4, 1080);
-            int bw = Math.Max(4, (right - ox) & ~1);
-            int bh = Math.Max(4, bottom - oy);
+            int ox, oy, bw, bh;
+            if (el.HasKeyframes)
+            {
+                ox = ((int)Math.Floor(bounds.X) - pad) & ~1;
+                oy = (int)Math.Floor(bounds.Y) - pad;
+                int right = (int)Math.Ceiling(bounds.Right) + pad;
+                int bottom = (int)Math.Ceiling(bounds.Bottom) + pad;
+                bw = Math.Clamp((right - ox + 1) & ~1, 4, 1920);
+                bh = Math.Clamp(bottom - oy, 4, 1080);
+            }
+            else
+            {
+                ox = Math.Clamp((int)Math.Floor(bounds.X) - pad, 0, 1916);
+                oy = Math.Clamp((int)Math.Floor(bounds.Y) - pad, 0, 1076);
+                ox &= ~1; // keep even for UYVY chroma alignment
+                int right = Math.Clamp((int)Math.Ceiling(bounds.Right) + pad, ox + 4, 1920);
+                int bottom = Math.Clamp((int)Math.Ceiling(bounds.Bottom) + pad, oy + 4, 1080);
+                bw = Math.Max(4, (right - ox) & ~1);
+                bh = Math.Max(4, bottom - oy);
+            }
 
             var bmp = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using var g = Graphics.FromImage(bmp);
