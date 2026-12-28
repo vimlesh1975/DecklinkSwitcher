@@ -410,6 +410,82 @@ namespace DecklinkSwitcher
             DockPanel.SetDock(addStack, Dock.Top);
             leftDock.Children.Add(addStack);
 
+            // One-click Pre-Styled Boxes & Text Shelf
+            var styledExpander = new Expander
+            {
+                Header = new TextBlock
+                {
+                    Text = "✨ Styled Boxes & Text",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252))
+                },
+                IsExpanded = true,
+                Margin = new Thickness(0, 0, 0, 6),
+                Foreground = System.Windows.Media.Brushes.White
+            };
+            var styledScroll = new ScrollViewer
+            {
+                MaxHeight = 168,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            var styledStack = new StackPanel();
+
+            Button MakeSwatchBtn(string label, string bgHex, string fgHex, string borderHex, string presetKey, string tip)
+            {
+                var bgCol = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(bgHex);
+                var fgCol = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(fgHex);
+                var bdCol = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(borderHex);
+                var b = new Button
+                {
+                    Content = label,
+                    Height = 22,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    Margin = new Thickness(0, 0, 4, 4),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Background = new SolidColorBrush(bgCol),
+                    Foreground = new SolidColorBrush(fgCol),
+                    BorderBrush = new SolidColorBrush(bdCol),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = tip
+                };
+                b.Click += (_, __) => AddStyledElementPreset(presetKey);
+                return b;
+            }
+
+            styledStack.Children.Add(new TextBlock { Text = "BOXES (1-CLICK)", FontSize = 9, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)), Margin = new Thickness(1, 0, 0, 3) });
+            var boxSwatches = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            boxSwatches.Children.Add(MakeSwatchBtn("Glass Dark", "#0F172A", "#E2E8F0", "#38BDF8", "BoxGlassDark", "Dark gradient glass card with cyan border & shadow"));
+            boxSwatches.Children.Add(MakeSwatchBtn("News Red", "#B91C1C", "#FFFFFF", "#FCA5A5", "BoxNewsRed", "Broadcast crimson gradient box"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Royal Blue", "#1D4ED8", "#FFFFFF", "#7DD3FC", "BoxRoyalBlue", "Broadcast royal blue card with cyan border"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Gold VIP", "#451A03", "#FDE047", "#F59E0B", "BoxGoldVip", "Award / VIP dark gold card with gold border"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Neon Pill", "#312E81", "#E0E7FF", "#A78BFA", "BoxNeonPill", "Rounded purple gradient pill box"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Clean White", "#F1F5F9", "#0F172A", "#94A3B8", "BoxCleanWhite", "Bright clean white broadcast card"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Accent Bar", "#0284C7", "#FFFFFF", "#38BDF8", "BoxAccentBar", "Vertical cyan lower-third accent strip"));
+            boxSwatches.Children.Add(MakeSwatchBtn("Frosted", "#1E293B", "#CBD5E1", "#64748B", "BoxFrosted", "Translucent dark backdrop box"));
+            styledStack.Children.Add(boxSwatches);
+
+            styledStack.Children.Add(new TextBlock { Text = "TEXT (1-CLICK)", FontSize = 9, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)), Margin = new Thickness(1, 2, 0, 3) });
+            var txtSwatches = new WrapPanel();
+            txtSwatches.Children.Add(MakeSwatchBtn("Headline", "#1E293B", "#FFFFFF", "#64748B", "TextHeadline", "56pt bold white headline with outline & shadow"));
+            txtSwatches.Children.Add(MakeSwatchBtn("Speaker", "#0F172A", "#FFFFFF", "#38BDF8", "TextSpeaker", "42pt bold speaker name with drop shadow"));
+            txtSwatches.Children.Add(MakeSwatchBtn("Subtitle", "#0F172A", "#7DD3FC", "#334155", "TextSubtitle", "26pt sky-blue subtitle / speaker role"));
+            txtSwatches.Children.Add(MakeSwatchBtn("BREAKING", "#DC2626", "#FFFFFF", "#FCA5A5", "TextBreakingTag", "Bold white BREAKING pill tag on red background"));
+            txtSwatches.Children.Add(MakeSwatchBtn("Gold Title", "#451A03", "#FDE047", "#F59E0B", "TextGoldTitle", "48pt bold gold title with dark outline & shadow"));
+            txtSwatches.Children.Add(MakeSwatchBtn("Caption", "#0B1120", "#F8FAFC", "#475569", "TextCaption", "Centered live caption bar with dark backdrop"));
+            txtSwatches.Children.Add(MakeSwatchBtn("📍 Location", "#0F172A", "#F8FAFC", "#38BDF8", "TextLocation", "Location pill with pin icon & cyan border"));
+            txtSwatches.Children.Add(MakeSwatchBtn("@Handle", "#052E16", "#4ADE80", "#22C55E", "TextHandle", "Social media handle in bright emerald"));
+            styledStack.Children.Add(txtSwatches);
+
+            styledScroll.Content = styledStack;
+            styledExpander.Content = styledScroll;
+            DockPanel.SetDock(styledExpander, Dock.Top);
+            leftDock.Children.Add(styledExpander);
+
             var alignStack = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             alignStack.Children.Add(Btn("⫷L", 51, 65, 85, (_, __) => AlignSelected("Left"), "Align Left edges (selected elements or to canvas)"));
             alignStack.Children.Add(Btn("⫼C", 51, 65, 85, (_, __) => AlignSelected("CenterH"), "Align Horizontal Centers"));
@@ -3628,6 +3704,128 @@ namespace DecklinkSwitcher
             if (indices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
                 indices.Add(_selectedElementIdx);
             foreach (int i in indices) CurrentPage.Elements[i].GroupId = "";
+            RefreshAll(true);
+        }
+
+        private void AddStyledElementPreset(string presetKey)
+        {
+            int stagger = (CurrentPage.Elements.Count % 6) * 18;
+            double spawnX = CurrentPage.IsCrawl && _canvasScroll != null
+                ? Math.Round(Math.Clamp((_canvasScroll.HorizontalOffset / Scale) + 180.0, 40, Math.Max(40, EffectiveDesignWidth - 260)))
+                : 180 + stagger;
+            double spawnY = CurrentPage.IsRoller && _canvasScroll != null
+                ? Math.Round(Math.Clamp((_canvasScroll.VerticalOffset / Scale) + 180.0, 40, Math.Max(40, EffectiveDesignHeight - 140)))
+                : 360 + stagger;
+
+            CgElement el = presetKey switch
+            {
+                "BoxGlassDark" => new CgElement
+                {
+                    Kind = "Rect", Name = "Glass Dark Box", X = spawnX, Y = spawnY, W = 760, H = 130,
+                    FillHex = "#0F172A", GradientHex = "#1E293B", BorderHex = "#38BDF8", BorderWidth = 2,
+                    CornerRadius = 12, Opacity = 0.94, DropShadow = true
+                },
+                "BoxNewsRed" => new CgElement
+                {
+                    Kind = "Rect", Name = "News Red Box", X = spawnX, Y = spawnY, W = 420, H = 84,
+                    FillHex = "#DC2626", GradientHex = "#991B1B", BorderHex = "#FFFFFF", BorderWidth = 1.5,
+                    CornerRadius = 8, Opacity = 0.98, DropShadow = true
+                },
+                "BoxRoyalBlue" => new CgElement
+                {
+                    Kind = "Rect", Name = "Royal Blue Box", X = spawnX, Y = spawnY, W = 680, H = 120,
+                    FillHex = "#1D4ED8", GradientHex = "#1E3A8A", BorderHex = "#38BDF8", BorderWidth = 2,
+                    CornerRadius = 10, Opacity = 0.95, DropShadow = true
+                },
+                "BoxGoldVip" => new CgElement
+                {
+                    Kind = "Rect", Name = "Gold VIP Box", X = spawnX, Y = spawnY, W = 740, H = 140,
+                    FillHex = "#451A03", GradientHex = "#1C1917", BorderHex = "#F59E0B", BorderWidth = 3,
+                    CornerRadius = 14, Opacity = 0.96, DropShadow = true
+                },
+                "BoxNeonPill" => new CgElement
+                {
+                    Kind = "Rect", Name = "Neon Pill Box", X = spawnX, Y = spawnY, W = 420, H = 72,
+                    FillHex = "#312E81", GradientHex = "#1E1B4B", BorderHex = "#A78BFA", BorderWidth = 2,
+                    CornerRadius = 36, Opacity = 0.95, DropShadow = true
+                },
+                "BoxCleanWhite" => new CgElement
+                {
+                    Kind = "Rect", Name = "Clean White Box", X = spawnX, Y = spawnY, W = 620, H = 110,
+                    FillHex = "#F8FAFC", GradientHex = "#E2E8F0", BorderHex = "#94A3B8", BorderWidth = 1.5,
+                    CornerRadius = 10, Opacity = 0.96, DropShadow = true
+                },
+                "BoxAccentBar" => new CgElement
+                {
+                    Kind = "Rect", Name = "Accent Bar", X = spawnX, Y = spawnY, W = 14, H = 132,
+                    FillHex = "#38BDF8", GradientHex = "#0284C7", BorderWidth = 0,
+                    CornerRadius = 4, Opacity = 1.0
+                },
+                "BoxFrosted" => new CgElement
+                {
+                    Kind = "Rect", Name = "Frosted Card", X = spawnX, Y = spawnY, W = 880, H = 170,
+                    FillHex = "#0B1120", BorderHex = "#475569", BorderWidth = 1.5,
+                    CornerRadius = 14, Opacity = 0.80, DropShadow = true
+                },
+                "TextHeadline" => new CgElement
+                {
+                    Kind = "Text", Name = "Headline Text", X = spawnX, Y = spawnY, W = 900, H = 84,
+                    Text = "HEADLINE TEXT", FontFamily = "Segoe UI", FontSize = 56, Bold = true,
+                    TextColorHex = "#FFFFFF", OutlineColorHex = "#000000", OutlineWidth = 2,
+                    FillHex = "", DropShadow = true
+                },
+                "TextSpeaker" => new CgElement
+                {
+                    Kind = "Text", Name = "Speaker Name", X = spawnX, Y = spawnY, W = 680, H = 62,
+                    Text = "ALEX RIVERA", FontFamily = "Segoe UI", FontSize = 42, Bold = true,
+                    TextColorHex = "#FFFFFF", FillHex = "", DropShadow = true
+                },
+                "TextSubtitle" => new CgElement
+                {
+                    Kind = "Text", Name = "Subtitle Text", X = spawnX, Y = spawnY, W = 680, H = 46,
+                    Text = "Senior Producer  •  Studio A", FontFamily = "Segoe UI", FontSize = 26, Bold = false,
+                    TextColorHex = "#7DD3FC", FillHex = ""
+                },
+                "TextBreakingTag" => new CgElement
+                {
+                    Kind = "Text", Name = "Breaking Tag", X = spawnX, Y = spawnY, W = 250, H = 64,
+                    Text = "BREAKING", FontFamily = "Segoe UI", FontSize = 30, Bold = true,
+                    TextAlign = "Center", TextColorHex = "#FFFFFF",
+                    FillHex = "#DC2626", GradientHex = "#991B1B", CornerRadius = 8, DropShadow = true
+                },
+                "TextGoldTitle" => new CgElement
+                {
+                    Kind = "Text", Name = "Gold Title", X = spawnX, Y = spawnY, W = 760, H = 76,
+                    Text = "GRAND FINALE", FontFamily = "Segoe UI", FontSize = 48, Bold = true,
+                    TextAlign = "Center", TextColorHex = "#FDE047",
+                    OutlineColorHex = "#451A03", OutlineWidth = 2.5, FillHex = "", DropShadow = true
+                },
+                "TextCaption" => new CgElement
+                {
+                    Kind = "Text", Name = "Live Caption", X = 280, Y = 880, W = 1360, H = 88,
+                    Text = "Live caption text goes here...", FontFamily = "Segoe UI", FontSize = 30, Bold = true,
+                    TextAlign = "Center", TextColorHex = "#F8FAFC",
+                    FillHex = "#0F172A", BorderHex = "#334155", BorderWidth = 1.5, CornerRadius = 12, Opacity = 0.90, DropShadow = true
+                },
+                "TextLocation" => new CgElement
+                {
+                    Kind = "Text", Name = "Location Pill", X = spawnX, Y = spawnY, W = 380, H = 56,
+                    Text = "📍 NEW DELHI, INDIA", FontFamily = "Segoe UI", FontSize = 24, Bold = true,
+                    TextAlign = "Center", TextColorHex = "#F8FAFC",
+                    FillHex = "#0F172A", GradientHex = "#1E293B", BorderHex = "#38BDF8", BorderWidth = 1.5, CornerRadius = 8, Opacity = 0.92, DropShadow = true
+                },
+                _ => new CgElement
+                {
+                    Kind = "Text", Name = "Social Handle", X = spawnX, Y = spawnY, W = 440, H = 48,
+                    Text = "@LiveStudioBroadcast", FontFamily = "Segoe UI", FontSize = 26, Bold = true,
+                    TextColorHex = "#4ADE80", FillHex = "", DropShadow = true
+                }
+            };
+
+            CurrentPage.Elements.Add(el);
+            _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(_selectedElementIdx);
             RefreshAll(true);
         }
 
