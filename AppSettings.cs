@@ -167,6 +167,7 @@ namespace DecklinkSwitcher
         public bool DeckLinkSettingsExpanded { get; set; } = true;
         public bool DskOverlaysBarExpanded { get; set; } = true;
         public bool CgLogoTabsExpanded { get; set; } = true;
+        public int CgOverlayActiveTabIndex { get; set; } = 3;
         public bool ToolsToolbarExpanded { get; set; } = true;
 
         public string LogoFilePath { get; set; } = "";

@@ -1067,12 +1067,20 @@ namespace DecklinkSwitcher
                     settings.DeckLinkSettingsExpanded = _deckLinkSettingsExpanded;
                     settings.DskOverlaysBarExpanded = _dskOverlaysBarExpanded;
                     settings.CgLogoTabsExpanded = _cgLogoTabsExpanded;
+                    if (TabCgLogoOverlays != null && TabCgLogoOverlays.SelectedIndex >= 0)
+                        settings.CgOverlayActiveTabIndex = TabCgLogoOverlays.SelectedIndex;
                     settings.ToolsToolbarExpanded = _toolsToolbarExpanded;
                 });
                 
                 settings.Save();
             }
             catch { }
+        }
+
+        private void TabCgLogoOverlays_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isLoadingSettings || !ReferenceEquals(e.OriginalSource, TabCgLogoOverlays)) return;
+            SaveCurrentSettings();
         }
 
         private bool _isClosingStarted = false;
@@ -2443,6 +2451,8 @@ namespace DecklinkSwitcher
                 SetDeckLinkSettingsExpanded(settings.DeckLinkSettingsExpanded, save: false);
                 SetDskOverlaysBarExpanded(settings.DskOverlaysBarExpanded, save: false);
                 SetCgLogoTabsExpanded(settings.CgLogoTabsExpanded, save: false);
+                if (TabCgLogoOverlays != null && TabCgLogoOverlays.Items.Count > 0)
+                    TabCgLogoOverlays.SelectedIndex = Math.Clamp(settings.CgOverlayActiveTabIndex, 0, TabCgLogoOverlays.Items.Count - 1);
                 SetToolsToolbarExpanded(settings.ToolsToolbarExpanded, save: false);
                 InitializeOutputCardRemoveButtons();
 

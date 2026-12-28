@@ -321,7 +321,7 @@
                                 <TextBlock Grid.Column="0" Text="CG / LOGO OVERLAYS" FontSize="10.5" Foreground="{DynamicResource TextDim}" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,0,0"/>
                                 <Button Name="BtnCollapseCgLogoTabs" Grid.Column="1" Content="◂" Width="22" Height="18" Padding="0" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Click="BtnToggleCgLogoTabs_Click" Cursor="Hand" Focusable="False"/>
                             </Grid>
-                    <TabControl Width="264" SelectedIndex="3" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
+                    <TabControl Name="TabCgLogoOverlays" Width="264" SelectedIndex="3" SelectionChanged="TabCgLogoOverlays_SelectionChanged" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
                         <TabControl.Template>
                             <ControlTemplate TargetType="TabControl">
                                 <StackPanel>
@@ -502,7 +502,7 @@
                         </Border>
                         </TabItem>
 
-                        <TabItem Header="LOGO" IsSelected="True" FontSize="11" FontWeight="Bold">
+                        <TabItem Header="LOGO" FontSize="11" FontWeight="Bold">
                         <Border Background="{DynamicResource OverlayCardLogoBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False"><StackPanel Margin="0,0,6,0">
                     <TextBlock Text="LOGO OVERLAY" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,12" FontWeight="Black"/>
@@ -597,11 +597,11 @@
                         </StackPanel></ScrollViewer>
                         </Border>
                         </TabItem>
-                        <TabItem Header="LOCAL CG" FontSize="11" FontWeight="Bold">
+                        <TabItem Header="CG" FontSize="11" FontWeight="Bold">
                             <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
                                     <StackPanel Margin="0,0,6,0">
-                                        <TextBlock Text="LOCAL CG DESIGNER" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" FontWeight="Black"/>
+                                        <TextBlock Text="CG DESIGNER" FontSize="14" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" FontWeight="Black"/>
                                         <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="#1a1a24" Margin="0,0,0,6" HorizontalAlignment="Center">
                                             <Grid Width="216" Height="121" ClipToBounds="True">
                                                 <Image Name="PreviewLocalCgDedicated" Stretch="Uniform" Width="216" Height="121"/>
