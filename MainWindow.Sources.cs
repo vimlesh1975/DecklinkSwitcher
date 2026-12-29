@@ -6086,17 +6086,43 @@ namespace DecklinkSwitcher
             }
         }
 
-        private string? FindWebcamAudioDevice(string webcamName, System.Collections.Generic.List<MicDeviceInfo>? availableMics = null)
+        private string? FindWebcamAudioDevice(string webcamName, System.Collections.Generic.List<MicDeviceInfo>? availableMics = null, System.Collections.Generic.HashSet<string>? excludeDeviceIds = null)
         {
             try
             {
-                var mics = availableMics ?? LocalAudioInput.GetDevices();
-                MicDeviceInfo? bestMatch = mics.FirstOrDefault(d => 
-                    d.DeviceNumber >= 0 && 
-                    !string.IsNullOrEmpty(d.Name) && 
-                    (d.Name.IndexOf(webcamName, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     webcamName.IndexOf(d.Name, StringComparison.OrdinalIgnoreCase) >= 0));
+                var mics = (availableMics ?? LocalAudioInput.GetDevices())
+                    .Where(d => d.DeviceNumber >= 0 &&
+                                !string.IsNullOrEmpty(d.Name) &&
+                                (excludeDeviceIds == null || !excludeDeviceIds.Contains(d.DeviceId)))
+                    .ToList();
 
+                // 1. Direct name substring match
+                MicDeviceInfo? bestMatch = mics.FirstOrDefault(d =>
+                    d.Name.IndexOf(webcamName, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    webcamName.IndexOf(d.Name, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                // 2. USB HDMI Capture Cards ("USB Video") -> "USB Digital Audio" / "Digital Audio Interface" / "HDMI"
+                if (bestMatch == null &&
+                    (webcamName.IndexOf("USB Video", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     webcamName.IndexOf("Capture", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     webcamName.IndexOf("HDMI", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    bestMatch = mics.FirstOrDefault(d =>
+                        d.Name.IndexOf("Digital Audio", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        d.Name.IndexOf("HDMI", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        d.Name.IndexOf("Capture", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        d.Name.IndexOf("USB Audio", StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                // 3. USB2.0 webcams -> "USB2.0" mic
+                if (bestMatch == null && webcamName.IndexOf("USB2.0", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    bestMatch = mics.FirstOrDefault(d =>
+                        d.Name.IndexOf("USB2.0", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        d.Name.IndexOf("USB 2.0", StringComparison.OrdinalIgnoreCase) >= 0);
+                }
+
+                // 4. Distinctive token match
                 if (bestMatch == null)
                 {
                     string[] tokens = webcamName.Split(new[] { ' ', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
@@ -6104,13 +6130,14 @@ namespace DecklinkSwitcher
                     {
                         if (token.Length >= 3 &&
                             !token.Equals("camera", StringComparison.OrdinalIgnoreCase) &&
+                            !token.Equals("video", StringComparison.OrdinalIgnoreCase) &&
                             !token.Equals("usb", StringComparison.OrdinalIgnoreCase) &&
                             !token.Equals("usb2.0", StringComparison.OrdinalIgnoreCase) &&
                             !token.Equals("audio", StringComparison.OrdinalIgnoreCase) &&
                             !token.Equals("device", StringComparison.OrdinalIgnoreCase) &&
                             !token.Equals("webcam", StringComparison.OrdinalIgnoreCase))
                         {
-                            bestMatch = mics.FirstOrDefault(d => d.DeviceNumber >= 0 && d.Name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+                            bestMatch = mics.FirstOrDefault(d => d.Name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
                             if (bestMatch != null) break;
                         }
                     }
@@ -6123,7 +6150,7 @@ namespace DecklinkSwitcher
                 }
                 else
                 {
-                    Log($"[Webcam] No matching microphone found for {webcamName}");
+                    Log($"[Webcam] No matching microphone found for {webcamName} (pick manually in webcam tile dropdown)");
                     return null;
                 }
             }

@@ -97,6 +97,12 @@
                         </ComboBox>
                         <ToggleButton Grid.Column="2" Content="PFL" Tag="{Binding DisplayName}" Width="42" Height="26" Style="{DynamicResource PflToggleStyle}" Checked="BtnPfl_Changed" Unchecked="BtnPfl_Changed" ToolTip="Pre-Fader Listen (Monitor locally without affecting PGM)"/>
                     </Grid>
+                    <ComboBox Margin="0,4,0,0" FontSize="10.5" Height="22"
+                              ItemsSource="{Binding AvailableAudioDevices}"
+                              DisplayMemberPath="Name"
+                              SelectedValuePath="DeviceId"
+                              SelectedValue="{Binding SelectedAudioDeviceId, Mode=TwoWay}"
+                              ToolTip="Select microphone / USB audio device linked to this webcam or capture card"/>
                 </StackPanel>
             </Border>
         </DataTemplate>

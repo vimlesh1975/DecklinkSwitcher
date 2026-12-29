@@ -861,18 +861,21 @@ namespace DecklinkSwitcher
                         settings.InputAudioStates[input.DisplayName] = input.State;
                     }
 
+                    settings.MicLevels.Clear();
+                    foreach (var kvp in DynamicMicLevels) settings.MicLevels[kvp.Key] = kvp.Value;
+                    settings.MicStates.Clear();
+                    foreach (var kvp in DynamicMicStates) settings.MicStates[kvp.Key] = kvp.Value;
+
+                    settings.WebcamAudioDevices ??= new System.Collections.Generic.Dictionary<string, string>();
                     for (int i = 0; i < DynamicWebcams.Count; i++)
                     {
                         var cam = DynamicWebcams[i];
                         string key = "Webcam_" + i;
                         settings.MicLevels[key] = cam.AudioLevel;
                         settings.MicStates[key] = cam.State;
+                        if (!string.IsNullOrWhiteSpace(cam.DeviceName))
+                            settings.WebcamAudioDevices[cam.DeviceName] = cam.SelectedAudioDeviceId;
                     }
-                    
-                    settings.MicLevels.Clear();
-                    foreach (var kvp in DynamicMicLevels) settings.MicLevels[kvp.Key] = kvp.Value;
-                    settings.MicStates.Clear();
-                    foreach (var kvp in DynamicMicStates) settings.MicStates[kvp.Key] = kvp.Value;
                     
                     if (TxtStreamServerUrl != null) settings.YouTubeServerUrl = TxtStreamServerUrl.Text.Trim();
                     settings.YouTubeStreamKey = TxtStreamKey.Text;
@@ -1867,7 +1870,25 @@ namespace DecklinkSwitcher
                         vm.IsHidden = true;
                     }
 
-                    string? linkedMic = FindWebcamAudioDevice(devInfo.Name, micDevices);
+                    vm.AvailableAudioDevices = micDevices;
+                    string? savedMicId = (settings.WebcamAudioDevices != null && settings.WebcamAudioDevices.TryGetValue(devInfo.Name, out var sId))
+                        ? sId
+                        : null;
+                    string? linkedMic = null;
+                    if (!string.IsNullOrWhiteSpace(savedMicId))
+                    {
+                        if (!string.Equals(savedMicId, "NONE", StringComparison.OrdinalIgnoreCase) &&
+                            micDevices.Any(m => string.Equals(m.DeviceId, savedMicId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            linkedMic = savedMicId;
+                        }
+                    }
+                    else
+                    {
+                        linkedMic = FindWebcamAudioDevice(devInfo.Name, micDevices, linkedMicDeviceIds);
+                    }
+
+                    vm.SetInitialAudioDeviceId(linkedMic ?? "NONE");
                     if (!string.IsNullOrEmpty(linkedMic))
                     {
                         linkedMicDeviceIds.Add(linkedMic);

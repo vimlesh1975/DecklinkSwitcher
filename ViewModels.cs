@@ -221,6 +221,42 @@ namespace DecklinkSwitcher
 
         public AudioState State => (AudioState)_audioStateIndex;
 
+        public System.Collections.Generic.List<MicDeviceInfo> AvailableAudioDevices { get; set; } = new();
+
+        private string _selectedAudioDeviceId = "NONE";
+        public string SelectedAudioDeviceId
+        {
+            get => _selectedAudioDeviceId;
+            set
+            {
+                string next = string.IsNullOrWhiteSpace(value) ? "NONE" : value;
+                if (string.Equals(_selectedAudioDeviceId, next, StringComparison.OrdinalIgnoreCase)) return;
+                _selectedAudioDeviceId = next;
+                OnPropertyChanged(nameof(SelectedAudioDeviceId));
+                if (Source != null)
+                {
+                    if (string.Equals(next, "NONE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Source.StopAudio();
+                        AudioL = 0;
+                        AudioR = 0;
+                    }
+                    else
+                    {
+                        Source.StartAudio(next, DisplayName);
+                    }
+                }
+                if (System.Windows.Application.Current?.MainWindow is MainWindow mw)
+                    mw.SaveCurrentSettings();
+            }
+        }
+
+        internal void SetInitialAudioDeviceId(string? deviceId)
+        {
+            _selectedAudioDeviceId = string.IsNullOrWhiteSpace(deviceId) ? "NONE" : deviceId;
+            OnPropertyChanged(nameof(SelectedAudioDeviceId));
+        }
+
         private string _bgColor = "#333344";
         public string BgColor 
         { 
