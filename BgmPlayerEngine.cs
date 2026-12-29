@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -34,6 +35,86 @@ namespace DecklinkSwitcher
         private float _fadeStepPerSample = 0f;
         private bool _pauseAfterFadeOut;
         private readonly Random _rng = new();
+
+        private sealed class BgmPersistedState
+        {
+            public List<string> Tracks { get; set; } = new();
+            public int CurrentIndex { get; set; } = -1;
+            public float Volume { get; set; } = 0.45f;
+            public bool Loop { get; set; } = true;
+            public bool Shuffle { get; set; } = false;
+            public bool AutoDuckUnderMic { get; set; } = true;
+        }
+
+        private static string StateFilePath => Path.Combine(AppContext.BaseDirectory, "bgm_playlist.json");
+
+        public BgmPlayerEngine()
+        {
+            LoadPersistedState();
+        }
+
+        public void SaveState()
+        {
+            try
+            {
+                BgmPersistedState state;
+                lock (_lock)
+                {
+                    state = new BgmPersistedState
+                    {
+                        Tracks = _tracks.ToList(),
+                        CurrentIndex = _currentIndex,
+                        Volume = Volume,
+                        Loop = Loop,
+                        Shuffle = Shuffle,
+                        AutoDuckUnderMic = AutoDuckUnderMic
+                    };
+                }
+                string json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(StateFilePath, json);
+            }
+            catch { }
+        }
+
+        private void LoadPersistedState()
+        {
+            try
+            {
+                if (!File.Exists(StateFilePath)) return;
+                string json = File.ReadAllText(StateFilePath);
+                var state = JsonSerializer.Deserialize<BgmPersistedState>(json);
+                if (state == null) return;
+
+                lock (_lock)
+                {
+                    Volume = Math.Clamp(state.Volume, 0f, 1.5f);
+                    Loop = state.Loop;
+                    Shuffle = state.Shuffle;
+                    AutoDuckUnderMic = state.AutoDuckUnderMic;
+
+                    _tracks.Clear();
+                    if (state.Tracks != null)
+                    {
+                        foreach (var f in state.Tracks)
+                        {
+                            if (!string.IsNullOrWhiteSpace(f) && File.Exists(f) && SupportedExts.Contains(Path.GetExtension(f)))
+                                _tracks.Add(f);
+                        }
+                    }
+
+                    if (_tracks.Count > 0)
+                    {
+                        _currentIndex = Math.Clamp(state.CurrentIndex, 0, _tracks.Count - 1);
+                        LoadTrackLocked(_currentIndex);
+                    }
+                    else
+                    {
+                        _currentIndex = -1;
+                    }
+                }
+            }
+            catch { }
+        }
 
         public event Action? OnStateChanged;
 
@@ -73,6 +154,7 @@ namespace DecklinkSwitcher
                 _currentIndex = 0;
                 LoadTrackLocked(0);
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -90,6 +172,7 @@ namespace DecklinkSwitcher
                     LoadTrackLocked(0);
                 }
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -103,6 +186,7 @@ namespace DecklinkSwitcher
                 _currentPcm = null;
                 _cursor = 0;
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -122,6 +206,7 @@ namespace DecklinkSwitcher
                     _pauseAfterFadeOut = false;
                 }
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -181,6 +266,7 @@ namespace DecklinkSwitcher
                 _currentIndex = next;
                 LoadTrackLocked(next);
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -193,6 +279,7 @@ namespace DecklinkSwitcher
                 _currentIndex = prev;
                 LoadTrackLocked(prev);
             }
+            SaveState();
             OnStateChanged?.Invoke();
         }
 
@@ -357,7 +444,13 @@ namespace DecklinkSwitcher
 
         public void Dispose()
         {
-            ClearTracks();
+            SaveState();
+            lock (_lock)
+            {
+                IsPlaying = false;
+                _currentPcm = null;
+                _cursor = 0;
+            }
         }
     }
 
@@ -445,19 +538,20 @@ namespace DecklinkSwitcher
             volRow.Children.Add(new TextBlock { Text = "BGM Level:", Width = 74, VerticalAlignment = VerticalAlignment.Center, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
             var sldVol = new Slider { Minimum = 0, Maximum = 1.5, Value = _bgm.Volume, VerticalAlignment = VerticalAlignment.Center };
             sldVol.ValueChanged += (_, e) => { _bgm.Volume = (float)e.NewValue; _txtVol.Text = $"{Math.Round(e.NewValue * 100)}%"; };
+            sldVol.PreviewMouseLeftButtonUp += (_, __) => _bgm.SaveState();
             volRow.Children.Add(sldVol);
             controls.Children.Add(volRow);
 
             var optRow = new StackPanel { Orientation = Orientation.Horizontal };
             var chkDuck = new CheckBox { Content = "Auto-Duck under Mic", IsChecked = _bgm.AutoDuckUnderMic, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 231, 183)), Margin = new Thickness(0, 0, 14, 0), FontSize = 11 };
-            chkDuck.Checked += (_, __) => _bgm.AutoDuckUnderMic = true;
-            chkDuck.Unchecked += (_, __) => _bgm.AutoDuckUnderMic = false;
+            chkDuck.Checked += (_, __) => { _bgm.AutoDuckUnderMic = true; _bgm.SaveState(); };
+            chkDuck.Unchecked += (_, __) => { _bgm.AutoDuckUnderMic = false; _bgm.SaveState(); };
             var chkLoop = new CheckBox { Content = "Loop", IsChecked = _bgm.Loop, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 14, 0), FontSize = 11 };
-            chkLoop.Checked += (_, __) => _bgm.Loop = true;
-            chkLoop.Unchecked += (_, __) => _bgm.Loop = false;
+            chkLoop.Checked += (_, __) => { _bgm.Loop = true; _bgm.SaveState(); };
+            chkLoop.Unchecked += (_, __) => { _bgm.Loop = false; _bgm.SaveState(); };
             var chkShuffle = new CheckBox { Content = "Shuffle", IsChecked = _bgm.Shuffle, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11 };
-            chkShuffle.Checked += (_, __) => _bgm.Shuffle = true;
-            chkShuffle.Unchecked += (_, __) => _bgm.Shuffle = false;
+            chkShuffle.Checked += (_, __) => { _bgm.Shuffle = true; _bgm.SaveState(); };
+            chkShuffle.Unchecked += (_, __) => { _bgm.Shuffle = false; _bgm.SaveState(); };
             optRow.Children.Add(chkDuck);
             optRow.Children.Add(chkLoop);
             optRow.Children.Add(chkShuffle);
