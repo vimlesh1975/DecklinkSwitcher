@@ -37,7 +37,10 @@ namespace DecklinkSwitcher
         private readonly TextBox _txtHold;
         private readonly ComboBox _cmbEasing;
         private readonly TextBlock _txtTimecode;
+        private readonly ToggleButton _btnSnap;
+        private readonly Button _btnZoom;
         private readonly StackPanel _trackLabels;
+        private readonly ScrollViewer _trackHScroll;
         private readonly Canvas _trackCanvas;
 
         private bool _isExpanded;
@@ -50,6 +53,11 @@ namespace DecklinkSwitcher
         private CgKeyframe? _selectedKf;
         private bool _draggingPlayhead;
         private bool _draggingKf;
+        private bool _draggingHold;
+        private bool _draggingResize;
+        private double _resizeStartY;
+        private double _resizeStartH;
+        private double _zoomLevel = 1.0; // 1x, 2x, 4x
         private bool _updatingControls;
 
         private static List<CgKeyframe>? _copiedKeyframes;
@@ -84,6 +92,39 @@ namespace DecklinkSwitcher
             Margin = new Thickness(0, 6, 0, 0);
 
             var stack = new StackPanel();
+
+            // Subtle top drag-resize handle (visible when expanded)
+            var resizeGrip = new Border
+            {
+                Height = 5,
+                Margin = new Thickness(0, -3, 0, 2),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeNS,
+                ToolTip = "Drag up/down to resize timeline height"
+            };
+            resizeGrip.MouseLeftButtonDown += (_, e) =>
+            {
+                if (!_isExpanded) return;
+                _draggingResize = true;
+                _resizeStartY = e.GetPosition(Window.GetWindow(this)).Y;
+                _resizeStartH = _bodyGrid.Height;
+                resizeGrip.CaptureMouse();
+                e.Handled = true;
+            };
+            resizeGrip.MouseMove += (_, e) =>
+            {
+                if (!_draggingResize) return;
+                double curY = e.GetPosition(Window.GetWindow(this)).Y;
+                double dy = _resizeStartY - curY; // dragging up increases height
+                _bodyGrid.Height = Math.Clamp(_resizeStartH + dy, 120, 420);
+            };
+            resizeGrip.MouseLeftButtonUp += (_, __) =>
+            {
+                if (!_draggingResize) return;
+                _draggingResize = false;
+                resizeGrip.ReleaseMouseCapture();
+            };
+            stack.Children.Add(resizeGrip);
 
             // Collapsible header bar (always visible, thin when collapsed)
             var header = new DockPanel { Cursor = Cursors.Hand, Background = Brushes.Transparent };
@@ -134,12 +175,21 @@ namespace DecklinkSwitcher
             }
 
             toolbar.Children.Add(MakeBtn("⏮", 51, 65, 85, (_, __) => SeekTo(0), "Jump to 0.00s"));
+            toolbar.Children.Add(MakeBtn("◀K", 51, 65, 85, (_, __) => JumpToAdjacentKeyframe(-1), "Jump to previous keyframe"));
+            toolbar.Children.Add(MakeBtn("-1f", 45, 55, 72, (_, __) => SeekTo(_playheadMs - 40), "Step 1 frame backward (-40ms)"));
             _btnPlay = MakeBtn("▶ Play", 22, 163, 74, (_, __) => TogglePlay(), "Play / Pause timeline preview");
             toolbar.Children.Add(_btnPlay);
+            toolbar.Children.Add(MakeBtn("+1f", 45, 55, 72, (_, __) => SeekTo(_playheadMs + 40), "Step 1 frame forward (+40ms)"));
+            toolbar.Children.Add(MakeBtn("K▶", 51, 65, 85, (_, __) => JumpToAdjacentKeyframe(1), "Jump to next keyframe"));
             toolbar.Children.Add(MakeBtn("■", 51, 65, 85, (_, __) => StopPlayback(), "Stop & return to edit pose"));
 
             toolbar.Children.Add(MakeBtn("◆ +Key", 37, 99, 235, (_, __) => AddKeyframeAtPlayhead(), "Insert/update keyframe for selected element at playhead"));
             toolbar.Children.Add(MakeBtn("✕ -Key", 127, 29, 29, (_, __) => DeleteSelectedKeyframe(), "Delete selected keyframe (or keyframe at playhead)"));
+            var btnPreset = MakeBtn("✨ Preset ▾", 124, 58, 237, (_, __) => { }, "Apply a 1-click broadcast IN + HOLD + OUT motion preset to the selected element");
+            btnPreset.Click += (_, __) => ShowMotionPresetMenu(btnPreset);
+            toolbar.Children.Add(btnPreset);
+            toolbar.Children.Add(MakeBtn("⚡ Stagger", 14, 116, 144, (_, __) => StaggerAllLayers(120), "Auto-stagger all animated layers by +120ms bottom-to-top"));
+            toolbar.Children.Add(MakeBtn("📍 Hold", 126, 34, 206, (_, __) => SetHoldAtPlayhead(), "Set purple Hold marker at current playhead (or drag purple flag on ruler)"));
             toolbar.Children.Add(MakeBtn("🗑 Clear", 71, 85, 105, (_, __) => ClearAllKeyframesOnPage(), "Clear all timeline keyframes on this page and use standard page animation"));
             toolbar.Children.Add(MakeBtn("📋 Copy", 51, 65, 85, (_, __) => CopySelectedElementKeyframes(), "Copy keyframes from selected element"));
             toolbar.Children.Add(MakeBtn("📌 Paste", 14, 116, 144, (_, __) => PasteKeyframesToSelectedElement(), "Paste copied keyframes onto selected element (preserves relative motion)"));
@@ -148,7 +198,7 @@ namespace DecklinkSwitcher
 
             _btnAutoKey = new ToggleButton
             {
-                Content = "● Auto-Key", Height = 22, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 6, 2),
+                Content = "● Auto-Key", Height = 22, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 4, 2),
                 Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Foreground = Brushes.White,
                 FontSize = 10, FontWeight = FontWeights.Bold, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
                 ToolTip = "When ON, moving/resizing an element on canvas automatically records a keyframe at playhead"
@@ -156,6 +206,20 @@ namespace DecklinkSwitcher
             _btnAutoKey.Checked += (_, __) => _btnAutoKey.Background = new SolidColorBrush(Color.FromRgb(185, 28, 28));
             _btnAutoKey.Unchecked += (_, __) => _btnAutoKey.Background = new SolidColorBrush(Color.FromRgb(51, 65, 85));
             toolbar.Children.Add(_btnAutoKey);
+
+            _btnSnap = new ToggleButton
+            {
+                Content = "🧲 Snap", IsChecked = true, Height = 22, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 4, 2),
+                Background = new SolidColorBrush(Color.FromRgb(30, 64, 175)), Foreground = Brushes.White,
+                FontSize = 10, FontWeight = FontWeights.SemiBold, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                ToolTip = "Snap dragged keyframes to 50ms grid (turn OFF for 10ms fine control)"
+            };
+            _btnSnap.Checked += (_, __) => _btnSnap.Background = new SolidColorBrush(Color.FromRgb(30, 64, 175));
+            _btnSnap.Unchecked += (_, __) => _btnSnap.Background = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+            toolbar.Children.Add(_btnSnap);
+
+            _btnZoom = MakeBtn("🔍 1×", 51, 65, 85, (_, __) => CycleZoom(), "Cycle timeline zoom: 1× → 2× → 4×");
+            toolbar.Children.Add(_btnZoom);
 
             _cmbEasing = new ComboBox { Width = 106, Height = 22, FontSize = 10, Margin = new Thickness(0, 0, 6, 2), ToolTip = "Easing curve for selected/new keyframe" };
             foreach (var ez in CgPage.EasingTypes) _cmbEasing.Items.Add(ez);
@@ -219,14 +283,23 @@ namespace DecklinkSwitcher
                 Background = new SolidColorBrush(Color.FromRgb(14, 19, 30)),
                 ClipToBounds = true,
                 MinHeight = 110,
-                VerticalAlignment = VerticalAlignment.Top
+                VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = HorizontalAlignment.Left
             };
-            _trackCanvas.SizeChanged += (_, __) => RedrawTracks();
             _trackCanvas.MouseLeftButtonDown += TrackCanvas_MouseDown;
             _trackCanvas.MouseMove += TrackCanvas_MouseMove;
             _trackCanvas.MouseLeftButtonUp += TrackCanvas_MouseUp;
-            Grid.SetColumn(_trackCanvas, 1);
-            trackGrid.Children.Add(_trackCanvas);
+            _trackCanvas.MouseRightButtonUp += TrackCanvas_MouseRightButtonUp;
+
+            _trackHScroll = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = _trackCanvas
+            };
+            _trackHScroll.SizeChanged += (_, __) => RedrawTracks();
+            Grid.SetColumn(_trackHScroll, 1);
+            trackGrid.Children.Add(_trackHScroll);
 
             trackScroll.Content = trackGrid;
             var trackBorder = new Border
@@ -492,11 +565,180 @@ namespace DecklinkSwitcher
             Refresh();
         }
 
+        private void CycleZoom()
+        {
+            _zoomLevel = _zoomLevel < 1.5 ? 2.0 : (_zoomLevel < 3.0 ? 4.0 : 1.0);
+            _btnZoom.Content = $"🔍 {_zoomLevel:0}×";
+            RedrawTracks();
+        }
+
+        private void JumpToAdjacentKeyframe(int dir)
+        {
+            var page = _getPage();
+            var el = _getSelectedElement();
+            IEnumerable<int> times = (el?.HasKeyframes == true)
+                ? el.Keyframes.Select(k => k.TimeMs)
+                : page.Elements.Where(e => e.HasKeyframes).SelectMany(e => e.Keyframes.Select(k => k.TimeMs));
+            var sorted = times.Distinct().OrderBy(t => t).ToList();
+            if (sorted.Count == 0) return;
+            if (dir < 0)
+            {
+                var prev = sorted.Where(t => t < _playheadMs - 5).LastOrDefault(-1);
+                SeekTo(prev >= 0 ? prev : sorted[0]);
+            }
+            else
+            {
+                var next = sorted.Where(t => t > _playheadMs + 5).FirstOrDefault(-1);
+                SeekTo(next >= 0 ? next : sorted[^1]);
+            }
+        }
+
+        private void SetHoldAtPlayhead()
+        {
+            var page = _getPage();
+            int dur = Math.Max(500, page.TimelineDurationMs);
+            int target = (int)Math.Round(_playheadMs / 25.0) * 25;
+            page.TimelineHoldMs = (target <= 50 || target >= dur - 50) ? 0 : target;
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void StaggerAllLayers(int stepMs)
+        {
+            var page = _getPage();
+            var animated = page.Elements.Where(e => e.HasKeyframes).ToList();
+            if (animated.Count < 2) return;
+            int maxT = page.TimelineDurationMs;
+            for (int i = 0; i < animated.Count; i++)
+            {
+                var el = animated[i];
+                int minT = el.Keyframes.Min(k => k.TimeMs);
+                int shift = (i * stepMs) - minT;
+                foreach (var k in el.Keyframes)
+                {
+                    k.TimeMs = Math.Max(0, k.TimeMs + shift);
+                    if (k.TimeMs > maxT) maxT = k.TimeMs;
+                }
+                el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+            }
+            if (maxT > page.TimelineDurationMs)
+                page.TimelineDurationMs = Math.Min(60000, maxT + 200);
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void ShowMotionPresetMenu(Button anchor)
+        {
+            var el = _getSelectedElement();
+            if (el == null) return;
+            var cm = new ContextMenu();
+            void AddPreset(string label, Action apply)
+            {
+                var mi = new MenuItem { Header = label };
+                mi.Click += (_, __) => apply();
+                cm.Items.Add(mi);
+            }
+
+            AddPreset("→ Slide In Left → Hold → Slide Out", () => ApplyMotionPreset(el, "SlideLeft"));
+            AddPreset("↑ Slide In Bottom → Hold → Slide Out", () => ApplyMotionPreset(el, "SlideUp"));
+            AddPreset("⚡ Pop / Bounce In → Hold → Fade Out", () => ApplyMotionPreset(el, "BouncePop"));
+            AddPreset("◐ Fade In → Hold → Fade Out", () => ApplyMotionPreset(el, "FadeInOut"));
+            AddPreset("↻ Tilt / Zoom In → Hold → Zoom Out", () => ApplyMotionPreset(el, "TiltZoom"));
+            AddPreset("💓 Breathing Pulse Loop", () => ApplyMotionPreset(el, "PulseLoop"));
+
+            cm.PlacementTarget = anchor;
+            cm.IsOpen = true;
+        }
+
+        private void ApplyMotionPreset(CgElement el, string preset)
+        {
+            var page = _getPage();
+            int dur = Math.Max(2000, page.TimelineDurationMs);
+            page.TimelineDurationMs = dur;
+            int inEnd = Math.Min(700, dur / 4);
+            int outStart = Math.Max(inEnd + 400, dur - 600);
+            if (preset != "PulseLoop" && page.TimelineHoldMs <= 0)
+                page.TimelineHoldMs = outStart;
+
+            CgKeyframe MakeKf(int t, double x, double y, double w, double h, double rot, double op, string ease) => new()
+            {
+                TimeMs = t, X = Math.Round(x, 1), Y = Math.Round(y, 1),
+                W = Math.Round(Math.Max(8, w), 1), H = Math.Round(Math.Max(8, h), 1),
+                RotationDeg = Math.Round(rot, 1), Opacity = Math.Clamp(op, 0, 1), Easing = ease
+            };
+
+            double x = el.X, y = el.Y, w = el.W, h = el.H, rot = el.RotationDeg, op = Math.Clamp(el.Opacity, 0.05, 1.0);
+            el.Keyframes = preset switch
+            {
+                "SlideLeft" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x - 360, y, w, h, rot, 0.0, "EaseOutCubic"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutCubic"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
+                    MakeKf(dur, x - 360, y, w, h, rot, 0.0, "EaseInCubic")
+                },
+                "SlideUp" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x, y + 180, w, h, rot, 0.0, "EaseOutCubic"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutCubic"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
+                    MakeKf(dur, x, y + 180, w, h, rot, 0.0, "EaseInCubic")
+                },
+                "BouncePop" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x + w * 0.18, y + h * 0.18, w * 0.64, h * 0.64, rot, 0.0, "EaseOutBack"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutBack"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
+                    MakeKf(dur, x, y, w, h, rot, 0.0, "EaseInCubic")
+                },
+                "TiltZoom" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x + w * 0.15, y + h * 0.15, w * 0.70, h * 0.70, rot - 12, 0.0, "EaseOutBack"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutBack"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
+                    MakeKf(dur, x + w * 0.15, y + h * 0.15, w * 0.70, h * 0.70, rot + 8, 0.0, "EaseInCubic")
+                },
+                "PulseLoop" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x, y, w, h, rot, op, "EaseInOutCubic"),
+                    MakeKf(dur / 2, x - w * 0.03, y - h * 0.03, w * 1.06, h * 1.06, rot, op, "EaseInOutCubic"),
+                    MakeKf(dur, x, y, w, h, rot, op, "EaseInOutCubic")
+                },
+                _ => new List<CgKeyframe> // FadeInOut
+                {
+                    MakeKf(0, x, y, w, h, rot, 0.0, "EaseOutCubic"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutCubic"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
+                    MakeKf(dur, x, y, w, h, rot, 0.0, "EaseInCubic")
+                }
+            };
+            if (preset == "PulseLoop") page.TimelineLoop = true;
+            _selectedKfElement = el;
+            _selectedKf = el.Keyframes.FirstOrDefault();
+            _onKeyframesMutated();
+            Refresh();
+            StartPlaybackFromZero();
+        }
+
+        private void ReverseElementKeyframes(CgElement el)
+        {
+            if (el.Keyframes == null || el.Keyframes.Count < 2) return;
+            int minT = el.Keyframes.Min(k => k.TimeMs);
+            int maxT = el.Keyframes.Max(k => k.TimeMs);
+            foreach (var k in el.Keyframes)
+                k.TimeMs = minT + (maxT - k.TimeMs);
+            el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+            _onKeyframesMutated();
+            Refresh();
+        }
+
         private void RedrawTracks()
         {
             var page = _getPage();
             int dur = Math.Max(500, page.TimelineDurationMs);
-            double w = Math.Max(200, _trackCanvas.ActualWidth);
+            double viewportW = Math.Max(200, _trackHScroll.ActualWidth > 20 ? _trackHScroll.ActualWidth - 4 : _trackCanvas.ActualWidth);
+            double w = Math.Max(viewportW, viewportW * _zoomLevel);
+            _trackCanvas.Width = w;
             int rows = page.Elements.Count;
             double totalH = Math.Max(110, RulerH + rows * RowH + 8);
             _trackCanvas.Height = totalH;
@@ -538,7 +780,7 @@ namespace DecklinkSwitcher
                 _trackCanvas.Children.Add(lbl);
             }
 
-            // Hold point marker line
+            // Hold point marker line + draggable purple flag on ruler
             if (page.TimelineHoldMs > 0 && page.TimelineHoldMs < dur)
             {
                 double hx = (page.TimelineHoldMs / (double)dur) * (w - 16) + 8;
@@ -547,9 +789,24 @@ namespace DecklinkSwitcher
                     X1 = hx, Y1 = 0, X2 = hx, Y2 = totalH,
                     Stroke = new SolidColorBrush(Color.FromRgb(192, 132, 252)),
                     StrokeThickness = 1.8,
-                    StrokeDashArray = new DoubleCollection { 4, 2 }
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
                 };
                 _trackCanvas.Children.Add(holdLine);
+
+                var holdFlag = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(147, 51, 234)),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 0, 4, 0),
+                    Height = 14,
+                    Cursor = Cursors.SizeWE,
+                    ToolTip = $"Hold point ({page.TimelineHoldMs / 1000.0:0.00}s) — drag left/right to adjust",
+                    Child = new TextBlock { Text = "HOLD", FontSize = 8, FontWeight = FontWeights.Black, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }
+                };
+                Canvas.SetLeft(holdFlag, hx - 14);
+                Canvas.SetTop(holdFlag, 2);
+                _trackCanvas.Children.Add(holdFlag);
             }
 
             var selEl = _getSelectedElement();
@@ -662,6 +919,18 @@ namespace DecklinkSwitcher
             int dur = Math.Max(500, page.TimelineDurationMs);
             double w = Math.Max(200, _trackCanvas.ActualWidth);
 
+            // Check if user clicked the draggable purple Hold marker on the ruler
+            if (pt.Y < RulerH && page.TimelineHoldMs > 0 && page.TimelineHoldMs < dur)
+            {
+                double hx = (page.TimelineHoldMs / (double)dur) * (w - 16) + 8;
+                if (Math.Abs(pt.X - hx) <= 16)
+                {
+                    _draggingHold = true;
+                    _trackCanvas.CaptureMouse();
+                    return;
+                }
+            }
+
             // Check if user clicked a keyframe diamond
             if (pt.Y >= RulerH)
             {
@@ -697,13 +966,25 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf) return;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold) return;
             var pt = e.GetPosition(_trackCanvas);
             double ms = XToMs(pt.X);
+            double snapStep = _btnSnap.IsChecked == true ? 50.0 : 10.0;
 
-            if (_draggingKf && _selectedKf != null && _selectedKfElement != null)
+            if (_draggingHold)
             {
-                _selectedKf.TimeMs = Math.Max(0, (int)Math.Round(ms / 25.0) * 25);
+                var page = _getPage();
+                int dur = Math.Max(500, page.TimelineDurationMs);
+                page.TimelineHoldMs = Math.Clamp((int)(Math.Round(ms / snapStep) * snapStep), 100, dur - 100);
+                _updatingControls = true;
+                _txtHold.Text = page.TimelineHoldMs.ToString();
+                _updatingControls = false;
+                UpdateHeaderSummary();
+                RedrawTracks();
+            }
+            else if (_draggingKf && _selectedKf != null && _selectedKfElement != null)
+            {
+                _selectedKf.TimeMs = Math.Max(0, (int)(Math.Round(ms / snapStep) * snapStep));
                 _selectedKfElement.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
                 SeekTo(_selectedKf.TimeMs);
             }
@@ -715,12 +996,128 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf) return;
-            bool mutated = _draggingKf;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold) return;
+            bool mutated = _draggingKf || _draggingHold;
             _draggingPlayhead = false;
             _draggingKf = false;
+            _draggingHold = false;
             _trackCanvas.ReleaseMouseCapture();
             if (mutated) _onKeyframesMutated();
+        }
+
+        private void TrackCanvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            var pt = e.GetPosition(_trackCanvas);
+            var page = _getPage();
+            int dur = Math.Max(500, page.TimelineDurationMs);
+            double w = Math.Max(200, _trackCanvas.ActualWidth);
+            double clickMs = XToMs(pt.X);
+            int snappedMs = (int)(Math.Round(clickMs / (_btnSnap.IsChecked == true ? 50.0 : 10.0)) * (_btnSnap.IsChecked == true ? 50.0 : 10.0));
+
+            var cm = new ContextMenu();
+            void AddItem(string header, Action act)
+            {
+                var mi = new MenuItem { Header = header };
+                mi.Click += (_, __) => act();
+                cm.Items.Add(mi);
+            }
+
+            if (pt.Y < RulerH)
+            {
+                AddItem($"📍 Set Hold Marker at {snappedMs / 1000.0:0.00}s", () =>
+                {
+                    page.TimelineHoldMs = Math.Clamp(snappedMs, 100, dur - 100);
+                    _onKeyframesMutated();
+                    Refresh();
+                });
+                if (page.TimelineHoldMs > 0)
+                {
+                    AddItem("✕ Clear Hold Marker", () =>
+                    {
+                        page.TimelineHoldMs = 0;
+                        _onKeyframesMutated();
+                        Refresh();
+                    });
+                }
+                cm.IsOpen = true;
+                e.Handled = true;
+                return;
+            }
+
+            int row = (int)((pt.Y - RulerH) / RowH);
+            int elIdx = page.Elements.Count - 1 - row;
+            if (elIdx < 0 || elIdx >= page.Elements.Count) return;
+
+            var el = page.Elements[elIdx];
+            _selectElementIndex(elIdx);
+
+            CgKeyframe? hitKf = null;
+            foreach (var kf in el.Keyframes)
+            {
+                double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
+                if (Math.Abs(pt.X - kx) <= 9) { hitKf = kf; break; }
+            }
+
+            if (hitKf != null)
+            {
+                _selectedKfElement = el;
+                _selectedKf = hitKf;
+                AddItem("⧉ Duplicate Keyframe (+250ms)", () =>
+                {
+                    var dup = hitKf.Clone();
+                    dup.TimeMs = Math.Min(60000, hitKf.TimeMs + 250);
+                    el.Keyframes.Add(dup);
+                    el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+                    if (dup.TimeMs > page.TimelineDurationMs) page.TimelineDurationMs = dup.TimeMs;
+                    _selectedKf = dup;
+                    _onKeyframesMutated();
+                    Refresh();
+                });
+                var easeMenu = new MenuItem { Header = "〰 Change Easing" };
+                foreach (var ez in CgPage.EasingTypes)
+                {
+                    string ezCopy = ez;
+                    var sub = new MenuItem { Header = (hitKf.Easing == ezCopy ? "✓ " : "   ") + ezCopy };
+                    sub.Click += (_, __) => { hitKf.Easing = ezCopy; _onKeyframesMutated(); Refresh(); };
+                    easeMenu.Items.Add(sub);
+                }
+                cm.Items.Add(easeMenu);
+                AddItem("⇄ Reverse / Mirror Element Keyframes", () => ReverseElementKeyframes(el));
+                cm.Items.Add(new Separator());
+                AddItem("✕ Delete Keyframe", () =>
+                {
+                    el.Keyframes.Remove(hitKf);
+                    _selectedKf = null;
+                    if (!page.HasTimeline) StopPlayback();
+                    _onKeyframesMutated();
+                    Refresh();
+                });
+            }
+            else
+            {
+                AddItem($"◆ Add Keyframe at {snappedMs / 1000.0:0.00}s", () =>
+                {
+                    SeekTo(snappedMs);
+                    AddKeyframeAtPlayhead();
+                });
+                if (_copiedKeyframes != null && _copiedKeyframes.Count > 0)
+                    AddItem("📌 Paste Keyframes", PasteKeyframesToSelectedElement);
+                if (el.HasKeyframes)
+                {
+                    AddItem("⇄ Reverse / Mirror Element Keyframes", () => ReverseElementKeyframes(el));
+                    cm.Items.Add(new Separator());
+                    AddItem($"🗑 Clear Keyframes on '{el.Name}'", () =>
+                    {
+                        el.Keyframes.Clear();
+                        if (!page.HasTimeline) StopPlayback();
+                        _onKeyframesMutated();
+                        Refresh();
+                    });
+                }
+            }
+
+            cm.IsOpen = true;
+            e.Handled = true;
         }
     }
 }
