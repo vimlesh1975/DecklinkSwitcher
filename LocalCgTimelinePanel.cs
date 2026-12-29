@@ -59,6 +59,10 @@ namespace DecklinkSwitcher
         private double _resizeStartH;
         private double _zoomLevel = 1.0; // 1x, 2x, 4x
         private bool _updatingControls;
+        private readonly HashSet<string> _collapsedElementIds = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<(int ElementIdx, string? PropTrack)> _visualRows = new();
+
+        private const double SubRowH = 18.0;
 
         private static List<CgKeyframe>? _copiedKeyframes;
         private static double _copiedBaseX, _copiedBaseY, _copiedBaseW = 100, _copiedBaseH = 100;
@@ -271,7 +275,7 @@ namespace DecklinkSwitcher
                 Background = new SolidColorBrush(Color.FromRgb(11, 15, 24))
             };
             var trackGrid = new Grid();
-            trackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
+            trackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
             trackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             _trackLabels = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
@@ -732,6 +736,64 @@ namespace DecklinkSwitcher
             Refresh();
         }
 
+        private static List<string> GetAnimatedPropTracks(CgElement el)
+        {
+            var props = new List<string>();
+            if (!el.HasKeyframes) return props;
+            var kfs = el.Keyframes;
+            if (kfs.Count == 1)
+            {
+                props.Add("Pos");
+                props.Add("Op");
+                return props;
+            }
+
+            var k0 = kfs[0];
+            bool posAnim = kfs.Any(k => Math.Abs(k.X - k0.X) > 0.2 || Math.Abs(k.Y - k0.Y) > 0.2);
+            bool sizeAnim = kfs.Any(k => Math.Abs(k.W - k0.W) > 0.2 || Math.Abs(k.H - k0.H) > 0.2);
+            bool rotAnim = kfs.Any(k => Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1);
+            bool opAnim = kfs.Any(k => Math.Abs(k.Opacity - k0.Opacity) > 0.01);
+
+            if (posAnim) props.Add("Pos");
+            if (sizeAnim) props.Add("Size");
+            if (rotAnim) props.Add("Rot");
+            if (opAnim) props.Add("Op");
+
+            if (props.Count == 0) props.Add("Pos"); // static hold keyframes
+            return props;
+        }
+
+        private static (string Label, Color Accent) GetPropTrackMeta(string propKey) => propKey switch
+        {
+            "Pos" => ("↳ Position (X, Y)", Color.FromRgb(56, 189, 248)),
+            "Size" => ("↳ Size (W × H)", Color.FromRgb(52, 211, 153)),
+            "Rot" => ("↳ Rotation (°)", Color.FromRgb(251, 191, 36)),
+            "Op" => ("↳ Opacity (%)", Color.FromRgb(192, 132, 252)),
+            _ => ("↳ Property", Color.FromRgb(148, 163, 184))
+        };
+
+        private static string FormatKfPropTooltip(CgKeyframe kf, string? propKey) => propKey switch
+        {
+            "Pos" => $"{kf.TimeMs / 1000.0:0.00}s • Position: ({kf.X:0}, {kf.Y:0}) • {kf.Easing}",
+            "Size" => $"{kf.TimeMs / 1000.0:0.00}s • Size: {kf.W:0} × {kf.H:0} • {kf.Easing}",
+            "Rot" => $"{kf.TimeMs / 1000.0:0.00}s • Rotation: {kf.RotationDeg:0.#}° • {kf.Easing}",
+            "Op" => $"{kf.TimeMs / 1000.0:0.00}s • Opacity: {Math.Round(kf.Opacity * 100)}% • {kf.Easing}",
+            _ => $"{kf.TimeMs / 1000.0:0.00}s • Pos({kf.X:0},{kf.Y:0}) Size({kf.W:0}×{kf.H:0}) Rot({kf.RotationDeg:0.#}°) Op({Math.Round(kf.Opacity * 100)}%) • {kf.Easing}"
+        };
+
+        private int HitTestVisualRow(double y)
+        {
+            if (y < RulerH) return -1;
+            double curY = RulerH;
+            for (int i = 0; i < _visualRows.Count; i++)
+            {
+                double h = _visualRows[i].PropTrack == null ? RowH : SubRowH;
+                if (y >= curY && y < curY + h) return i;
+                curY += h;
+            }
+            return -1;
+        }
+
         private void RedrawTracks()
         {
             var page = _getPage();
@@ -739,8 +801,26 @@ namespace DecklinkSwitcher
             double viewportW = Math.Max(200, _trackHScroll.ActualWidth > 20 ? _trackHScroll.ActualWidth - 4 : _trackCanvas.ActualWidth);
             double w = Math.Max(viewportW, viewportW * _zoomLevel);
             _trackCanvas.Width = w;
-            int rows = page.Elements.Count;
-            double totalH = Math.Max(110, RulerH + rows * RowH + 8);
+
+            // Build flat list of visual rows (element rows + expanded animated parameter sub-rows)
+            _visualRows.Clear();
+            double totalRowsH = 0;
+            for (int i = page.Elements.Count - 1; i >= 0; i--)
+            {
+                var el = page.Elements[i];
+                _visualRows.Add((i, null));
+                totalRowsH += RowH;
+                if (el.HasKeyframes && !_collapsedElementIds.Contains(el.Id))
+                {
+                    foreach (var prop in GetAnimatedPropTracks(el))
+                    {
+                        _visualRows.Add((i, prop));
+                        totalRowsH += SubRowH;
+                    }
+                }
+            }
+
+            double totalH = Math.Max(110, RulerH + totalRowsH + 8);
             _trackCanvas.Height = totalH;
 
             _trackLabels.Children.Clear();
@@ -756,7 +836,7 @@ namespace DecklinkSwitcher
                 BorderThickness = new Thickness(0, 0, 1, 1),
                 Child = new TextBlock
                 {
-                    Text = "LAYERS",
+                    Text = "LAYERS / PARAMETERS",
                     FontSize = 9,
                     FontWeight = FontWeights.Bold,
                     Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
@@ -810,76 +890,195 @@ namespace DecklinkSwitcher
             }
 
             var selEl = _getSelectedElement();
-            for (int row = 0; row < rows; row++)
+            double ry = RulerH;
+            for (int vr = 0; vr < _visualRows.Count; vr++)
             {
-                int elIdx = rows - 1 - row; // top-most layer first
+                var (elIdx, propTrack) = _visualRows[vr];
                 var el = page.Elements[elIdx];
-                double ry = RulerH + row * RowH;
                 bool isSel = el == selEl;
+                bool isSub = propTrack != null;
+                double rowH = isSub ? SubRowH : RowH;
 
-                // Left label
-                var lblBtn = new Border
+                if (!isSub)
                 {
-                    Height = RowH,
-                    Padding = new Thickness(6, 0, 4, 0),
-                    Background = new SolidColorBrush(isSel ? Color.FromRgb(30, 58, 138) : (row % 2 == 0 ? Color.FromRgb(16, 22, 34) : Color.FromRgb(13, 18, 28))),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(32, 42, 62)),
-                    BorderThickness = new Thickness(0, 0, 1, 1),
-                    Cursor = Cursors.Hand,
-                    Child = new TextBlock
+                    var animProps = GetAnimatedPropTracks(el);
+                    bool isCollapsed = _collapsedElementIds.Contains(el.Id);
+
+                    var labelDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+                    if (el.HasKeyframes)
                     {
-                        Text = el.Name, FontSize = 10, Foreground = Brushes.White,
-                        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+                        var chev = new TextBlock
+                        {
+                            Text = isCollapsed ? "▸" : "▾",
+                            Width = 13,
+                            FontSize = 10,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Cursor = Cursors.Hand,
+                            ToolTip = isCollapsed ? "Expand animated parameters" : "Collapse animated parameters"
+                        };
+                        string capturedId = el.Id;
+                        chev.MouseLeftButtonDown += (_, ev) =>
+                        {
+                            ev.Handled = true;
+                            if (_collapsedElementIds.Contains(capturedId)) _collapsedElementIds.Remove(capturedId);
+                            else _collapsedElementIds.Add(capturedId);
+                            RedrawTracks();
+                        };
+                        DockPanel.SetDock(chev, Dock.Left);
+                        labelDock.Children.Add(chev);
                     }
-                };
-                int capturedIdx = elIdx;
-                lblBtn.MouseLeftButtonDown += (_, __) => _selectElementIndex(capturedIdx);
-                _trackLabels.Children.Add(lblBtn);
 
-                // Row lane background
-                var lane = new Rectangle
-                {
-                    Width = w, Height = RowH,
-                    Fill = new SolidColorBrush(isSel ? Color.FromArgb(45, 59, 130, 246) : (row % 2 == 0 ? Color.FromRgb(16, 22, 34) : Color.FromRgb(13, 18, 28)))
-                };
-                Canvas.SetTop(lane, ry);
-                _trackCanvas.Children.Add(lane);
+                    if (el.HasKeyframes && isCollapsed && animProps.Count > 0)
+                    {
+                        var summary = new TextBlock
+                        {
+                            Text = string.Join("·", animProps),
+                            FontSize = 8.5,
+                            Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(4, 0, 0, 0)
+                        };
+                        DockPanel.SetDock(summary, Dock.Right);
+                        labelDock.Children.Add(summary);
+                    }
 
-                // Keyframe span bar & diamonds
-                if (el.HasKeyframes)
+                    labelDock.Children.Add(new TextBlock
+                    {
+                        Text = el.Name, FontSize = 10, FontWeight = isSel ? FontWeights.Bold : FontWeights.Normal,
+                        Foreground = Brushes.White,
+                        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+
+                    var lblBtn = new Border
+                    {
+                        Height = rowH,
+                        Padding = new Thickness(5, 0, 5, 0),
+                        Background = new SolidColorBrush(isSel ? Color.FromRgb(30, 58, 138) : (vr % 2 == 0 ? Color.FromRgb(16, 22, 34) : Color.FromRgb(13, 18, 28))),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(32, 42, 62)),
+                        BorderThickness = new Thickness(0, 0, 1, 1),
+                        Cursor = Cursors.Hand,
+                        Child = labelDock
+                    };
+                    int capturedIdx = elIdx;
+                    lblBtn.MouseLeftButtonDown += (_, __) => _selectElementIndex(capturedIdx);
+                    _trackLabels.Children.Add(lblBtn);
+
+                    // Element lane background
+                    var lane = new Rectangle
+                    {
+                        Width = w, Height = rowH,
+                        Fill = new SolidColorBrush(isSel ? Color.FromArgb(45, 59, 130, 246) : (vr % 2 == 0 ? Color.FromRgb(16, 22, 34) : Color.FromRgb(13, 18, 28)))
+                    };
+                    Canvas.SetTop(lane, ry);
+                    _trackCanvas.Children.Add(lane);
+
+                    // Keyframe span bar & diamonds
+                    if (el.HasKeyframes)
+                    {
+                        if (el.Keyframes.Count >= 2)
+                        {
+                            double x0 = (el.Keyframes[0].TimeMs / (double)dur) * (w - 16) + 8;
+                            double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
+                            var bar = new Rectangle
+                            {
+                                Width = Math.Max(4, x1 - x0), Height = 5, RadiusX = 2, RadiusY = 2,
+                                Fill = new SolidColorBrush(Color.FromArgb(140, 56, 189, 248))
+                            };
+                            Canvas.SetLeft(bar, x0);
+                            Canvas.SetTop(bar, ry + rowH * 0.5 - 2.5);
+                            _trackCanvas.Children.Add(bar);
+                        }
+
+                        foreach (var kf in el.Keyframes)
+                        {
+                            double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
+                            double ky = ry + rowH * 0.5;
+                            bool kfSel = kf == _selectedKf;
+                            var diamond = new Polygon
+                            {
+                                Points = new PointCollection { new Point(0, -6), new Point(6, 0), new Point(0, 6), new Point(-6, 0) },
+                                Fill = new SolidColorBrush(kfSel ? Color.FromRgb(250, 204, 21) : Color.FromRgb(56, 189, 248)),
+                                Stroke = Brushes.White,
+                                StrokeThickness = kfSel ? 1.5 : 0.8,
+                                Cursor = Cursors.SizeWE,
+                                ToolTip = FormatKfPropTooltip(kf, null)
+                            };
+                            Canvas.SetLeft(diamond, kx);
+                            Canvas.SetTop(diamond, ky);
+                            _trackCanvas.Children.Add(diamond);
+                        }
+                    }
+                }
+                else
                 {
+                    var (propLabel, accent) = GetPropTrackMeta(propTrack!);
+                    var subLbl = new Border
+                    {
+                        Height = rowH,
+                        Padding = new Thickness(16, 0, 4, 0),
+                        Background = new SolidColorBrush(Color.FromRgb(10, 14, 23)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(26, 34, 52)),
+                        BorderThickness = new Thickness(0, 0, 1, 1),
+                        Cursor = Cursors.Hand,
+                        Child = new TextBlock
+                        {
+                            Text = propLabel,
+                            FontSize = 9.2,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(accent),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        }
+                    };
+                    int capturedIdx = elIdx;
+                    subLbl.MouseLeftButtonDown += (_, __) => _selectElementIndex(capturedIdx);
+                    _trackLabels.Children.Add(subLbl);
+
+                    var subLane = new Rectangle
+                    {
+                        Width = w, Height = rowH,
+                        Fill = new SolidColorBrush(isSel ? Color.FromArgb(24, accent.R, accent.G, accent.B) : Color.FromRgb(10, 14, 23))
+                    };
+                    Canvas.SetTop(subLane, ry);
+                    _trackCanvas.Children.Add(subLane);
+
                     if (el.Keyframes.Count >= 2)
                     {
                         double x0 = (el.Keyframes[0].TimeMs / (double)dur) * (w - 16) + 8;
                         double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
-                        var bar = new Rectangle
+                        var subBar = new Rectangle
                         {
-                            Width = Math.Max(4, x1 - x0), Height = 5, RadiusX = 2, RadiusY = 2,
-                            Fill = new SolidColorBrush(Color.FromArgb(140, 56, 189, 248))
+                            Width = Math.Max(4, x1 - x0), Height = 2.5, RadiusX = 1, RadiusY = 1,
+                            Fill = new SolidColorBrush(Color.FromArgb(130, accent.R, accent.G, accent.B))
                         };
-                        Canvas.SetLeft(bar, x0);
-                        Canvas.SetTop(bar, ry + RowH * 0.5 - 2.5);
-                        _trackCanvas.Children.Add(bar);
+                        Canvas.SetLeft(subBar, x0);
+                        Canvas.SetTop(subBar, ry + rowH * 0.5 - 1.25);
+                        _trackCanvas.Children.Add(subBar);
                     }
 
                     foreach (var kf in el.Keyframes)
                     {
                         double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
-                        double ky = ry + RowH * 0.5;
+                        double ky = ry + rowH * 0.5;
                         bool kfSel = kf == _selectedKf;
                         var diamond = new Polygon
                         {
-                            Points = new PointCollection { new Point(0, -6), new Point(6, 0), new Point(0, 6), new Point(-6, 0) },
-                            Fill = new SolidColorBrush(kfSel ? Color.FromRgb(250, 204, 21) : Color.FromRgb(56, 189, 248)),
+                            Points = new PointCollection { new Point(0, -4.5), new Point(4.5, 0), new Point(0, 4.5), new Point(-4.5, 0) },
+                            Fill = new SolidColorBrush(kfSel ? Color.FromRgb(250, 204, 21) : accent),
                             Stroke = Brushes.White,
-                            StrokeThickness = kfSel ? 1.5 : 0.8,
-                            Cursor = Cursors.SizeWE
+                            StrokeThickness = kfSel ? 1.3 : 0.6,
+                            Cursor = Cursors.SizeWE,
+                            ToolTip = FormatKfPropTooltip(kf, propTrack)
                         };
                         Canvas.SetLeft(diamond, kx);
                         Canvas.SetTop(diamond, ky);
                         _trackCanvas.Children.Add(diamond);
                     }
                 }
+
+                ry += rowH;
             }
 
             // Red Playhead needle
@@ -931,11 +1130,11 @@ namespace DecklinkSwitcher
                 }
             }
 
-            // Check if user clicked a keyframe diamond
-            if (pt.Y >= RulerH)
+            // Check if user clicked a keyframe diamond (works on both main element row & parameter sub-rows)
+            int hitVisualRow = HitTestVisualRow(pt.Y);
+            if (hitVisualRow >= 0)
             {
-                int row = (int)((pt.Y - RulerH) / RowH);
-                int elIdx = page.Elements.Count - 1 - row;
+                int elIdx = _visualRows[hitVisualRow].ElementIdx;
                 if (elIdx >= 0 && elIdx < page.Elements.Count)
                 {
                     var el = page.Elements[elIdx];
@@ -1044,8 +1243,9 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            int row = (int)((pt.Y - RulerH) / RowH);
-            int elIdx = page.Elements.Count - 1 - row;
+            int hitVisualRow = HitTestVisualRow(pt.Y);
+            if (hitVisualRow < 0) return;
+            int elIdx = _visualRows[hitVisualRow].ElementIdx;
             if (elIdx < 0 || elIdx >= page.Elements.Count) return;
 
             var el = page.Elements[elIdx];
