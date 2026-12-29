@@ -46,7 +46,15 @@ namespace DecklinkSwitcher
             public bool AutoDuckUnderMic { get; set; } = true;
         }
 
-        private static string StateFilePath => Path.Combine(AppContext.BaseDirectory, "bgm_playlist.json");
+        private static string StateFilePath
+        {
+            get
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DecklinkSwitcher");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return Path.Combine(dir, "bgm_playlist.json");
+            }
+        }
 
         public BgmPlayerEngine()
         {
@@ -80,8 +88,15 @@ namespace DecklinkSwitcher
         {
             try
             {
-                if (!File.Exists(StateFilePath)) return;
-                string json = File.ReadAllText(StateFilePath);
+                string path = StateFilePath;
+                // Migrate legacy file from bin folder if present
+                string legacyPath = Path.Combine(AppContext.BaseDirectory, "bgm_playlist.json");
+                if (!File.Exists(path) && File.Exists(legacyPath))
+                {
+                    try { File.Copy(legacyPath, path, overwrite: false); File.Delete(legacyPath); } catch { }
+                }
+                if (!File.Exists(path)) return;
+                string json = File.ReadAllText(path);
                 var state = JsonSerializer.Deserialize<BgmPersistedState>(json);
                 if (state == null) return;
 
