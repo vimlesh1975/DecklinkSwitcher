@@ -341,6 +341,15 @@ namespace DecklinkSwitcher
             Refresh();
         }
 
+        public void PausePlayback()
+        {
+            if (!_isPlaying) return;
+            _isPlaying = false;
+            _playTimer.Stop();
+            _btnPlay.Content = "▶ Play";
+            _btnPlay.Background = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+        }
+
         public void StopPlayback()
         {
             _isPlaying = false;

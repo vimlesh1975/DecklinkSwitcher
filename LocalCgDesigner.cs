@@ -111,6 +111,7 @@ namespace DecklinkSwitcher
         // Drag / resize / marquee state
         private bool _isDragging;
         private bool _isResizing;
+        private bool _didDragMove;
         private bool _isMarqueeSelecting;
         private System.Windows.Point _dragStart;
         private System.Windows.Point _marqueeStart;
@@ -589,6 +590,16 @@ namespace DecklinkSwitcher
             _overlayCanvas.MouseMove += Canvas_MouseMove;
             _overlayCanvas.MouseLeftButtonUp += Canvas_MouseUp;
             _overlayCanvas.MouseRightButtonUp += Canvas_MouseRightButtonUp;
+            _overlayCanvas.LostMouseCapture += (_, __) =>
+            {
+                _isDragging = false;
+                _isResizing = false;
+                _didDragMove = false;
+                _isMarqueeSelecting = false;
+                _snapGuideX = null;
+                _snapGuideY = null;
+                _dragOrigins.Clear();
+            };
             _stage.Children.Add(_imgLiveBg);
             _stage.Children.Add(_imgRollerTestBack);
             _stage.Children.Add(_imgRender);
@@ -1429,14 +1440,14 @@ namespace DecklinkSwitcher
             RefreshAll(false);
         }
 
-        private (double X, double Y, double W, double H, double Rot) GetDisplayedGeometry(CgElement el)
+        private (double X, double Y, double W, double H, double Rot, double Opacity) GetDisplayedGeometry(CgElement el)
         {
             if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
             {
                 var pose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
-                return (pose.X, pose.Y, pose.W, pose.H, pose.RotationDeg);
+                return (pose.X, pose.Y, pose.W, pose.H, pose.RotationDeg, pose.Opacity);
             }
-            return (el.X, el.Y, el.W, el.H, el.RotationDeg);
+            return (el.X, el.Y, el.W, el.H, el.RotationDeg, el.Opacity);
         }
 
         private static (double X, double Y) RotatePointAround(double px, double py, double cx, double cy, double deg)
@@ -1531,7 +1542,7 @@ namespace DecklinkSwitcher
             foreach (int idx in _selectedIndices)
             {
                 var el = CurrentPage.Elements[idx];
-                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(el);
+                var (ex, ey, ew, eh, erot, _) = GetDisplayedGeometry(el);
                 double rx = ex * Scale;
                 double ry = ey * Scale;
                 double rw = Math.Max(8, ew * Scale);
@@ -1575,7 +1586,7 @@ namespace DecklinkSwitcher
             }
             else if (SelectedElement is CgElement single)
             {
-                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(single);
+                var (ex, ey, ew, eh, erot, _) = GetDisplayedGeometry(single);
                 double rx = ex * Scale;
                 double ry = ey * Scale;
                 double rw = Math.Max(8, ew * Scale);
@@ -1664,19 +1675,23 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseDown(object sender, MouseButtonEventArgs e)
         {
+            if (_timelinePanel != null && _timelinePanel.IsPlaying)
+                _timelinePanel.PausePlayback();
+
             var pt = e.GetPosition(_overlayCanvas);
             bool toggleMod = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
+            _didDragMove = false;
 
             // Check resize handle when a single element is selected
             if (_selectedIndices.Count <= 1 && SelectedElement is CgElement sel)
             {
-                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(sel);
+                var (ex, ey, ew, eh, erot, _) = GetDisplayedGeometry(sel);
                 double rx = ex * Scale;
                 double ry = ey * Scale;
                 double rw = Math.Max(8, ew * Scale);
                 double rh = Math.Max(8, eh * Scale);
                 var (hx, hy) = RotatePointAround(rx + rw, ry + rh, rx + rw * 0.5, ry + rh * 0.5, erot);
-                if (Math.Abs(pt.X - hx) <= 10 && Math.Abs(pt.Y - hy) <= 10)
+                if (Math.Abs(pt.X - hx) <= 12 && Math.Abs(pt.Y - hy) <= 12)
                 {
                     _isResizing = true;
                     _dragStart = pt;
@@ -1686,20 +1701,27 @@ namespace DecklinkSwitcher
                 }
             }
 
-            // Hit-test topmost visible element (using displayed timeline pose when scrubbed)
+            // Hit-test topmost visible element (using displayed timeline pose when scrubbed).
+            // Pass 1: exact bounds (skipping elements faded to near-zero opacity).
+            // Pass 2: 10px tolerance pad for thin lines/bars/rotated edges.
             double px1080 = pt.X / Scale;
             double py1080 = pt.Y / Scale;
             int hit = -1;
-            for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
+            for (int pass = 0; pass < 2 && hit < 0; pass++)
             {
-                var el = CurrentPage.Elements[i];
-                if (!el.Visible) continue;
-                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(el);
-                var (lx, ly) = RotatePointAround(px1080, py1080, ex + ew * 0.5, ey + eh * 0.5, -erot);
-                if (lx >= ex && lx <= ex + ew && ly >= ey && ly <= ey + eh)
+                double pad = pass == 0 ? 0.0 : 12.0;
+                for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
                 {
-                    hit = i;
-                    break;
+                    var el = CurrentPage.Elements[i];
+                    if (!el.Visible) continue;
+                    var (ex, ey, ew, eh, erot, eop) = GetDisplayedGeometry(el);
+                    if (pass == 0 && eop <= 0.02) continue;
+                    var (lx, ly) = RotatePointAround(px1080, py1080, ex + ew * 0.5, ey + eh * 0.5, -erot);
+                    if (lx >= ex - pad && lx <= ex + ew + pad && ly >= ey - pad && ly <= ey + eh + pad)
+                    {
+                        hit = i;
+                        break;
+                    }
                 }
             }
 
@@ -1711,7 +1733,7 @@ namespace DecklinkSwitcher
                 foreach (int idx in _selectedIndices)
                 {
                     if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
-                    var (ex, ey, ew, eh, _) = GetDisplayedGeometry(CurrentPage.Elements[idx]);
+                    var (ex, ey, ew, eh, _, _) = GetDisplayedGeometry(CurrentPage.Elements[idx]);
                     if (ex < minX) minX = ex;
                     if (ey < minY) minY = ey;
                     if (ex + ew > maxX) maxX = ex + ew;
@@ -1799,7 +1821,7 @@ namespace DecklinkSwitcher
                     if (idx >= 0 && idx < CurrentPage.Elements.Count)
                     {
                         var el = CurrentPage.Elements[idx];
-                        var (ex, ey, _, _, _) = GetDisplayedGeometry(el);
+                        var (ex, ey, _, _, _, _) = GetDisplayedGeometry(el);
                         _dragOrigins.Add((idx, ex, ey));
                     }
                 }
@@ -1855,7 +1877,7 @@ namespace DecklinkSwitcher
                 {
                     var el = CurrentPage.Elements[i];
                     if (!el.Visible) continue;
-                    var (ex, ey, ew, eh, _) = GetDisplayedGeometry(el);
+                    var (ex, ey, ew, eh, _, _) = GetDisplayedGeometry(el);
                     bool overlaps = ex < rx2 && (ex + ew) > rx1 && ey < ry2 && (ey + eh) > ry1;
                     if (overlaps) _selectedIndices.Add(i);
                 }
@@ -1866,6 +1888,9 @@ namespace DecklinkSwitcher
 
             double dx = (pt.X - _dragStart.X) / Scale;
             double dy = (pt.Y - _dragStart.Y) / Scale;
+            if (Math.Abs(pt.X - _dragStart.X) < 1.5 && Math.Abs(pt.Y - _dragStart.Y) < 1.5 && !_didDragMove)
+                return;
+            _didDragMove = true;
 
             if (_isDragging)
             {
@@ -2021,14 +2046,23 @@ namespace DecklinkSwitcher
                 return;
             }
             if (!_isDragging && !_isResizing) return;
+            bool moved = _didDragMove;
             _isDragging = false;
             _isResizing = false;
+            _didDragMove = false;
             _snapGuideX = null;
             _snapGuideY = null;
             _dragOrigins.Clear();
             _overlayCanvas.ReleaseMouseCapture();
-            _timelinePanel?.RecordAutoKeyIfEnabled(SelectedElement);
-            RefreshAll(true);
+            if (moved)
+            {
+                _timelinePanel?.RecordAutoKeyIfEnabled(SelectedElement);
+                RefreshAll(true);
+            }
+            else
+            {
+                RefreshAll(false);
+            }
         }
 
         private static ListBoxItem? FindLayerListBoxItem(DependencyObject? dep)
