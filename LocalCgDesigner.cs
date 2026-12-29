@@ -645,6 +645,7 @@ namespace DecklinkSwitcher
                     _timelineScrubMs = scrubMs;
                     SyncInspectorFromTimelineScrub();
                     QueueFastPreviewRender();
+                    RedrawSelectionOverlay();
                 },
                 () =>
                 {
@@ -1428,6 +1429,27 @@ namespace DecklinkSwitcher
             RefreshAll(false);
         }
 
+        private (double X, double Y, double W, double H, double Rot) GetDisplayedGeometry(CgElement el)
+        {
+            if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+            {
+                var pose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
+                return (pose.X, pose.Y, pose.W, pose.H, pose.RotationDeg);
+            }
+            return (el.X, el.Y, el.W, el.H, el.RotationDeg);
+        }
+
+        private static (double X, double Y) RotatePointAround(double px, double py, double cx, double cy, double deg)
+        {
+            if (Math.Abs(deg) <= 0.05) return (px, py);
+            double rad = deg * Math.PI / 180.0;
+            double cos = Math.Cos(rad);
+            double sin = Math.Sin(rad);
+            double dx = px - cx;
+            double dy = py - cy;
+            return (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
+        }
+
         private void RedrawSelectionOverlay()
         {
             _overlayCanvas.Children.Clear();
@@ -1509,10 +1531,11 @@ namespace DecklinkSwitcher
             foreach (int idx in _selectedIndices)
             {
                 var el = CurrentPage.Elements[idx];
-                double rx = el.X * Scale;
-                double ry = el.Y * Scale;
-                double rw = Math.Max(8, el.W * Scale);
-                double rh = Math.Max(8, el.H * Scale);
+                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(el);
+                double rx = ex * Scale;
+                double ry = ey * Scale;
+                double rw = Math.Max(8, ew * Scale);
+                double rh = Math.Max(8, eh * Scale);
 
                 if (rx < minX) minX = rx;
                 if (ry < minY) minY = ry;
@@ -1527,8 +1550,8 @@ namespace DecklinkSwitcher
                     StrokeDashArray = new DoubleCollection { 4, 2 },
                     IsHitTestVisible = false
                 };
-                if (Math.Abs(el.RotationDeg) > 0.05)
-                    selRect.RenderTransform = new RotateTransform(el.RotationDeg, rw * 0.5, rh * 0.5);
+                if (Math.Abs(erot) > 0.05)
+                    selRect.RenderTransform = new RotateTransform(erot, rw * 0.5, rh * 0.5);
                 Canvas.SetLeft(selRect, rx);
                 Canvas.SetTop(selRect, ry);
                 _overlayCanvas.Children.Add(selRect);
@@ -1552,10 +1575,12 @@ namespace DecklinkSwitcher
             }
             else if (SelectedElement is CgElement single)
             {
-                double rx = single.X * Scale;
-                double ry = single.Y * Scale;
-                double rw = Math.Max(8, single.W * Scale);
-                double rh = Math.Max(8, single.H * Scale);
+                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(single);
+                double rx = ex * Scale;
+                double ry = ey * Scale;
+                double rw = Math.Max(8, ew * Scale);
+                double rh = Math.Max(8, eh * Scale);
+                var (hx, hy) = RotatePointAround(rx + rw, ry + rh, rx + rw * 0.5, ry + rh * 0.5, erot);
                 var handle = new System.Windows.Shapes.Rectangle
                 {
                     Width = 10, Height = 10,
@@ -1564,8 +1589,8 @@ namespace DecklinkSwitcher
                     StrokeThickness = 1,
                     IsHitTestVisible = false
                 };
-                Canvas.SetLeft(handle, rx + rw - 5);
-                Canvas.SetTop(handle, ry + rh - 5);
+                Canvas.SetLeft(handle, hx - 5);
+                Canvas.SetTop(handle, hy - 5);
                 _overlayCanvas.Children.Add(handle);
             }
 
@@ -1645,19 +1670,23 @@ namespace DecklinkSwitcher
             // Check resize handle when a single element is selected
             if (_selectedIndices.Count <= 1 && SelectedElement is CgElement sel)
             {
-                double hx = (sel.X + sel.W) * Scale;
-                double hy = (sel.Y + sel.H) * Scale;
+                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(sel);
+                double rx = ex * Scale;
+                double ry = ey * Scale;
+                double rw = Math.Max(8, ew * Scale);
+                double rh = Math.Max(8, eh * Scale);
+                var (hx, hy) = RotatePointAround(rx + rw, ry + rh, rx + rw * 0.5, ry + rh * 0.5, erot);
                 if (Math.Abs(pt.X - hx) <= 10 && Math.Abs(pt.Y - hy) <= 10)
                 {
                     _isResizing = true;
                     _dragStart = pt;
-                    _origW = sel.W; _origH = sel.H;
+                    _origW = ew; _origH = eh;
                     _overlayCanvas.CaptureMouse();
                     return;
                 }
             }
 
-            // Hit-test topmost visible element
+            // Hit-test topmost visible element (using displayed timeline pose when scrubbed)
             double px1080 = pt.X / Scale;
             double py1080 = pt.Y / Scale;
             int hit = -1;
@@ -1665,7 +1694,9 @@ namespace DecklinkSwitcher
             {
                 var el = CurrentPage.Elements[i];
                 if (!el.Visible) continue;
-                if (px1080 >= el.X && px1080 <= el.X + el.W && py1080 >= el.Y && py1080 <= el.Y + el.H)
+                var (ex, ey, ew, eh, erot) = GetDisplayedGeometry(el);
+                var (lx, ly) = RotatePointAround(px1080, py1080, ex + ew * 0.5, ey + eh * 0.5, -erot);
+                if (lx >= ex && lx <= ex + ew && ly >= ey && ly <= ey + eh)
                 {
                     hit = i;
                     break;
@@ -1680,11 +1711,11 @@ namespace DecklinkSwitcher
                 foreach (int idx in _selectedIndices)
                 {
                     if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
-                    var el = CurrentPage.Elements[idx];
-                    if (el.X < minX) minX = el.X;
-                    if (el.Y < minY) minY = el.Y;
-                    if (el.X + el.W > maxX) maxX = el.X + el.W;
-                    if (el.Y + el.H > maxY) maxY = el.Y + el.H;
+                    var (ex, ey, ew, eh, _) = GetDisplayedGeometry(CurrentPage.Elements[idx]);
+                    if (ex < minX) minX = ex;
+                    if (ey < minY) minY = ey;
+                    if (ex + ew > maxX) maxX = ex + ew;
+                    if (ey + eh > maxY) maxY = ey + eh;
                 }
                 if ((hit >= 0 && _selectedIndices.Contains(hit)) ||
                     (px1080 >= minX && px1080 <= maxX && py1080 >= minY && py1080 <= maxY))
@@ -1768,7 +1799,8 @@ namespace DecklinkSwitcher
                     if (idx >= 0 && idx < CurrentPage.Elements.Count)
                     {
                         var el = CurrentPage.Elements[idx];
-                        _dragOrigins.Add((idx, el.X, el.Y));
+                        var (ex, ey, _, _, _) = GetDisplayedGeometry(el);
+                        _dragOrigins.Add((idx, ex, ey));
                     }
                 }
                 _overlayCanvas.CaptureMouse();
@@ -1823,7 +1855,8 @@ namespace DecklinkSwitcher
                 {
                     var el = CurrentPage.Elements[i];
                     if (!el.Visible) continue;
-                    bool overlaps = el.X < rx2 && (el.X + el.W) > rx1 && el.Y < ry2 && (el.Y + el.H) > ry1;
+                    var (ex, ey, ew, eh, _) = GetDisplayedGeometry(el);
+                    bool overlaps = ex < rx2 && (ex + ew) > rx1 && ey < ry2 && (ey + eh) > ry1;
                     if (overlaps) _selectedIndices.Add(i);
                 }
                 _selectedElementIdx = _selectedIndices.Count > 0 ? _selectedIndices.OrderByDescending(i => i).First() : -1;
@@ -1916,14 +1949,34 @@ namespace DecklinkSwitcher
                 {
                     if (idx < 0 || idx >= CurrentPage.Elements.Count) continue;
                     var el = CurrentPage.Elements[idx];
+                    if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+                    {
+                        var curPose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
+                        el.W = curPose.W;
+                        el.H = curPose.H;
+                        el.RotationDeg = curPose.RotationDeg;
+                        el.Opacity = curPose.Opacity;
+                    }
                     el.X = Math.Round(Math.Clamp(ox + snapDx, -el.W + 20, maxDesignW - 20));
                     el.Y = Math.Round(Math.Clamp(oy + snapDy, -el.H + 20, maxDesignH - 20));
+                    if (_timelineScrubMs.HasValue && el.HasKeyframes)
+                        _timelinePanel?.RecordAutoKeyIfEnabled(el);
                 }
             }
             else if (_isResizing && SelectedElement is CgElement el)
             {
+                if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+                {
+                    var curPose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
+                    el.X = curPose.X;
+                    el.Y = curPose.Y;
+                    el.RotationDeg = curPose.RotationDeg;
+                    el.Opacity = curPose.Opacity;
+                }
                 el.W = Math.Round(Math.Clamp(_origW + dx, 20, EffectiveDesignWidth));
                 el.H = Math.Round(Math.Clamp(_origH + dy, 16, EffectiveDesignHeight));
+                if (_timelineScrubMs.HasValue && el.HasKeyframes)
+                    _timelinePanel?.RecordAutoKeyIfEnabled(el);
             }
 
             RenderCanvasPreview();
