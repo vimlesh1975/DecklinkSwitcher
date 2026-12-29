@@ -720,11 +720,21 @@ namespace DecklinkSwitcher
                     System.Windows.Media.Imaging.BitmapSource[] slidePreviews;
                     int ox = 0, oy = 0, bw = 0, bh = 0;
 
+                    var renderEl = el;
+                    if (el.HasKeyframes)
+                    {
+                        renderEl = el.Clone();
+                        renderEl.RotationDeg = 0;
+                        renderEl.Opacity = 1.0;
+                    }
+                    double layerBaseRot = el.HasKeyframes ? 0.0 : el.RotationDeg;
+                    double layerBaseOp = el.HasKeyframes ? 1.0 : Math.Max(0.05, el.Opacity);
+
                     if (animGif != null && animGif.Frames.Length > 1)
                     {
                         anyLoop = true;
                         // Bake frame 0 immediately on UI thread (<3ms), then bake remaining frames on background thread
-                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(el, null, page, gifFrameIndex: 0);
+                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(renderEl, null, page, gifFrameIndex: 0);
                         PreparedLogoOverlay ov0;
                         System.Windows.Media.Imaging.BitmapSource pv0;
                         using (ebmp0)
@@ -757,11 +767,11 @@ namespace DecklinkSwitcher
                             BaseY = el.Y,
                             BaseW = Math.Max(8.0, el.W),
                             BaseH = Math.Max(8.0, el.H),
-                            BaseRotationDeg = el.RotationDeg,
-                            BaseOpacity = Math.Max(0.05, el.Opacity)
+                            BaseRotationDeg = layerBaseRot,
+                            BaseOpacity = layerBaseOp
                         };
                         elemLayers.Add(elemLayer);
-                        pendingGifBakes.Add((elemLayer, el.Clone(), animGif, ov0, pv0));
+                        pendingGifBakes.Add((elemLayer, renderEl.Clone(), animGif, ov0, pv0));
                         continue;
                     }
                     else if (el.HasFlare)
@@ -771,7 +781,7 @@ namespace DecklinkSwitcher
                             ? el.GetTextSlides()[0]
                             : null;
                         // Frame 0 = clean resting frame (no flare) baked immediately (<3ms)
-                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page, flarePhaseOverride: -1.0);
+                        var (ebmp0, eox0, eoy0) = LocalCgRenderer.RenderSingleElementTight(renderEl, txtOverride, page, flarePhaseOverride: -1.0);
                         PreparedLogoOverlay ov0;
                         System.Windows.Media.Imaging.BitmapSource pv0;
                         using (ebmp0)
@@ -801,11 +811,11 @@ namespace DecklinkSwitcher
                             BaseY = el.Y,
                             BaseW = Math.Max(8.0, el.W),
                             BaseH = Math.Max(8.0, el.H),
-                            BaseRotationDeg = el.RotationDeg,
-                            BaseOpacity = Math.Max(0.05, el.Opacity)
+                            BaseRotationDeg = layerBaseRot,
+                            BaseOpacity = layerBaseOp
                         };
                         elemLayers.Add(elemLayer);
-                        pendingFlareBakes.Add((elemLayer, el.Clone(), txtOverride, ov0, pv0));
+                        pendingFlareBakes.Add((elemLayer, renderEl.Clone(), txtOverride, ov0, pv0));
                         continue;
                     }
                     else
@@ -820,7 +830,7 @@ namespace DecklinkSwitcher
                         for (int si = 0; si < slides.Length; si++)
                         {
                             string? txtOverride = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase) ? slides[si] : null;
-                            var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(el, txtOverride, page);
+                            var (ebmp, eox, eoy) = LocalCgRenderer.RenderSingleElementTight(renderEl, txtOverride, page);
                             using (ebmp)
                             {
                                 ox = eox; oy = eoy; bw = ebmp.Width; bh = ebmp.Height;
@@ -851,8 +861,8 @@ namespace DecklinkSwitcher
                         BaseY = el.Y,
                         BaseW = Math.Max(8.0, el.W),
                         BaseH = Math.Max(8.0, el.H),
-                        BaseRotationDeg = el.RotationDeg,
-                        BaseOpacity = Math.Max(0.05, el.Opacity)
+                        BaseRotationDeg = layerBaseRot,
+                        BaseOpacity = layerBaseOp
                     });
                 }
                 layer.Elements = elemLayers.ToArray();
