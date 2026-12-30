@@ -323,9 +323,12 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="CG / LOGO OVERLAYS" FontSize="10.5" Foreground="{DynamicResource TextDim}" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                <Button Name="BtnCollapseCgLogoTabs" Grid.Column="1" Content="◂" Width="22" Height="18" Padding="0" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Click="BtnToggleCgLogoTabs_Click" Cursor="Hand" Focusable="False"/>
+                                <Button Name="BtnDskLayerOrder" Grid.Column="1" Content="⇅ Order" Height="18" Padding="5,0" FontSize="9.5" FontWeight="Bold" Background="#1E293B" Foreground="#7DD3FC" BorderBrush="#38BDF8" BorderThickness="1" Click="BtnDskLayerOrder_Click" Cursor="Hand" Focusable="False" ToolTip="Change DSK overlay stacking priority (Top = Front)"/>
+                                <Button Name="BtnCollapseCgLogoTabs" Grid.Column="3" Content="◂" Width="22" Height="18" Padding="0" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource ControlBorder}" Click="BtnToggleCgLogoTabs_Click" Cursor="Hand" Focusable="False"/>
                             </Grid>
                     <TabControl Name="TabCgLogoOverlays" Width="264" SelectedIndex="3" SelectionChanged="TabCgLogoOverlays_SelectionChanged" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Top">
                         <TabControl.Template>
@@ -951,16 +954,20 @@
                                                 <ProgressBar Name="AudioOutputL" Orientation="Vertical" Minimum="0" Maximum="100" Width="10" Height="202" Margin="0,0,6,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>
                                                 <Viewbox Width="360" Height="202" Stretch="Uniform">
                                                     <Grid Name="PgmPreviewGrid" Width="480" Height="270" ClipToBounds="True" MouseLeftButtonDown="PgmPreviewGrid_MouseLeftButtonDown" Cursor="Hand" ToolTip="Double-click to toggle Fullscreen Preview (F11)">
-                                                        <Image Name="PreviewOutput" Stretch="Uniform" Height="270" Width="480"/>
-                                                        <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                        <Image Name="PreviewOutput" Stretch="Uniform" Height="270" Width="480" Panel.ZIndex="0"/>
+                                                        <Canvas Name="PgmPipCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewPipOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
+                                                        <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewOmtOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewFillKeyDskOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                        <Canvas Name="PgmLogoCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                        </Canvas>
                                                         <Grid Name="PreviewLocalCgContainer" Height="270" Width="480" IsHitTestVisible="False" ClipToBounds="True"/>
-                                                        <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                        <Canvas Name="PgmWidgetsCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewClockOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -972,13 +979,9 @@
                                                             <Image Name="PreviewCaptionsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewLiveOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             <Image Name="PreviewLocationOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewTelestratorOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
-                                                        <Canvas Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
-                                                            <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
-                                                        </Canvas>
-                                                        <Rectangle Name="PgmFtbBlackOverlay" Fill="Black" Opacity="0" IsHitTestVisible="False"/>
+                                                        <Image Name="PreviewTelestratorOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        <Rectangle Name="PgmFtbBlackOverlay" Fill="Black" Opacity="0" IsHitTestVisible="False" Panel.ZIndex="999"/>
                                                     </Grid>
                                                 </Viewbox>
                                                 <ProgressBar Name="AudioOutputR" Orientation="Vertical" Minimum="0" Maximum="100" Width="10" Height="202" Margin="6,0,0,0" Foreground="#00e676" Background="{DynamicResource PanelBg}"/>

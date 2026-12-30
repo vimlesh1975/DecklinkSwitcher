@@ -5009,123 +5009,81 @@ namespace DecklinkSwitcher
                 ProgramCompositor.ApplySpotlightZoomUyvy(uyvyBuffer);
             }
 
-            if (IsPipOverlayEnabled)
+            var layerOrder = DskLayerOrderManager.CurrentOrder;
+            for (int li = 0; li < layerOrder.Length; li++)
             {
-                BlendPipOverlayUyvy(uyvyBuffer);
-            }
-            if (VisualizerEngine.IsEnabled)
-            {
-                VisualizerEngine.BlendOntoUyvy1080(uyvyBuffer);
-            }
-
-            if (IsNdiOverlayEnabled)
-            {
-                var ndiOv = CurrentNdiOverlay;
-                if (ndiOv != null)
+                switch (layerOrder[li])
                 {
-                    BlendPreparedRegionUyvy(uyvyBuffer, ndiOv.StartX, ndiOv.StartY, ndiOv.Width, ndiOv.Height, ndiOv.Y, ndiOv.U, ndiOv.V, ndiOv.A, NdiOverlayOpacityPercent);
+                    case "PiP":
+                        if (IsPipOverlayEnabled) BlendPipOverlayUyvy(uyvyBuffer);
+                        break;
+                    case "Visualizer":
+                        if (VisualizerEngine.IsEnabled) VisualizerEngine.BlendOntoUyvy1080(uyvyBuffer);
+                        break;
+                    case "NdiCg":
+                        if (IsNdiOverlayEnabled)
+                        {
+                            var ndiOv = CurrentNdiOverlay;
+                            if (ndiOv != null)
+                                BlendPreparedRegionUyvy(uyvyBuffer, ndiOv.StartX, ndiOv.StartY, ndiOv.Width, ndiOv.Height, ndiOv.Y, ndiOv.U, ndiOv.V, ndiOv.A, NdiOverlayOpacityPercent);
+                        }
+                        break;
+                    case "OmtCg":
+                        if (IsOmtOverlayEnabled)
+                        {
+                            var omtOv = CurrentOmtOverlay;
+                            if (omtOv != null)
+                                BlendPreparedRegionUyvy(uyvyBuffer, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
+                        }
+                        break;
+                    case "HtmlCg":
+                        if (IsHtmlOverlayEnabled)
+                        {
+                            var htmlOv = CurrentHtmlOverlay;
+                            if (htmlOv != null)
+                                BlendPreparedRegionUyvy(uyvyBuffer, htmlOv.StartX, htmlOv.StartY, htmlOv.Width, htmlOv.Height, htmlOv.Y, htmlOv.U, htmlOv.V, htmlOv.A, HtmlOverlayOpacityPercent);
+                        }
+                        break;
+                    case "FillKey":
+                        if (FillKeyDskEngine.IsActiveOrAnimating()) BlendFillKeyDskUyvy(uyvyBuffer);
+                        break;
+                    case "Logo":
+                        if (IsLogoOverlayEnabled)
+                        {
+                            var ov = GetActiveLogoOverlay();
+                            if (ov != null && ov.Width > 0 && ov.Height > 0)
+                            {
+                                int startX = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
+                                int startY = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
+                                BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                            }
+                        }
+                        break;
+                    case "LocalCg":
+                        if (IsLocalCgActiveOrAnimating()) BlendLocalCgAnimatedUyvy(uyvyBuffer);
+                        break;
+                    case "Widgets":
+                        if (IsBreakingNewsEnabled) BlendBreakingNewsUyvy(uyvyBuffer);
+                        if (IsTickerOverlayEnabled) BlendTickerUyvy(uyvyBuffer);
+                        if (IsClockOverlayEnabled) BlendClockOverlayUyvy(uyvyBuffer);
+                        if (IsLowerThirdOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
+                        if (IsScoreboardOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
+                        if (IsLiveOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
+                        if (IsLocationOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
+                        if (IsCaptionsOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentCaptionsPill, 50.0, CaptionsYPercent);
+                        if (IsQrOverlayEnabled && _currentQrPill != null)
+                        {
+                            int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                            int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                            BlendPreparedRegionUyvy(uyvyBuffer, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+                        }
+                        if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsUyvy(uyvyBuffer);
+                        if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterUyvy(uyvyBuffer);
+                        break;
+                    case "Telestrator":
+                        if (Telestrator.IsEnabled) Telestrator.BlendOntoUyvy1080(uyvyBuffer);
+                        break;
                 }
-            }
-
-            if (IsOmtOverlayEnabled)
-            {
-                var omtOv = CurrentOmtOverlay;
-                if (omtOv != null)
-                {
-                    BlendPreparedRegionUyvy(uyvyBuffer, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
-                }
-            }
-
-            if (IsHtmlOverlayEnabled)
-            {
-                var htmlOv = CurrentHtmlOverlay;
-                if (htmlOv != null)
-                {
-                    BlendPreparedRegionUyvy(uyvyBuffer, htmlOv.StartX, htmlOv.StartY, htmlOv.Width, htmlOv.Height, htmlOv.Y, htmlOv.U, htmlOv.V, htmlOv.A, HtmlOverlayOpacityPercent);
-                }
-            }
-
-            if (FillKeyDskEngine.IsActiveOrAnimating())
-            {
-                BlendFillKeyDskUyvy(uyvyBuffer);
-            }
-
-            if (IsLogoOverlayEnabled)
-            {
-                var ov = GetActiveLogoOverlay();
-                if (ov != null && ov.Width > 0 && ov.Height > 0)
-                {
-                    int startX = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
-                    int startY = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
-                    BlendPreparedRegionUyvy(uyvyBuffer, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
-                }
-            }
-
-            if (IsLocalCgActiveOrAnimating())
-            {
-                BlendLocalCgAnimatedUyvy(uyvyBuffer);
-            }
-
-            if (IsBreakingNewsEnabled)
-            {
-                BlendBreakingNewsUyvy(uyvyBuffer);
-            }
-
-            if (IsTickerOverlayEnabled)
-            {
-                BlendTickerUyvy(uyvyBuffer);
-            }
-
-            if (IsClockOverlayEnabled)
-            {
-                BlendClockOverlayUyvy(uyvyBuffer);
-            }
-
-            if (IsLowerThirdOverlayEnabled)
-            {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
-            }
-
-            if (IsScoreboardOverlayEnabled)
-            {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
-            }
-
-            if (IsLiveOverlayEnabled)
-            {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
-            }
-
-            if (IsLocationOverlayEnabled)
-            {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
-            }
-
-            if (IsCaptionsOverlayEnabled)
-            {
-                BlendPositionedPillUyvy(uyvyBuffer, _currentCaptionsPill, 50.0, CaptionsYPercent);
-            }
-
-            if (IsQrOverlayEnabled && _currentQrPill != null)
-            {
-                int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
-                int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
-                BlendPreparedRegionUyvy(uyvyBuffer, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
-            }
-
-            if (IsCreditsOverlayEnabled)
-            {
-                ProgramCompositor.BlendCreditsUyvy(uyvyBuffer);
-            }
-
-            if (TeleprompterState.ShowOnPgm)
-            {
-                ProgramCompositor.BlendTeleprompterUyvy(uyvyBuffer);
-            }
-
-            if (Telestrator.IsEnabled)
-            {
-                Telestrator.BlendOntoUyvy1080(uyvyBuffer);
             }
 
             if (ColorGradeEngine.PgmAfterDsk && ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey))
@@ -5153,63 +5111,79 @@ namespace DecklinkSwitcher
 
         internal static unsafe void CompositeActiveOverlaysOntoBgra(byte* bgraPtr)
         {
-            if (VisualizerEngine.IsEnabled)
+            var layerOrder = DskLayerOrderManager.CurrentOrder;
+            for (int li = 0; li < layerOrder.Length; li++)
             {
-                VisualizerEngine.BlendOntoBgra1080(bgraPtr);
-            }
-            if (IsNdiOverlayEnabled)
-            {
-                var ndiOv = CurrentNdiOverlay;
-                if (ndiOv != null)
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, ndiOv.StartX, ndiOv.StartY, ndiOv.Width, ndiOv.Height, ndiOv.Y, ndiOv.U, ndiOv.V, ndiOv.A, NdiOverlayOpacityPercent);
-            }
-            if (IsOmtOverlayEnabled)
-            {
-                var omtOv = CurrentOmtOverlay;
-                if (omtOv != null)
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
-            }
-            if (IsHtmlOverlayEnabled)
-            {
-                var htmlOv = CurrentHtmlOverlay;
-                if (htmlOv != null)
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, htmlOv.StartX, htmlOv.StartY, htmlOv.Width, htmlOv.Height, htmlOv.Y, htmlOv.U, htmlOv.V, htmlOv.A, HtmlOverlayOpacityPercent);
-            }
-            if (FillKeyDskEngine.IsActiveOrAnimating())
-            {
-                BlendFillKeyDskBgra(bgraPtr);
-            }
-            if (IsLogoOverlayEnabled)
-            {
-                var ov = GetActiveLogoOverlay();
-                if (ov != null && ov.Width > 0 && ov.Height > 0)
+                switch (layerOrder[li])
                 {
-                    int startX = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
-                    int startY = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                    case "Visualizer":
+                        if (VisualizerEngine.IsEnabled) VisualizerEngine.BlendOntoBgra1080(bgraPtr);
+                        break;
+                    case "NdiCg":
+                        if (IsNdiOverlayEnabled)
+                        {
+                            var ndiOv = CurrentNdiOverlay;
+                            if (ndiOv != null)
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, ndiOv.StartX, ndiOv.StartY, ndiOv.Width, ndiOv.Height, ndiOv.Y, ndiOv.U, ndiOv.V, ndiOv.A, NdiOverlayOpacityPercent);
+                        }
+                        break;
+                    case "OmtCg":
+                        if (IsOmtOverlayEnabled)
+                        {
+                            var omtOv = CurrentOmtOverlay;
+                            if (omtOv != null)
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
+                        }
+                        break;
+                    case "HtmlCg":
+                        if (IsHtmlOverlayEnabled)
+                        {
+                            var htmlOv = CurrentHtmlOverlay;
+                            if (htmlOv != null)
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, htmlOv.StartX, htmlOv.StartY, htmlOv.Width, htmlOv.Height, htmlOv.Y, htmlOv.U, htmlOv.V, htmlOv.A, HtmlOverlayOpacityPercent);
+                        }
+                        break;
+                    case "FillKey":
+                        if (FillKeyDskEngine.IsActiveOrAnimating()) BlendFillKeyDskBgra(bgraPtr);
+                        break;
+                    case "Logo":
+                        if (IsLogoOverlayEnabled)
+                        {
+                            var ov = GetActiveLogoOverlay();
+                            if (ov != null && ov.Width > 0 && ov.Height > 0)
+                            {
+                                int startX = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
+                                int startY = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, startX, startY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                            }
+                        }
+                        break;
+                    case "LocalCg":
+                        if (IsLocalCgActiveOrAnimating()) BlendLocalCgAnimatedBgra(bgraPtr);
+                        break;
+                    case "Widgets":
+                        if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);
+                        if (IsTickerOverlayEnabled) BlendTickerBgra(bgraPtr);
+                        if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
+                        if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
+                        if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
+                        if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
+                        if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
+                        if (IsCaptionsOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentCaptionsPill, 50.0, CaptionsYPercent);
+                        if (IsQrOverlayEnabled && _currentQrPill != null)
+                        {
+                            int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                            int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                            ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+                        }
+                        if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+                        if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterBgra(bgraPtr);
+                        break;
+                    case "Telestrator":
+                        if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
+                        break;
                 }
             }
-            if (IsLocalCgActiveOrAnimating())
-            {
-                BlendLocalCgAnimatedBgra(bgraPtr);
-            }
-            if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);
-            if (IsTickerOverlayEnabled) BlendTickerBgra(bgraPtr);
-            if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
-            if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
-            if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
-            if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
-            if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
-            if (IsCaptionsOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentCaptionsPill, 50.0, CaptionsYPercent);
-            if (IsQrOverlayEnabled && _currentQrPill != null)
-            {
-                int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
-                int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
-                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
-            }
-            if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsBgra(bgraPtr);
-            if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterBgra(bgraPtr);
-            if (Telestrator.IsEnabled) Telestrator.BlendOntoBgra1080(bgraPtr);
         }
 
         public static void RenderOverlaysBgra1080(IntPtr destBgra) => ProgramCompositor.RenderOverlaysBgra1080(destBgra);
@@ -8651,71 +8625,89 @@ namespace DecklinkSwitcher
 
             fixed (byte* bgraPtr = _pvwDskBgra1080)
             {
-                if (StageIn("Ndi") && CurrentNdiOverlay != null)
+                var layerOrder = DskLayerOrderManager.CurrentOrder;
+                for (int li = 0; li < layerOrder.Length; li++)
                 {
-                    var o = CurrentNdiOverlay;
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, NdiOverlayOpacityPercent);
-                }
-                if (StageIn("Omt") && CurrentOmtOverlay != null)
-                {
-                    var o = CurrentOmtOverlay;
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, OmtOverlayOpacityPercent);
-                }
-                if (StageIn("Html") && CurrentHtmlOverlay != null)
-                {
-                    var o = CurrentHtmlOverlay;
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, HtmlOverlayOpacityPercent);
-                }
-                if (StageIn("FillKey"))
-                {
-                    BlendFillKeyDskBgra(bgraPtr, fadeOverride: 1.0);
-                }
-                if (StageIn("Logo"))
-                {
-                    var ov = GetActiveLogoOverlay();
-                    if (ov != null && ov.Width > 0 && ov.Height > 0)
+                    switch (layerOrder[li])
                     {
-                        int sx = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
-                        int sy = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
-                        ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, sx, sy, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                        case "NdiCg":
+                            if (StageIn("Ndi") && CurrentNdiOverlay != null)
+                            {
+                                var o = CurrentNdiOverlay;
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, NdiOverlayOpacityPercent);
+                            }
+                            break;
+                        case "OmtCg":
+                            if (StageIn("Omt") && CurrentOmtOverlay != null)
+                            {
+                                var o = CurrentOmtOverlay;
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, OmtOverlayOpacityPercent);
+                            }
+                            break;
+                        case "HtmlCg":
+                            if (StageIn("Html") && CurrentHtmlOverlay != null)
+                            {
+                                var o = CurrentHtmlOverlay;
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, HtmlOverlayOpacityPercent);
+                            }
+                            break;
+                        case "FillKey":
+                            if (StageIn("FillKey")) BlendFillKeyDskBgra(bgraPtr, fadeOverride: 1.0);
+                            break;
+                        case "Logo":
+                            if (StageIn("Logo"))
+                            {
+                                var ov = GetActiveLogoOverlay();
+                                if (ov != null && ov.Width > 0 && ov.Height > 0)
+                                {
+                                    int sx = (int)Math.Round((1920 - ov.Width) * (Math.Clamp(LogoXPercent, 0.0, 100.0) / 100.0));
+                                    int sy = (int)Math.Round((1080 - ov.Height) * (Math.Clamp(LogoYPercent, 0.0, 100.0) / 100.0));
+                                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, sx, sy, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LogoOpacityPercent);
+                                }
+                            }
+                            break;
+                        case "LocalCg":
+                            foreach (var pageId in _pvwStagedLocalCgPageIds)
+                            {
+                                if (IsLocalCgPageOnAir(pageId)) continue;
+                                if (!_localCgLayersById.TryGetValue(pageId, out var layer)) continue;
+                                var elems = layer.Elements;
+                                if (elems != null && elems.Length > 0)
+                                {
+                                    foreach (var el in elems)
+                                    {
+                                        if (el.SlideOverlays == null || el.SlideOverlays.Length == 0) continue;
+                                        var ov = el.SlideOverlays[0];
+                                        if (ov != null && ov.Width > 0 && ov.Height > 0)
+                                            ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, el.OriginX, el.OriginY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
+                                    }
+                                }
+                                else if (layer.Overlay != null && layer.Overlay.Width > 0 && layer.Overlay.Height > 0)
+                                {
+                                    var ov = layer.Overlay;
+                                    int h = Math.Min(1080, ov.Height);
+                                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, ov.Width, h, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
+                                }
+                            }
+                            break;
+                        case "Widgets":
+                            if (StageIn("Breaking")) BlendBreakingNewsBgra(bgraPtr);
+                            if (StageIn("Ticker")) BlendTickerBgra(bgraPtr);
+                            if (StageIn("Clock")) BlendClockOverlayBgra(bgraPtr);
+                            if (StageIn("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+                            if (StageIn("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+                            if (StageIn("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
+                            if (StageIn("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+                            if (StageIn("Qr") && _currentQrPill != null)
+                            {
+                                int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
+                                int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
+                            }
+                            if (StageIn("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+                            break;
                     }
                 }
-                foreach (var pageId in _pvwStagedLocalCgPageIds)
-                {
-                    if (IsLocalCgPageOnAir(pageId)) continue;
-                    if (!_localCgLayersById.TryGetValue(pageId, out var layer)) continue;
-                    var elems = layer.Elements;
-                    if (elems != null && elems.Length > 0)
-                    {
-                        foreach (var el in elems)
-                        {
-                            if (el.SlideOverlays == null || el.SlideOverlays.Length == 0) continue;
-                            var ov = el.SlideOverlays[0];
-                            if (ov != null && ov.Width > 0 && ov.Height > 0)
-                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, el.OriginX, el.OriginY, ov.Width, ov.Height, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
-                        }
-                    }
-                    else if (layer.Overlay != null && layer.Overlay.Width > 0 && layer.Overlay.Height > 0)
-                    {
-                        var ov = layer.Overlay;
-                        int h = Math.Min(1080, ov.Height);
-                        ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, 0, 0, ov.Width, h, ov.Y, ov.U, ov.V, ov.A, LocalCgOpacityPercent);
-                    }
-                }
-                if (StageIn("Breaking")) BlendBreakingNewsBgra(bgraPtr);
-                if (StageIn("Ticker")) BlendTickerBgra(bgraPtr);
-                if (StageIn("Clock")) BlendClockOverlayBgra(bgraPtr);
-                if (StageIn("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
-                if (StageIn("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
-                if (StageIn("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
-                if (StageIn("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
-                if (StageIn("Qr") && _currentQrPill != null)
-                {
-                    int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
-                    int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
-                    ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
-                }
-                if (StageIn("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
 
                 // Downsample 1920x1080 -> 480x270 (4x4 stride) into WriteableBitmap
                 _pvwDskBgra480 ??= new byte[480 * 270 * 4];
@@ -8744,6 +8736,72 @@ namespace DecklinkSwitcher
         private byte[]? _draftDskBgra1080;
         private byte[]? _draftDskBgra480;
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpDraftDsk480;
+
+        // ==================== DSK LAYER ORDER / PRIORITY CONTROL ====================
+        private DskLayerOrderWindow? _dskLayerOrderWindow;
+
+        private bool IsDskLayerGroupLive(string key) => key switch
+        {
+            "PiP" => IsPipOverlayEnabled,
+            "Visualizer" => VisualizerEngine.IsEnabled,
+            "NdiCg" => IsNdiOverlayEnabled,
+            "OmtCg" => IsOmtOverlayEnabled,
+            "HtmlCg" => IsHtmlOverlayEnabled,
+            "FillKey" => FillKeyDskEngine.TargetOn,
+            "Logo" => IsLogoOverlayEnabled,
+            "LocalCg" => IsLocalCgActiveOrAnimating(),
+            "Widgets" => IsBreakingNewsEnabled || IsTickerOverlayEnabled || IsClockOverlayEnabled ||
+                         IsLowerThirdOverlayEnabled || IsScoreboardOverlayEnabled || IsLiveOverlayEnabled ||
+                         IsLocationOverlayEnabled || IsCaptionsOverlayEnabled || IsQrOverlayEnabled ||
+                         IsCreditsOverlayEnabled || TeleprompterState.ShowOnPgm,
+            "Telestrator" => Telestrator.IsEnabled,
+            _ => false
+        };
+
+        internal void ApplyDskLayerOrderToPgmPreview()
+        {
+            var order = DskLayerOrderManager.CurrentOrder;
+            for (int i = 0; i < order.Length; i++)
+            {
+                int z = 10 + i * 10;
+                UIElement? target = order[i] switch
+                {
+                    "PiP" => PgmPipCanvas,
+                    "Visualizer" => PreviewVisualizerOverlay,
+                    "NdiCg" => PreviewNdiOverlay,
+                    "OmtCg" => PreviewOmtOverlay,
+                    "HtmlCg" => PreviewHtmlOverlay,
+                    "FillKey" => PreviewFillKeyDskOverlay,
+                    "Logo" => PgmLogoCanvas,
+                    "LocalCg" => PreviewLocalCgContainer,
+                    "Widgets" => PgmWidgetsCanvas,
+                    "Telestrator" => PreviewTelestratorOverlay,
+                    _ => null
+                };
+                if (target != null) System.Windows.Controls.Panel.SetZIndex(target, z);
+            }
+        }
+
+        private void BtnDskLayerOrder_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (_dskLayerOrderWindow != null)
+            {
+                _dskLayerOrderWindow.Activate();
+                return;
+            }
+            _dskLayerOrderWindow = new DskLayerOrderWindow(
+                this,
+                IsDskLayerGroupLive,
+                () =>
+                {
+                    ApplyDskLayerOrderToPgmPreview();
+                    RenderPvwDskOverlayPreview();
+                    SaveCurrentSettings();
+                });
+            _dskLayerOrderWindow.Closed += (_, __) => _dskLayerOrderWindow = null;
+            _dskLayerOrderWindow.Show();
+        }
 
         internal bool IsDskKeyOnAir(string dskKey) => dskKey switch
         {

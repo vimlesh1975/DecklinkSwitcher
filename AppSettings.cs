@@ -78,6 +78,7 @@ namespace DecklinkSwitcher
         public double FillKeyDskClip { get; set; } = 0.0;
         public double FillKeyDskGain { get; set; } = 0.0;
         public double FillKeyDskOpacity { get; set; } = 100.0;
+        public System.Collections.Generic.List<string> DskLayerOrder { get; set; } = new();
         public bool RecordCleanFeed { get; set; } = false;
         public bool NdiCleanFeed { get; set; } = false;
         public bool OmtCleanFeed { get; set; } = false;

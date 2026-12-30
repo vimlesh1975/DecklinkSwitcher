@@ -929,6 +929,7 @@ namespace DecklinkSwitcher
                     settings.LogoFilePath = _logoFilePath ?? "";
                     settings.LogoOverlayEnabled = IsLogoOverlayEnabled;
                     SaveFillKeyDskSettings(settings);
+                    settings.DskLayerOrder = new System.Collections.Generic.List<string>(DskLayerOrderManager.CurrentOrder);
                     if (CmbLogoPosition?.SelectedItem is ComboBoxItem logoPosItem)
                         settings.LogoPositionPreset = logoPosItem.Content?.ToString() ?? "Top-Right";
                     if (SldLogoSize != null) settings.LogoSizePercent = SldLogoSize.Value;
@@ -2029,6 +2030,8 @@ namespace DecklinkSwitcher
                 CompositeSceneCompositor.ActiveSpeakerGlowEnabled = settings.ActiveSpeakerGlowEnabled;
                 InitializeLocalCg();
                 LoadFillKeyDskSettings(settings);
+                DskLayerOrderManager.SetOrder(settings.DskLayerOrder);
+                ApplyDskLayerOrderToPgmPreview();
                 if (ChkDeckLinkFillKey != null) ChkDeckLinkFillKey.IsChecked = settings.DeckLinkFillKeyMode;
                 if (ChkNdiFillKey != null) ChkNdiFillKey.IsChecked = settings.NdiFillKeyMode;
                 if (ChkRecCleanFeed != null) ChkRecCleanFeed.IsChecked = settings.RecordCleanFeed;
