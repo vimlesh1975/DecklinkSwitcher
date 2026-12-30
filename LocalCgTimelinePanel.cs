@@ -55,6 +55,10 @@ namespace DecklinkSwitcher
         private bool _draggingPlayhead;
         private bool _draggingKf;
         private bool _draggingHold;
+        private bool _draggingSpan;
+        private CgElement? _dragSpanElement;
+        private double _dragSpanStartMs;
+        private List<(CgKeyframe Kf, int OrigTimeMs)> _dragSpanOrigTimes = new();
         private bool _draggingResize;
         private double _resizeStartY;
         private double _resizeStartH;
@@ -1084,11 +1088,15 @@ namespace DecklinkSwitcher
                             double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
                             var bar = new Rectangle
                             {
-                                Width = Math.Max(4, x1 - x0), Height = 5, RadiusX = 2, RadiusY = 2,
-                                Fill = new SolidColorBrush(Color.FromArgb(140, 56, 189, 248))
+                                Width = Math.Max(4, x1 - x0), Height = 9, RadiusX = 3, RadiusY = 3,
+                                Fill = new SolidColorBrush(isSel ? Color.FromArgb(185, 56, 189, 248) : Color.FromArgb(135, 56, 189, 248)),
+                                Stroke = new SolidColorBrush(Color.FromArgb(160, 186, 230, 253)),
+                                StrokeThickness = 0.8,
+                                Cursor = Cursors.SizeAll,
+                                ToolTip = $"Drag left/right to shift all keyframes on '{el.Name}'"
                             };
                             Canvas.SetLeft(bar, x0);
-                            Canvas.SetTop(bar, ry + rowH * 0.5 - 2.5);
+                            Canvas.SetTop(bar, ry + rowH * 0.5 - 4.5);
                             _trackCanvas.Children.Add(bar);
                         }
 
@@ -1195,11 +1203,13 @@ namespace DecklinkSwitcher
                         double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
                         var subBar = new Rectangle
                         {
-                            Width = Math.Max(4, x1 - x0), Height = 2.5, RadiusX = 1, RadiusY = 1,
-                            Fill = new SolidColorBrush(Color.FromArgb(130, accent.R, accent.G, accent.B))
+                            Width = Math.Max(4, x1 - x0), Height = 5, RadiusX = 2, RadiusY = 2,
+                            Fill = new SolidColorBrush(Color.FromArgb(150, accent.R, accent.G, accent.B)),
+                            Cursor = Cursors.SizeAll,
+                            ToolTip = $"Drag left/right to shift all keyframes on '{el.Name}'"
                         };
                         Canvas.SetLeft(subBar, x0);
-                        Canvas.SetTop(subBar, ry + rowH * 0.5 - 1.25);
+                        Canvas.SetTop(subBar, ry + rowH * 0.5 - 2.5);
                         _trackCanvas.Children.Add(subBar);
                     }
 
@@ -1303,6 +1313,23 @@ namespace DecklinkSwitcher
                         }
                     }
                     _selectedKf = null;
+
+                    // If user clicked anywhere along this element's keyframe span bar, drag-shift the entire track!
+                    if (el.HasKeyframes && el.Keyframes.Count >= 2)
+                    {
+                        double x0 = (el.Keyframes[0].TimeMs / (double)dur) * (w - 16) + 8;
+                        double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
+                        if (pt.X >= x0 - 4 && pt.X <= x1 + 4)
+                        {
+                            _draggingSpan = true;
+                            _dragSpanElement = el;
+                            _dragSpanStartMs = XToMs(pt.X);
+                            _dragSpanOrigTimes = el.Keyframes.Select(k => (k, k.TimeMs)).ToList();
+                            _trackCanvas.CaptureMouse();
+                            RedrawTracks();
+                            return;
+                        }
+                    }
                 }
             }
 
@@ -1313,12 +1340,37 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf && !_draggingHold) return;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingSpan) return;
             var pt = e.GetPosition(_trackCanvas);
             double ms = XToMs(pt.X);
             double snapStep = _btnSnap.IsChecked == true ? 50.0 : 10.0;
 
-            if (_draggingHold)
+            if (_draggingSpan && _dragSpanElement != null && _dragSpanOrigTimes.Count > 0)
+            {
+                int minOrig = _dragSpanOrigTimes.Min(x => x.OrigTimeMs);
+                int rawDelta = (int)(Math.Round((ms - _dragSpanStartMs) / snapStep) * snapStep);
+                int clampedDelta = Math.Max(-minOrig, rawDelta); // never shift earliest keyframe below 0ms
+                var page = _getPage();
+                int maxT = page.TimelineDurationMs;
+                foreach (var (kf, origT) in _dragSpanOrigTimes)
+                {
+                    int nextT = Math.Clamp(origT + clampedDelta, 0, 60000);
+                    kf.TimeMs = nextT;
+                    if (nextT > maxT) maxT = nextT;
+                }
+                if (maxT > page.TimelineDurationMs)
+                {
+                    page.TimelineDurationMs = Math.Min(60000, maxT);
+                    _updatingControls = true;
+                    _txtDuration.Text = page.TimelineDurationMs.ToString();
+                    _updatingControls = false;
+                }
+                _dragSpanElement.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+                _onScrubTimeMs(_playheadMs);
+                UpdateHeaderSummary();
+                RedrawTracks();
+            }
+            else if (_draggingHold)
             {
                 var page = _getPage();
                 int dur = Math.Max(500, page.TimelineDurationMs);
@@ -1343,11 +1395,14 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf && !_draggingHold) return;
-            bool mutated = _draggingKf || _draggingHold;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingSpan) return;
+            bool mutated = _draggingKf || _draggingHold || _draggingSpan;
             _draggingPlayhead = false;
             _draggingKf = false;
             _draggingHold = false;
+            _draggingSpan = false;
+            _dragSpanElement = null;
+            _dragSpanOrigTimes.Clear();
             _trackCanvas.ReleaseMouseCapture();
             if (mutated) _onKeyframesMutated();
         }
