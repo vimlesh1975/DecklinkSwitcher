@@ -1566,6 +1566,12 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (_isDrawingShape)
+            {
+                DrawShapeModeOverlay();
+                return;
+            }
+
             // Ensure _selectedIndices stays in sync with _selectedElementIdx
             _selectedIndices.RemoveWhere(i => i < 0 || i >= CurrentPage.Elements.Count);
             if (_selectedIndices.Count == 0 && _selectedElementIdx >= 0 && _selectedElementIdx < CurrentPage.Elements.Count)
@@ -1691,11 +1697,7 @@ namespace DecklinkSwitcher
                 }
             }
 
-            if (_isDrawingShape)
-            {
-                DrawShapeModeOverlay();
-            }
-            else if (_isEditingPolygonPoints && SelectedElement is CgElement polyEl && polyEl.Kind == "Polygon")
+            if (_isEditingPolygonPoints && SelectedElement is CgElement polyEl && polyEl.Kind == "Polygon")
             {
                 DrawEditPolygonPointsOverlay(polyEl);
             }
