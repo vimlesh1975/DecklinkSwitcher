@@ -833,9 +833,27 @@ namespace DecklinkSwitcher
 
         private void ShowMotionPresetMenu(Button anchor)
         {
+            var page = _getPage();
             var el = _getSelectedElement();
-            if (el == null) return;
-            var cm = new ContextMenu();
+            if (el == null && page.Elements.Count > 0)
+            {
+                _selectElementIndex(page.Elements.Count - 1);
+                el = _getSelectedElement() ?? page.Elements[^1];
+            }
+
+            var cm = new ContextMenu
+            {
+                PlacementTarget = anchor,
+                Placement = PlacementMode.Bottom
+            };
+
+            if (el == null)
+            {
+                cm.Items.Add(new MenuItem { Header = "(Add an element to the page first)", IsEnabled = false });
+                cm.IsOpen = true;
+                return;
+            }
+
             void AddPreset(string label, Action apply)
             {
                 var mi = new MenuItem { Header = label };
@@ -851,7 +869,6 @@ namespace DecklinkSwitcher
             AddPreset("🔁 Slide In → Pulse Loop → Slide Out", () => ApplyMotionPreset(el, "SlidePulseHoldOut"));
             AddPreset("💓 Breathing Pulse Loop", () => ApplyMotionPreset(el, "PulseLoop"));
 
-            cm.PlacementTarget = anchor;
             cm.IsOpen = true;
         }
 
