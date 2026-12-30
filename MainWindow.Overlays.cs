@@ -7756,6 +7756,7 @@ namespace DecklinkSwitcher
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskKeyMon;
         private byte[]? _fillKeyDskKeyMonBgra;
         private bool _updatingFillKeyDskUi;
+        private bool _fillKeyPvwUseAuto;
 
         private static readonly object _fillKeyHwLock = new();
         private static volatile DeckLinkDevice? _dedicatedFillDevice;
@@ -7787,14 +7788,14 @@ namespace DecklinkSwitcher
             FillKeyDskEngine.BlendOntoUyvy1080(uyvyBuffer, fillBuf, keyBuf);
         }
 
-        private static unsafe void BlendFillKeyDskBgra(byte* bgraPtr)
+        private static unsafe void BlendFillKeyDskBgra(byte* bgraPtr, double? fadeOverride = null)
         {
             string fillSrc = FillKeyDskEngine.FillSource;
             if (string.IsNullOrWhiteSpace(fillSrc)) return;
             byte[]? fillBuf = ResolveFillKeyBuffer(fillSrc, isKey: false);
             if (fillBuf == null) return;
             byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
-            FillKeyDskEngine.BlendOntoBgra1080(bgraPtr, fillBuf, keyBuf);
+            FillKeyDskEngine.BlendOntoBgra1080(bgraPtr, fillBuf, keyBuf, fadeOverride);
         }
 
         internal static void StopFillKeyDskDedicatedDevices()
@@ -8174,6 +8175,12 @@ namespace DecklinkSwitcher
                 MessageBox.Show(this, "Select a Fill input source first (e.g. DeckLink In 3).", "Fill + Key DSK", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            if (_isDskPvwMode)
+            {
+                _fillKeyPvwUseAuto = false;
+                TogglePvwStagedDsk("FillKey");
+                return;
+            }
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
             FillKeyDskEngine.SetCut(!FillKeyDskEngine.TargetOn);
             SyncCompositeSourceFlags();
@@ -8188,6 +8195,12 @@ namespace DecklinkSwitcher
             if (!FillKeyDskEngine.TargetOn && string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource))
             {
                 MessageBox.Show(this, "Select a Fill input source first (e.g. DeckLink In 3).", "Fill + Key DSK", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (_isDskPvwMode)
+            {
+                _fillKeyPvwUseAuto = true;
+                TogglePvwStagedDsk("FillKey");
                 return;
             }
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
@@ -8505,6 +8518,15 @@ namespace DecklinkSwitcher
                     case "Live": SetLiveOverlayActiveState(!IsLiveOverlayEnabled); break;
                     case "Location": SetLocationOverlayActiveState(!IsLocationOverlayEnabled); break;
                     case "Credits": SetCreditsOverlayActiveState(!IsCreditsOverlayEnabled); break;
+                    case "FillKey":
+                        CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+                        if (_fillKeyPvwUseAuto) FillKeyDskEngine.TriggerAutoFade(!FillKeyDskEngine.TargetOn);
+                        else FillKeyDskEngine.SetCut(!FillKeyDskEngine.TargetOn);
+                        SyncCompositeSourceFlags();
+                        EnsureTickerPreviewTimer();
+                        UpdateFillKeyDskUi();
+                        UpdateFillKeyDskPreviewElement();
+                        break;
                 }
             }
             foreach (var pageId in cgIds)
@@ -8582,6 +8604,18 @@ namespace DecklinkSwitcher
             StyleBtn(BtnToggleLive, "Live", IsLiveOverlayEnabled, "LIVE: ON", "LIVE: OFF", "LIVE");
             StyleBtn(BtnToggleLocation, "Location", IsLocationOverlayEnabled, "LOC: ON", "LOC: OFF", "LOC");
             StyleBtn(BtnToggleCredits, "Credits", IsCreditsOverlayEnabled, "CREDITS: ON", "CREDITS: OFF", "CRED");
+            if (BtnFillKeyDskCut != null)
+            {
+                if (_pvwStagedDsks.Contains("FillKey"))
+                {
+                    BtnFillKeyDskCut.Content = FillKeyDskEngine.TargetOn ? "OUT: F+K" : "PVW: F+K";
+                    BtnFillKeyDskCut.Background = FillKeyDskEngine.TargetOn ? pvwOutBrush : pvwInBrush;
+                }
+                else
+                {
+                    UpdateFillKeyDskUi();
+                }
+            }
 
             if (BtnToggleLocalCg != null && _localCgPages.Count > 0)
             {
@@ -8631,6 +8665,10 @@ namespace DecklinkSwitcher
                 {
                     var o = CurrentHtmlOverlay;
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, HtmlOverlayOpacityPercent);
+                }
+                if (StageIn("FillKey"))
+                {
+                    BlendFillKeyDskBgra(bgraPtr, fadeOverride: 1.0);
                 }
                 if (StageIn("Logo"))
                 {
@@ -8723,6 +8761,7 @@ namespace DecklinkSwitcher
             "Live" => IsLiveOverlayEnabled,
             "Location" => IsLocationOverlayEnabled,
             "Credits" => IsCreditsOverlayEnabled,
+            "FillKey" => FillKeyDskEngine.TargetOn,
             "Pip" => IsPipOverlayEnabled,
             _ => false
         };

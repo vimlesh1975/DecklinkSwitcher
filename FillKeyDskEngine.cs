@@ -175,12 +175,12 @@ namespace DecklinkSwitcher
         }
 
         /// <summary>
-        /// Blends live 1920x1080 UYVY Fill + Key onto a 1920x1080 BGRA PGM buffer (zero allocations).
+        /// Blends live 1920x1080 UYVY Fill + Key onto a 1920x1080 BGRA buffer (PGM or transparent PVW DSK canvas).
         /// </summary>
-        public static unsafe void BlendOntoBgra1080(byte* dstBgra, byte[]? fillUyvy, byte[]? keyUyvy)
+        public static unsafe void BlendOntoBgra1080(byte* dstBgra, byte[]? fillUyvy, byte[]? keyUyvy, double? fadeOverride = null)
         {
             if (dstBgra == null || fillUyvy == null || fillUyvy.Length < 1920 * 1080 * 2) return;
-            double fade = GetFadeFactor();
+            double fade = fadeOverride ?? GetFadeFactor();
             if (fade <= 0.001) return;
             int opScale = (int)Math.Round(Math.Clamp(OpacityPercent, 0.0, 100.0) * fade * 2.55);
             if (opScale <= 0) return;
@@ -230,6 +230,8 @@ namespace DecklinkSwitcher
                                 dstBgra[di + 1] = (byte)((dstBgra[di + 1] * invA + fgG * a0) / 255);
                                 dstBgra[di + 2] = (byte)((dstBgra[di + 2] * invA + fgR * a0) / 255);
                             }
+                            int dstA0 = dstBgra[di + 3];
+                            dstBgra[di + 3] = (byte)(dstA0 == 255 ? 255 : Math.Min(255, dstA0 + (((255 - dstA0) * a0 + 127) / 255)));
                         }
                     }
 
@@ -255,6 +257,8 @@ namespace DecklinkSwitcher
                                 dstBgra[di + 5] = (byte)((dstBgra[di + 5] * invA + fgG * a1) / 255);
                                 dstBgra[di + 6] = (byte)((dstBgra[di + 6] * invA + fgR * a1) / 255);
                             }
+                            int dstA1 = dstBgra[di + 7];
+                            dstBgra[di + 7] = (byte)(dstA1 == 255 ? 255 : Math.Min(255, dstA1 + (((255 - dstA1) * a1 + 127) / 255)));
                         }
                     }
                 }
