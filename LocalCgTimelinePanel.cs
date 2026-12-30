@@ -51,6 +51,7 @@ namespace DecklinkSwitcher
 
         private CgElement? _selectedKfElement;
         private CgKeyframe? _selectedKf;
+        private (string ElementId, string PropTrack)? _selectedPropTrack;
         private bool _draggingPlayhead;
         private bool _draggingKf;
         private bool _draggingHold;
@@ -94,6 +95,17 @@ namespace DecklinkSwitcher
             CornerRadius = new CornerRadius(6);
             Padding = new Thickness(6, 4, 6, 4);
             Margin = new Thickness(0, 6, 0, 0);
+
+            Focusable = true;
+            PreviewKeyDown += (_, e) =>
+            {
+                if ((e.Key == Key.Delete || e.Key == Key.Back) && _selectedPropTrack.HasValue)
+                {
+                    if (Keyboard.FocusedElement is TextBox) return;
+                    DeleteSelectedPropTrack();
+                    e.Handled = true;
+                }
+            };
 
             var stack = new StackPanel();
 
@@ -500,8 +512,76 @@ namespace DecklinkSwitcher
             Refresh();
         }
 
+        private void DeleteSelectedPropTrack()
+        {
+            if (!_selectedPropTrack.HasValue) return;
+            var (elId, prop) = _selectedPropTrack.Value;
+            var page = _getPage();
+            var el = page.Elements.FirstOrDefault(e => string.Equals(e.Id, elId, StringComparison.OrdinalIgnoreCase));
+            if (el != null)
+                ClearPropTrackAnimation(el, prop);
+        }
+
+        private void ClearPropTrackAnimation(CgElement el, string propTrack)
+        {
+            if (el.Keyframes == null || el.Keyframes.Count == 0) return;
+            var page = _getPage();
+
+            // Flatten this parameter across all keyframes to the element's static/base value
+            foreach (var k in el.Keyframes)
+            {
+                switch (propTrack)
+                {
+                    case "Pos":
+                        k.X = Math.Round(el.X, 1);
+                        k.Y = Math.Round(el.Y, 1);
+                        break;
+                    case "Size":
+                        k.W = Math.Round(Math.Max(8.0, el.W), 1);
+                        k.H = Math.Round(Math.Max(8.0, el.H), 1);
+                        break;
+                    case "Rot":
+                        k.RotationDeg = Math.Round(el.RotationDeg, 1);
+                        break;
+                    case "Op":
+                        k.Opacity = Math.Clamp(el.Opacity, 0.0, 1.0);
+                        break;
+                }
+            }
+
+            // If no remaining parameters actually vary across keyframes, clear keyframes cleanly
+            if (el.Keyframes.Count >= 2)
+            {
+                var k0 = el.Keyframes[0];
+                bool anyVary = el.Keyframes.Any(k =>
+                    Math.Abs(k.X - k0.X) > 0.2 ||
+                    Math.Abs(k.Y - k0.Y) > 0.2 ||
+                    Math.Abs(k.W - k0.W) > 0.2 ||
+                    Math.Abs(k.H - k0.H) > 0.2 ||
+                    Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1 ||
+                    Math.Abs(k.Opacity - k0.Opacity) > 0.01);
+                if (!anyVary)
+                {
+                    el.Keyframes.Clear();
+                    if (_selectedKfElement == el) _selectedKf = null;
+                }
+            }
+
+            if (_selectedPropTrack.HasValue && _selectedPropTrack.Value.ElementId == el.Id && _selectedPropTrack.Value.PropTrack == propTrack)
+                _selectedPropTrack = null;
+
+            if (!page.HasTimeline) StopPlayback();
+            _onKeyframesMutated();
+            Refresh();
+        }
+
         private void DeleteSelectedKeyframe()
         {
+            if (_selectedKf == null && _selectedPropTrack.HasValue)
+            {
+                DeleteSelectedPropTrack();
+                return;
+            }
             var page = _getPage();
             if (_selectedKfElement != null && _selectedKf != null)
             {
@@ -978,7 +1058,12 @@ namespace DecklinkSwitcher
                         Child = labelDock
                     };
                     int capturedIdx = elIdx;
-                    lblBtn.MouseLeftButtonDown += (_, __) => _selectElementIndex(capturedIdx);
+                    lblBtn.MouseLeftButtonDown += (_, __) =>
+                    {
+                        _selectedPropTrack = null;
+                        _selectElementIndex(capturedIdx);
+                        RedrawTracks();
+                    };
                     _trackLabels.Children.Add(lblBtn);
 
                     // Element lane background
@@ -1030,32 +1115,76 @@ namespace DecklinkSwitcher
                 else
                 {
                     var (propLabel, accent) = GetPropTrackMeta(propTrack!);
+                    bool isPropSel = _selectedPropTrack.HasValue &&
+                                     string.Equals(_selectedPropTrack.Value.ElementId, el.Id, StringComparison.OrdinalIgnoreCase) &&
+                                     string.Equals(_selectedPropTrack.Value.PropTrack, propTrack, StringComparison.OrdinalIgnoreCase);
+
+                    var subDock = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+                    var btnDelProp = new Button
+                    {
+                        Content = "✕",
+                        Width = 15,
+                        Height = 14,
+                        Padding = new Thickness(0),
+                        FontSize = 8.5,
+                        FontWeight = FontWeights.Bold,
+                        Background = new SolidColorBrush(isPropSel ? Color.FromRgb(185, 28, 28) : Color.FromRgb(30, 41, 59)),
+                        Foreground = Brushes.White,
+                        BorderThickness = new Thickness(0),
+                        Cursor = Cursors.Hand,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        ToolTip = $"Delete {propLabel.Replace("↳ ", "")} animation (keeps other parameters animated)"
+                    };
+                    var capturedElForDel = el;
+                    string capturedPropForDel = propTrack!;
+                    btnDelProp.Click += (_, ev) =>
+                    {
+                        ev.Handled = true;
+                        ClearPropTrackAnimation(capturedElForDel, capturedPropForDel);
+                    };
+                    DockPanel.SetDock(btnDelProp, Dock.Right);
+                    subDock.Children.Add(btnDelProp);
+
+                    subDock.Children.Add(new TextBlock
+                    {
+                        Text = propLabel,
+                        FontSize = 9.2,
+                        FontWeight = isPropSel ? FontWeights.Bold : FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(isPropSel ? Colors.White : accent),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+
                     var subLbl = new Border
                     {
                         Height = rowH,
-                        Padding = new Thickness(16, 0, 4, 0),
-                        Background = new SolidColorBrush(Color.FromRgb(10, 14, 23)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(26, 34, 52)),
-                        BorderThickness = new Thickness(0, 0, 1, 1),
+                        Padding = new Thickness(14, 0, 3, 0),
+                        Background = new SolidColorBrush(isPropSel ? Color.FromArgb(95, accent.R, accent.G, accent.B) : Color.FromRgb(10, 14, 23)),
+                        BorderBrush = new SolidColorBrush(isPropSel ? accent : Color.FromRgb(26, 34, 52)),
+                        BorderThickness = new Thickness(isPropSel ? 2 : 0, 0, 1, 1),
                         Cursor = Cursors.Hand,
-                        Child = new TextBlock
-                        {
-                            Text = propLabel,
-                            FontSize = 9.2,
-                            FontWeight = FontWeights.SemiBold,
-                            Foreground = new SolidColorBrush(accent),
-                            VerticalAlignment = VerticalAlignment.Center,
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        }
+                        ToolTip = "Click to select this parameter sub-track (press Delete or click ✕ to remove its animation)",
+                        Child = subDock
                     };
                     int capturedIdx = elIdx;
-                    subLbl.MouseLeftButtonDown += (_, __) => _selectElementIndex(capturedIdx);
+                    string capturedElId = el.Id;
+                    string capturedProp = propTrack!;
+                    subLbl.MouseLeftButtonDown += (_, __) =>
+                    {
+                        _selectedKf = null;
+                        _selectedPropTrack = (capturedElId, capturedProp);
+                        _selectElementIndex(capturedIdx);
+                        Focus();
+                        RedrawTracks();
+                    };
                     _trackLabels.Children.Add(subLbl);
 
                     var subLane = new Rectangle
                     {
                         Width = w, Height = rowH,
-                        Fill = new SolidColorBrush(isSel ? Color.FromArgb(24, accent.R, accent.G, accent.B) : Color.FromRgb(10, 14, 23))
+                        Fill = new SolidColorBrush(isPropSel
+                            ? Color.FromArgb(60, accent.R, accent.G, accent.B)
+                            : (isSel ? Color.FromArgb(24, accent.R, accent.G, accent.B) : Color.FromRgb(10, 14, 23)))
                     };
                     Canvas.SetTop(subLane, ry);
                     _trackCanvas.Children.Add(subLane);
@@ -1150,11 +1279,13 @@ namespace DecklinkSwitcher
             int hitVisualRow = HitTestVisualRow(pt.Y);
             if (hitVisualRow >= 0)
             {
-                int elIdx = _visualRows[hitVisualRow].ElementIdx;
+                var (elIdx, hitPropTrack) = _visualRows[hitVisualRow];
                 if (elIdx >= 0 && elIdx < page.Elements.Count)
                 {
                     var el = page.Elements[elIdx];
+                    _selectedPropTrack = hitPropTrack != null ? (el.Id, hitPropTrack) : null;
                     _selectElementIndex(elIdx);
+                    Focus();
                     foreach (var kf in el.Keyframes)
                     {
                         double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
@@ -1171,6 +1302,7 @@ namespace DecklinkSwitcher
                             return;
                         }
                     }
+                    _selectedKf = null;
                 }
             }
 
@@ -1261,10 +1393,11 @@ namespace DecklinkSwitcher
 
             int hitVisualRow = HitTestVisualRow(pt.Y);
             if (hitVisualRow < 0) return;
-            int elIdx = _visualRows[hitVisualRow].ElementIdx;
+            var (elIdx, hitPropTrack) = _visualRows[hitVisualRow];
             if (elIdx < 0 || elIdx >= page.Elements.Count) return;
 
             var el = page.Elements[elIdx];
+            _selectedPropTrack = hitPropTrack != null ? (el.Id, hitPropTrack) : null;
             _selectElementIndex(elIdx);
 
             CgKeyframe? hitKf = null;
@@ -1272,6 +1405,14 @@ namespace DecklinkSwitcher
             {
                 double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
                 if (Math.Abs(pt.X - kx) <= 9) { hitKf = kf; break; }
+            }
+
+            if (hitPropTrack != null)
+            {
+                var (propLabel, _) = GetPropTrackMeta(hitPropTrack);
+                string cleanName = propLabel.Replace("↳ ", "");
+                AddItem($"✕ Delete '{cleanName}' Sub-Timeline", () => ClearPropTrackAnimation(el, hitPropTrack));
+                cm.Items.Add(new Separator());
             }
 
             if (hitKf != null)
