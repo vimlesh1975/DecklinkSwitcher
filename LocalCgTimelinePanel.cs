@@ -526,45 +526,70 @@ namespace DecklinkSwitcher
                 ClearPropTrackAnimation(el, prop);
         }
 
+        private static CgKeyframe DetachPropKeyframe(CgElement el, CgKeyframe kf, string prop)
+        {
+            var affected = kf.GetAffectedProps();
+            if (affected.Count <= 1 && kf.AffectsProp(prop))
+            {
+                kf.Props = prop;
+                return kf;
+            }
+            var remaining = affected.Where(p => !p.Equals(prop, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (remaining.Count == 0)
+            {
+                kf.Props = prop;
+                return kf;
+            }
+            var split = kf.Clone();
+            split.Props = prop;
+            kf.SetAffectedProps(remaining);
+            el.Keyframes.Add(split);
+            el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+            return split;
+        }
+
         private void ClearPropTrackAnimation(CgElement el, string propTrack)
         {
             if (el.Keyframes == null || el.Keyframes.Count == 0) return;
             var page = _getPage();
 
-            // Flatten this parameter across all keyframes to the element's static/base value
-            foreach (var k in el.Keyframes)
+            foreach (var k in el.Keyframes.ToList())
             {
-                switch (propTrack)
+                if (!k.AffectsProp(propTrack)) continue;
+                var remaining = k.GetAffectedProps()
+                    .Where(p => !p.Equals(propTrack, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (remaining.Count == 0)
                 {
-                    case "Pos":
-                        k.X = Math.Round(el.X, 1);
-                        k.Y = Math.Round(el.Y, 1);
-                        break;
-                    case "Size":
-                        k.W = Math.Round(Math.Max(8.0, el.W), 1);
-                        k.H = Math.Round(Math.Max(8.0, el.H), 1);
-                        break;
-                    case "Rot":
-                        k.RotationDeg = Math.Round(el.RotationDeg, 1);
-                        break;
-                    case "Op":
-                        k.Opacity = Math.Clamp(el.Opacity, 0.0, 1.0);
-                        break;
+                    el.Keyframes.Remove(k);
+                    if (_selectedKf == k) _selectedKf = null;
+                }
+                else
+                {
+                    k.SetAffectedProps(remaining);
                 }
             }
 
-            // If no remaining parameters actually vary across keyframes, clear keyframes cleanly
-            if (el.Keyframes.Count >= 2)
+            // If no remaining parameter varies across its keyframes, clear keyframes cleanly
+            if (el.Keyframes.Count > 0)
             {
-                var k0 = el.Keyframes[0];
-                bool anyVary = el.Keyframes.Any(k =>
-                    Math.Abs(k.X - k0.X) > 0.2 ||
-                    Math.Abs(k.Y - k0.Y) > 0.2 ||
-                    Math.Abs(k.W - k0.W) > 0.2 ||
-                    Math.Abs(k.H - k0.H) > 0.2 ||
-                    Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1 ||
-                    Math.Abs(k.Opacity - k0.Opacity) > 0.01);
-                if (!anyVary)
+                bool anyRemainingAnim = false;
+                foreach (var p in CgKeyframe.AllPropKeys)
+                {
+                    var pk = el.Keyframes.Where(k => k.AffectsProp(p)).ToList();
+                    if (pk.Count < 2) continue;
+                    var k0 = pk[0];
+                    bool varies = p switch
+                    {
+                        "Pos" => pk.Any(k => Math.Abs(k.X - k0.X) > 0.2 || Math.Abs(k.Y - k0.Y) > 0.2),
+                        "Size" => pk.Any(k => Math.Abs(k.W - k0.W) > 0.2 || Math.Abs(k.H - k0.H) > 0.2),
+                        "Rot" => pk.Any(k => Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1),
+                        "Op" => pk.Any(k => Math.Abs(k.Opacity - k0.Opacity) > 0.01),
+                        _ => false
+                    };
+                    if (varies) { anyRemainingAnim = true; break; }
+                }
+                if (!anyRemainingAnim && el.Keyframes.Count >= 2)
                 {
                     el.Keyframes.Clear();
                     if (_selectedKfElement == el) _selectedKf = null;
@@ -657,7 +682,21 @@ namespace DecklinkSwitcher
             if (el?.Keyframes == null || el.Keyframes.Count == 0) return;
             var page = _getPage();
             int maxT = page.TimelineDurationMs;
-            foreach (var k in el.Keyframes)
+
+            List<CgKeyframe> targets;
+            if (_selectedPropTrack.HasValue && string.Equals(_selectedPropTrack.Value.ElementId, el.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                string prop = _selectedPropTrack.Value.PropTrack;
+                targets = el.Keyframes.Where(k => k.AffectsProp(prop)).ToList()
+                    .Select(k => DetachPropKeyframe(el, k, prop))
+                    .ToList();
+            }
+            else
+            {
+                targets = el.Keyframes;
+            }
+
+            foreach (var k in targets)
             {
                 k.TimeMs = Math.Max(0, k.TimeMs + deltaMs);
                 if (k.TimeMs > maxT) maxT = k.TimeMs;
@@ -841,25 +880,47 @@ namespace DecklinkSwitcher
             var props = new List<string>();
             if (!el.HasKeyframes) return props;
             var kfs = el.Keyframes;
-            if (kfs.Count == 1)
+
+            foreach (var prop in CgKeyframe.AllPropKeys)
             {
-                props.Add("Pos");
-                props.Add("Op");
-                return props;
+                var pk = kfs.Where(k => k.AffectsProp(prop)).ToList();
+                if (pk.Count == 0) continue;
+
+                bool hasExplicitSingle = pk.Any(k => !string.IsNullOrWhiteSpace(k.Props) && k.GetAffectedProps().Count == 1);
+                if (hasExplicitSingle)
+                {
+                    props.Add(prop);
+                    continue;
+                }
+
+                if (pk.Count >= 2)
+                {
+                    var k0 = pk[0];
+                    bool anim = prop switch
+                    {
+                        "Pos" => pk.Any(k => Math.Abs(k.X - k0.X) > 0.2 || Math.Abs(k.Y - k0.Y) > 0.2),
+                        "Size" => pk.Any(k => Math.Abs(k.W - k0.W) > 0.2 || Math.Abs(k.H - k0.H) > 0.2),
+                        "Rot" => pk.Any(k => Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1),
+                        "Op" => pk.Any(k => Math.Abs(k.Opacity - k0.Opacity) > 0.01),
+                        _ => false
+                    };
+                    if (anim) props.Add(prop);
+                }
             }
 
-            var k0 = kfs[0];
-            bool posAnim = kfs.Any(k => Math.Abs(k.X - k0.X) > 0.2 || Math.Abs(k.Y - k0.Y) > 0.2);
-            bool sizeAnim = kfs.Any(k => Math.Abs(k.W - k0.W) > 0.2 || Math.Abs(k.H - k0.H) > 0.2);
-            bool rotAnim = kfs.Any(k => Math.Abs(k.RotationDeg - k0.RotationDeg) > 0.1);
-            bool opAnim = kfs.Any(k => Math.Abs(k.Opacity - k0.Opacity) > 0.01);
-
-            if (posAnim) props.Add("Pos");
-            if (sizeAnim) props.Add("Size");
-            if (rotAnim) props.Add("Rot");
-            if (opAnim) props.Add("Op");
-
-            if (props.Count == 0) props.Add("Pos"); // static hold keyframes
+            if (props.Count == 0)
+            {
+                if (kfs.Count == 1 && string.IsNullOrWhiteSpace(kfs[0].Props))
+                {
+                    props.Add("Pos");
+                    props.Add("Op");
+                }
+                else
+                {
+                    var firstProps = kfs[0].GetAffectedProps();
+                    props.Add(firstProps.Count > 0 ? firstProps[0] : "Pos");
+                }
+            }
             return props;
         }
 
@@ -874,11 +935,11 @@ namespace DecklinkSwitcher
 
         private static string FormatKfPropTooltip(CgKeyframe kf, string? propKey) => propKey switch
         {
-            "Pos" => $"{kf.TimeMs / 1000.0:0.00}s • Position: ({kf.X:0}, {kf.Y:0}) • {kf.Easing}",
-            "Size" => $"{kf.TimeMs / 1000.0:0.00}s • Size: {kf.W:0} × {kf.H:0} • {kf.Easing}",
-            "Rot" => $"{kf.TimeMs / 1000.0:0.00}s • Rotation: {kf.RotationDeg:0.#}° • {kf.Easing}",
-            "Op" => $"{kf.TimeMs / 1000.0:0.00}s • Opacity: {Math.Round(kf.Opacity * 100)}% • {kf.Easing}",
-            _ => $"{kf.TimeMs / 1000.0:0.00}s • Pos({kf.X:0},{kf.Y:0}) Size({kf.W:0}×{kf.H:0}) Rot({kf.RotationDeg:0.#}°) Op({Math.Round(kf.Opacity * 100)}%) • {kf.Easing}"
+            "Pos" => $"{kf.TimeMs / 1000.0:0.00}s • Position: ({kf.X:0}, {kf.Y:0}) • {kf.Easing}\nDrag to move ONLY Position timing",
+            "Size" => $"{kf.TimeMs / 1000.0:0.00}s • Size: {kf.W:0} × {kf.H:0} • {kf.Easing}\nDrag to move ONLY Size timing",
+            "Rot" => $"{kf.TimeMs / 1000.0:0.00}s • Rotation: {kf.RotationDeg:0.#}° • {kf.Easing}\nDrag to move ONLY Rotation timing",
+            "Op" => $"{kf.TimeMs / 1000.0:0.00}s • Opacity: {Math.Round(kf.Opacity * 100)}% • {kf.Easing}\nDrag to move ONLY Opacity timing",
+            _ => $"{kf.TimeMs / 1000.0:0.00}s{(string.IsNullOrWhiteSpace(kf.Props) ? "" : $" [{kf.Props}]")} • Pos({kf.X:0},{kf.Y:0}) Size({kf.W:0}×{kf.H:0}) Rot({kf.RotationDeg:0.#}°) Op({Math.Round(kf.Opacity * 100)}%) • {kf.Easing}"
         };
 
         private int HitTestVisualRow(double y)
@@ -1197,23 +1258,24 @@ namespace DecklinkSwitcher
                     Canvas.SetTop(subLane, ry);
                     _trackCanvas.Children.Add(subLane);
 
-                    if (el.Keyframes.Count >= 2)
+                    var propKfs = el.Keyframes.Where(k => k.AffectsProp(propTrack!)).OrderBy(k => k.TimeMs).ToList();
+                    if (propKfs.Count >= 2)
                     {
-                        double x0 = (el.Keyframes[0].TimeMs / (double)dur) * (w - 16) + 8;
-                        double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
+                        double x0 = (propKfs[0].TimeMs / (double)dur) * (w - 16) + 8;
+                        double x1 = (propKfs[propKfs.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
                         var subBar = new Rectangle
                         {
                             Width = Math.Max(4, x1 - x0), Height = 5, RadiusX = 2, RadiusY = 2,
-                            Fill = new SolidColorBrush(Color.FromArgb(150, accent.R, accent.G, accent.B)),
+                            Fill = new SolidColorBrush(Color.FromArgb(175, accent.R, accent.G, accent.B)),
                             Cursor = Cursors.SizeAll,
-                            ToolTip = $"Drag left/right to shift all keyframes on '{el.Name}'"
+                            ToolTip = $"Drag left/right to shift ONLY {propLabel.Replace("↳ ", "")} timing"
                         };
                         Canvas.SetLeft(subBar, x0);
                         Canvas.SetTop(subBar, ry + rowH * 0.5 - 2.5);
                         _trackCanvas.Children.Add(subBar);
                     }
 
-                    foreach (var kf in el.Keyframes)
+                    foreach (var kf in propKfs)
                     {
                         double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
                         double ky = ry + rowH * 0.5;
@@ -1296,35 +1358,43 @@ namespace DecklinkSwitcher
                     _selectedPropTrack = hitPropTrack != null ? (el.Id, hitPropTrack) : null;
                     _selectElementIndex(elIdx);
                     Focus();
-                    foreach (var kf in el.Keyframes)
+                    var rowKfs = hitPropTrack != null
+                        ? el.Keyframes.Where(k => k.AffectsProp(hitPropTrack)).OrderBy(k => k.TimeMs).ToList()
+                        : el.Keyframes;
+
+                    foreach (var kf in rowKfs)
                     {
                         double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
                         if (Math.Abs(pt.X - kx) <= 8)
                         {
+                            var activeKf = hitPropTrack != null ? DetachPropKeyframe(el, kf, hitPropTrack) : kf;
                             _selectedKfElement = el;
-                            _selectedKf = kf;
+                            _selectedKf = activeKf;
                             _updatingControls = true;
-                            _cmbEasing.SelectedItem = _cmbEasing.Items.Contains(kf.Easing) ? kf.Easing : "EaseInOutCubic";
+                            _cmbEasing.SelectedItem = _cmbEasing.Items.Contains(activeKf.Easing) ? activeKf.Easing : "EaseInOutCubic";
                             _updatingControls = false;
                             _draggingKf = true;
                             _trackCanvas.CaptureMouse();
-                            SeekTo(kf.TimeMs);
+                            SeekTo(activeKf.TimeMs);
                             return;
                         }
                     }
                     _selectedKf = null;
 
-                    // If user clicked anywhere along this element's keyframe span bar, drag-shift the entire track!
-                    if (el.HasKeyframes && el.Keyframes.Count >= 2)
+                    // Drag-shift span bar: sub-track shifts ONLY that parameter; main row shifts ALL keyframes together
+                    if (rowKfs.Count >= 2)
                     {
-                        double x0 = (el.Keyframes[0].TimeMs / (double)dur) * (w - 16) + 8;
-                        double x1 = (el.Keyframes[el.Keyframes.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
+                        double x0 = (rowKfs[0].TimeMs / (double)dur) * (w - 16) + 8;
+                        double x1 = (rowKfs[rowKfs.Count - 1].TimeMs / (double)dur) * (w - 16) + 8;
                         if (pt.X >= x0 - 4 && pt.X <= x1 + 4)
                         {
+                            var dragKfs = hitPropTrack != null
+                                ? rowKfs.Select(k => DetachPropKeyframe(el, k, hitPropTrack)).ToList()
+                                : el.Keyframes.ToList();
                             _draggingSpan = true;
                             _dragSpanElement = el;
                             _dragSpanStartMs = XToMs(pt.X);
-                            _dragSpanOrigTimes = el.Keyframes.Select(k => (k, k.TimeMs)).ToList();
+                            _dragSpanOrigTimes = dragKfs.Select(k => (k, k.TimeMs)).ToList();
                             _trackCanvas.CaptureMouse();
                             RedrawTracks();
                             return;
@@ -1455,18 +1525,21 @@ namespace DecklinkSwitcher
             _selectedPropTrack = hitPropTrack != null ? (el.Id, hitPropTrack) : null;
             _selectElementIndex(elIdx);
 
+            var rowKfs = hitPropTrack != null
+                ? el.Keyframes.Where(k => k.AffectsProp(hitPropTrack)).OrderBy(k => k.TimeMs).ToList()
+                : el.Keyframes;
+
             CgKeyframe? hitKf = null;
-            foreach (var kf in el.Keyframes)
+            foreach (var kf in rowKfs)
             {
                 double kx = (kf.TimeMs / (double)dur) * (w - 16) + 8;
                 if (Math.Abs(pt.X - kx) <= 9) { hitKf = kf; break; }
             }
 
-            if (hitPropTrack != null)
+            string? cleanPropName = hitPropTrack != null ? GetPropTrackMeta(hitPropTrack).Label.Replace("↳ ", "") : null;
+            if (hitPropTrack != null && cleanPropName != null)
             {
-                var (propLabel, _) = GetPropTrackMeta(hitPropTrack);
-                string cleanName = propLabel.Replace("↳ ", "");
-                AddItem($"✕ Delete '{cleanName}' Sub-Timeline", () => ClearPropTrackAnimation(el, hitPropTrack));
+                AddItem($"✕ Delete '{cleanPropName}' Sub-Timeline", () => ClearPropTrackAnimation(el, hitPropTrack));
                 cm.Items.Add(new Separator());
             }
 
@@ -1474,9 +1547,10 @@ namespace DecklinkSwitcher
             {
                 _selectedKfElement = el;
                 _selectedKf = hitKf;
-                AddItem("⧉ Duplicate Keyframe (+250ms)", () =>
+                AddItem(hitPropTrack != null ? $"⧉ Duplicate '{cleanPropName}' Keyframe (+250ms)" : "⧉ Duplicate Keyframe (+250ms)", () =>
                 {
                     var dup = hitKf.Clone();
+                    if (hitPropTrack != null) dup.Props = hitPropTrack;
                     dup.TimeMs = Math.Min(60000, hitKf.TimeMs + 250);
                     el.Keyframes.Add(dup);
                     el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
@@ -1485,20 +1559,38 @@ namespace DecklinkSwitcher
                     _onKeyframesMutated();
                     Refresh();
                 });
-                var easeMenu = new MenuItem { Header = "〰 Change Easing" };
+                var easeMenu = new MenuItem { Header = hitPropTrack != null ? $"〰 Change '{cleanPropName}' Easing" : "〰 Change Easing" };
                 foreach (var ez in CgPage.EasingTypes)
                 {
                     string ezCopy = ez;
                     var sub = new MenuItem { Header = (hitKf.Easing == ezCopy ? "✓ " : "   ") + ezCopy };
-                    sub.Click += (_, __) => { hitKf.Easing = ezCopy; _onKeyframesMutated(); Refresh(); };
+                    sub.Click += (_, __) =>
+                    {
+                        var targetKf = hitPropTrack != null ? DetachPropKeyframe(el, hitKf, hitPropTrack) : hitKf;
+                        targetKf.Easing = ezCopy;
+                        _selectedKf = targetKf;
+                        _onKeyframesMutated();
+                        Refresh();
+                    };
                     easeMenu.Items.Add(sub);
                 }
                 cm.Items.Add(easeMenu);
                 AddItem("⇄ Reverse / Mirror Element Keyframes", () => ReverseElementKeyframes(el));
                 cm.Items.Add(new Separator());
-                AddItem("✕ Delete Keyframe", () =>
+                AddItem(hitPropTrack != null ? $"✕ Delete '{cleanPropName}' Keyframe" : "✕ Delete Keyframe", () =>
                 {
-                    el.Keyframes.Remove(hitKf);
+                    if (hitPropTrack != null)
+                    {
+                        var remaining = hitKf.GetAffectedProps()
+                            .Where(p => !p.Equals(hitPropTrack, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        if (remaining.Count == 0) el.Keyframes.Remove(hitKf);
+                        else hitKf.SetAffectedProps(remaining);
+                    }
+                    else
+                    {
+                        el.Keyframes.Remove(hitKf);
+                    }
                     _selectedKf = null;
                     if (!page.HasTimeline) StopPlayback();
                     _onKeyframesMutated();
@@ -1507,7 +1599,19 @@ namespace DecklinkSwitcher
             }
             else
             {
-                AddItem($"◆ Add Keyframe at {snappedMs / 1000.0:0.00}s", () =>
+                if (hitPropTrack != null && cleanPropName != null)
+                {
+                    AddItem($"◆ Add '{cleanPropName}' Keyframe at {snappedMs / 1000.0:0.00}s", () =>
+                    {
+                        string easing = _cmbEasing.SelectedItem?.ToString() ?? "EaseInOutCubic";
+                        _selectedKfElement = el;
+                        _selectedKf = LocalCgTimeline.AddOrUpdatePropKeyframe(el, hitPropTrack, snappedMs, easing);
+                        _onKeyframesMutated();
+                        SeekTo(snappedMs);
+                        Refresh();
+                    });
+                }
+                AddItem($"◆ Add Full Keyframe at {snappedMs / 1000.0:0.00}s", () =>
                 {
                     SeekTo(snappedMs);
                     AddKeyframeAtPlayhead();

@@ -162,6 +162,8 @@ namespace DecklinkSwitcher
 
     public sealed class CgKeyframe
     {
+        public static readonly string[] AllPropKeys = { "Pos", "Size", "Rot", "Op" };
+
         public int TimeMs { get; set; } = 0;
         public double X { get; set; }
         public double Y { get; set; }
@@ -170,6 +172,35 @@ namespace DecklinkSwitcher
         public double RotationDeg { get; set; }
         public double Opacity { get; set; } = 1.0;
         public string Easing { get; set; } = "EaseInOutCubic";
+        /// <summary>
+        /// Null/empty = all properties ("Pos,Size,Rot,Op") for full backward compatibility.
+        /// Comma-separated subset (e.g. "Op" or "Pos,Size") enables independent per-parameter timing.
+        /// </summary>
+        public string? Props { get; set; }
+
+        public bool AffectsProp(string prop)
+        {
+            if (string.IsNullOrWhiteSpace(Props)) return true;
+            foreach (var p in Props.Split(','))
+                if (string.Equals(p.Trim(), prop, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
+        public List<string> GetAffectedProps()
+        {
+            if (string.IsNullOrWhiteSpace(Props)) return new List<string>(AllPropKeys);
+            return Props.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public void SetAffectedProps(IEnumerable<string> props)
+        {
+            var list = props.Select(p => p.Trim()).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count >= AllPropKeys.Length && AllPropKeys.All(k => list.Any(x => x.Equals(k, StringComparison.OrdinalIgnoreCase))))
+                Props = null;
+            else
+                Props = string.Join(",", list);
+        }
 
         public CgKeyframe Clone() => (CgKeyframe)MemberwiseClone();
     }

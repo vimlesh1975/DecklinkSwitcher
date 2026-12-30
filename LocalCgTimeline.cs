@@ -45,6 +45,54 @@ namespace DecklinkSwitcher
             return n1 * x * x + 0.984375;
         }
 
+        private static (double A, double B) EvalPairTrack(List<CgKeyframe> kfs, string prop, double timeMs, double defA, double defB, Func<CgKeyframe, (double, double)> pick)
+        {
+            CgKeyframe? prev = null, next = null, first = null, last = null;
+            for (int i = 0; i < kfs.Count; i++)
+            {
+                var k = kfs[i];
+                if (!k.AffectsProp(prop)) continue;
+                first ??= k;
+                last = k;
+                if (k.TimeMs <= timeMs) prev = k;
+                if (next == null && k.TimeMs >= timeMs) next = k;
+            }
+            if (first == null) return (defA, defB);
+            if (prev == null || timeMs <= first.TimeMs) return pick(first);
+            if (next == null || timeMs >= last!.TimeMs || prev == next) return pick(last!);
+
+            double span = Math.Max(1.0, next.TimeMs - prev.TimeMs);
+            double u = Math.Clamp((timeMs - prev.TimeMs) / span, 0.0, 1.0);
+            double e = EvaluateEasing(u, next.Easing);
+            var (a0, b0) = pick(prev);
+            var (a1, b1) = pick(next);
+            return (a0 + (a1 - a0) * e, b0 + (b1 - b0) * e);
+        }
+
+        private static double EvalScalarTrack(List<CgKeyframe> kfs, string prop, double timeMs, double defVal, Func<CgKeyframe, double> pick)
+        {
+            CgKeyframe? prev = null, next = null, first = null, last = null;
+            for (int i = 0; i < kfs.Count; i++)
+            {
+                var k = kfs[i];
+                if (!k.AffectsProp(prop)) continue;
+                first ??= k;
+                last = k;
+                if (k.TimeMs <= timeMs) prev = k;
+                if (next == null && k.TimeMs >= timeMs) next = k;
+            }
+            if (first == null) return defVal;
+            if (prev == null || timeMs <= first.TimeMs) return pick(first);
+            if (next == null || timeMs >= last!.TimeMs || prev == next) return pick(last!);
+
+            double span = Math.Max(1.0, next.TimeMs - prev.TimeMs);
+            double u = Math.Clamp((timeMs - prev.TimeMs) / span, 0.0, 1.0);
+            double e = EvaluateEasing(u, next.Easing);
+            double v0 = pick(prev);
+            double v1 = pick(next);
+            return v0 + (v1 - v0) * e;
+        }
+
         public static CgElementPose EvaluatePose(CgElement el, double timeMs)
         {
             var kfs = el.Keyframes;
@@ -54,6 +102,26 @@ namespace DecklinkSwitcher
                 {
                     X = el.X, Y = el.Y, W = el.W, H = el.H,
                     RotationDeg = el.RotationDeg, Opacity = el.Opacity
+                };
+            }
+
+            // Fast path when all keyframes are combined poses (no per-parameter overrides)
+            bool hasPerProp = false;
+            for (int i = 0; i < kfs.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(kfs[i].Props)) { hasPerProp = true; break; }
+            }
+
+            if (hasPerProp)
+            {
+                var (px, py) = EvalPairTrack(kfs, "Pos", timeMs, el.X, el.Y, k => (k.X, k.Y));
+                var (pw, ph) = EvalPairTrack(kfs, "Size", timeMs, el.W, el.H, k => (k.W, k.H));
+                double rot = EvalScalarTrack(kfs, "Rot", timeMs, el.RotationDeg, k => k.RotationDeg);
+                double op = EvalScalarTrack(kfs, "Op", timeMs, el.Opacity, k => k.Opacity);
+                return new CgElementPose
+                {
+                    X = px, Y = py, W = Math.Max(8.0, pw), H = Math.Max(8.0, ph),
+                    RotationDeg = rot, Opacity = Math.Clamp(op, 0.0, 1.0)
                 };
             }
 
@@ -110,8 +178,12 @@ namespace DecklinkSwitcher
             el.Keyframes ??= new List<CgKeyframe>();
             int snapped = Math.Max(0, (int)Math.Round(timeMs / 25.0) * 25);
 
-            var existing = el.Keyframes.FirstOrDefault(k => Math.Abs(k.TimeMs - snapped) <= 25);
-            if (existing != null)
+            var nearKfs = el.Keyframes.Where(k => Math.Abs(k.TimeMs - snapped) <= 25).ToList();
+            CgKeyframe? fullExisting = nearKfs.FirstOrDefault(k => string.IsNullOrWhiteSpace(k.Props));
+
+            // Update any existing keyframes (full or detached per-prop) at this timestamp
+            var coveredProps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var existing in nearKfs)
             {
                 existing.X = Math.Round(el.X, 1);
                 existing.Y = Math.Round(el.Y, 1);
@@ -120,8 +192,12 @@ namespace DecklinkSwitcher
                 existing.RotationDeg = Math.Round(el.RotationDeg, 1);
                 existing.Opacity = Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0), 3);
                 if (!string.IsNullOrWhiteSpace(easing)) existing.Easing = easing;
-                return existing;
+                foreach (var p in existing.GetAffectedProps()) coveredProps.Add(p);
             }
+
+            if (fullExisting != null) return fullExisting;
+            if (coveredProps.Count >= CgKeyframe.AllPropKeys.Length && nearKfs.Count > 0)
+                return nearKfs[0];
 
             var kf = new CgKeyframe
             {
@@ -132,6 +208,41 @@ namespace DecklinkSwitcher
                 H = Math.Round(el.H, 1),
                 RotationDeg = Math.Round(el.RotationDeg, 1),
                 Opacity = Math.Round(Math.Clamp(el.Opacity, 0.0, 1.0), 3),
+                Easing = string.IsNullOrWhiteSpace(easing) ? "EaseInOutCubic" : easing
+            };
+            if (coveredProps.Count > 0)
+            {
+                var remaining = CgKeyframe.AllPropKeys.Where(p => !coveredProps.Contains(p)).ToList();
+                kf.SetAffectedProps(remaining);
+            }
+            el.Keyframes.Add(kf);
+            el.Keyframes.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+            return kf;
+        }
+
+        public static CgKeyframe AddOrUpdatePropKeyframe(CgElement el, string prop, int timeMs, string? easing = null)
+        {
+            el.Keyframes ??= new List<CgKeyframe>();
+            int snapped = Math.Max(0, (int)Math.Round(timeMs / 25.0) * 25);
+            var pose = EvaluatePose(el, snapped);
+
+            var existing = el.Keyframes.FirstOrDefault(k => Math.Abs(k.TimeMs - snapped) <= 25 && k.AffectsProp(prop));
+            if (existing != null)
+            {
+                if (!string.IsNullOrWhiteSpace(easing)) existing.Easing = easing;
+                return existing;
+            }
+
+            var kf = new CgKeyframe
+            {
+                TimeMs = snapped,
+                Props = prop,
+                X = Math.Round(pose.X, 1),
+                Y = Math.Round(pose.Y, 1),
+                W = Math.Round(Math.Max(8.0, pose.W), 1),
+                H = Math.Round(Math.Max(8.0, pose.H), 1),
+                RotationDeg = Math.Round(pose.RotationDeg, 1),
+                Opacity = Math.Round(Math.Clamp(pose.Opacity, 0.0, 1.0), 3),
                 Easing = string.IsNullOrWhiteSpace(easing) ? "EaseInOutCubic" : easing
             };
             el.Keyframes.Add(kf);
