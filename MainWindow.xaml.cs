@@ -1326,6 +1326,7 @@ namespace DecklinkSwitcher
                 {
                     foreach (var input in DynamicInputs)
                         try { input.Device?.StopCapture(); } catch { }
+                    StopFillKeyDskDedicatedDevices();
                     try { _activeOutput?.StopPlayback(); } catch { }
                 }));
 
@@ -1463,6 +1464,9 @@ namespace DecklinkSwitcher
                 }
 
                 CmbOutput.ItemsSource = new List<DeckLinkDeviceInfo>(devices);
+                _detectedDeckLinkPorts = devices.Where(d => d.Index >= 0).ToList();
+                RefreshFillKeyDskSources();
+                SyncFillKeyDskDedicatedHardware();
 
                 var settings = AppSettings.Load();
                 

@@ -7746,35 +7746,164 @@ namespace DecklinkSwitcher
             _creditsEditorWindow.Show();
         }
 
-        // ==================== ATEM-STYLE EXTERNAL FILL + KEY DSK ====================
+        // ==================== ATEM-STYLE EXTERNAL FILL + KEY DSK (DECKLINK CARD) ====================
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskPgm;
         private byte[]? _fillKeyDskPgmBgra;
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskCard;
         private byte[]? _fillKeyDskCardBgra;
         private bool _updatingFillKeyDskUi;
 
+        private static readonly object _fillKeyHwLock = new();
+        private static volatile DeckLinkDevice? _dedicatedFillDevice;
+        private static volatile DeckLinkDevice? _dedicatedKeyDevice;
+        private static string _dedicatedFillPortName = "";
+        private static string _dedicatedKeyPortName = "";
+        internal List<DeckLinkDeviceInfo> _detectedDeckLinkPorts = new();
+
+        private const string DeckLinkPortPrefix = "DeckLink: ";
+
+        private static byte[]? ResolveFillKeyBuffer(string sourceName, bool isKey)
+        {
+            if (string.IsNullOrWhiteSpace(sourceName)) return null;
+            if (sourceName.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var dev = isKey ? _dedicatedKeyDevice : _dedicatedFillDevice;
+                return dev?.GetLatestCompositeUyvy1080();
+            }
+            return CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(sourceName);
+        }
+
         private static unsafe void BlendFillKeyDskUyvy(byte* uyvyBuffer)
         {
-            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080;
-            if (resolver == null) return;
             string fillSrc = FillKeyDskEngine.FillSource;
             if (string.IsNullOrWhiteSpace(fillSrc)) return;
-            byte[]? fillBuf = resolver(fillSrc);
+            byte[]? fillBuf = ResolveFillKeyBuffer(fillSrc, isKey: false);
             if (fillBuf == null) return;
-            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
             FillKeyDskEngine.BlendOntoUyvy1080(uyvyBuffer, fillBuf, keyBuf);
         }
 
         private static unsafe void BlendFillKeyDskBgra(byte* bgraPtr)
         {
-            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080;
-            if (resolver == null) return;
             string fillSrc = FillKeyDskEngine.FillSource;
             if (string.IsNullOrWhiteSpace(fillSrc)) return;
-            byte[]? fillBuf = resolver(fillSrc);
+            byte[]? fillBuf = ResolveFillKeyBuffer(fillSrc, isKey: false);
             if (fillBuf == null) return;
-            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
             FillKeyDskEngine.BlendOntoBgra1080(bgraPtr, fillBuf, keyBuf);
+        }
+
+        internal static void StopFillKeyDskDedicatedDevices()
+        {
+            lock (_fillKeyHwLock)
+            {
+                try { _dedicatedFillDevice?.StopCapture(); } catch { }
+                try { _dedicatedKeyDevice?.StopCapture(); } catch { }
+                _dedicatedFillDevice = null;
+                _dedicatedKeyDevice = null;
+                _dedicatedFillPortName = "";
+                _dedicatedKeyPortName = "";
+            }
+        }
+
+        private static List<DeckLinkDeviceInfo> EnumeratePhysicalDeckLinkPorts()
+        {
+            var result = new List<DeckLinkDeviceInfo>();
+            try
+            {
+                IDeckLinkIterator iter = new CDeckLinkIterator();
+                int idx = 0;
+                while (true)
+                {
+                    iter.Next(out IDeckLink dl);
+                    if (dl == null) break;
+                    dl.GetModelName(out string modelName);
+                    result.Add(new DeckLinkDeviceInfo { DisplayName = $"{modelName} (Port {idx + 1})", Index = idx });
+                    idx++;
+                }
+            }
+            catch { }
+            return result;
+        }
+
+        internal void SyncFillKeyDskDedicatedHardware()
+        {
+            string wantFill = FillKeyDskEngine.FillSource ?? "";
+            string wantKey = FillKeyDskEngine.IsLumaKeyMode ? "" : (FillKeyDskEngine.KeySource ?? "");
+
+            bool needFillHw = wantFill.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase);
+            bool needKeyHw = wantKey.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase) &&
+                             !string.Equals(wantKey, wantFill, StringComparison.OrdinalIgnoreCase);
+
+            string targetFillPort = needFillHw ? wantFill.Substring(DeckLinkPortPrefix.Length).Trim() : "";
+            string targetKeyPort = needKeyHw ? wantKey.Substring(DeckLinkPortPrefix.Length).Trim() : "";
+
+            // Run COM DeckLink enumeration/open on MTA background thread
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                lock (_fillKeyHwLock)
+                {
+                    if (!string.Equals(_dedicatedFillPortName, targetFillPort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { _dedicatedFillDevice?.StopCapture(); } catch { }
+                        _dedicatedFillDevice = null;
+                        _dedicatedFillPortName = "";
+
+                        if (!string.IsNullOrWhiteSpace(targetFillPort))
+                        {
+                            _dedicatedFillDevice = OpenDedicatedDeckLinkPort(targetFillPort, "Fill+Key DSK Fill");
+                            if (_dedicatedFillDevice != null) _dedicatedFillPortName = targetFillPort;
+                        }
+                    }
+
+                    if (!string.Equals(_dedicatedKeyPortName, targetKeyPort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { _dedicatedKeyDevice?.StopCapture(); } catch { }
+                        _dedicatedKeyDevice = null;
+                        _dedicatedKeyPortName = "";
+
+                        if (!string.IsNullOrWhiteSpace(targetKeyPort))
+                        {
+                            _dedicatedKeyDevice = OpenDedicatedDeckLinkPort(targetKeyPort, "Fill+Key DSK Key");
+                            if (_dedicatedKeyDevice != null) _dedicatedKeyPortName = targetKeyPort;
+                        }
+                    }
+                }
+            });
+        }
+
+        private DeckLinkDevice? OpenDedicatedDeckLinkPort(string portDisplayName, string roleName)
+        {
+            try
+            {
+                IDeckLinkIterator iter = new CDeckLinkIterator();
+                int idx = 0;
+                while (true)
+                {
+                    iter.Next(out IDeckLink dl);
+                    if (dl == null) break;
+                    dl.GetModelName(out string modelName);
+                    string candidate = $"{modelName} (Port {idx + 1})";
+                    if (string.Equals(candidate, portDisplayName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var dev = new DeckLinkDevice(dl, roleName);
+                        dev.IsCompositeInput = true;
+                        if (dev.StartCapture(_BMDDisplayMode.bmdModeHD1080p25, enableFormatDetection: true))
+                        {
+                            Log($"[{roleName}] Opened DeckLink card port '{candidate}' for Fill+Key DSK.");
+                            return dev;
+                        }
+                        Log($"[{roleName}] Could not start DeckLink port '{candidate}' (may already be in use as PGM Output or Switcher Input — pick its 'Input N' entry if it is a Switcher Input).");
+                        return null;
+                    }
+                    idx++;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[{roleName}] DeckLink open error on '{portDisplayName}': {ex.Message}");
+            }
+            return null;
         }
 
         internal void RefreshFillKeyDskSources()
@@ -7783,23 +7912,41 @@ namespace DecklinkSwitcher
             _updatingFillKeyDskUi = true;
             try
             {
-                var list = BuildCompositeSourceList();
+                if (_detectedDeckLinkPorts.Count == 0)
+                    _detectedDeckLinkPorts = EnumeratePhysicalDeckLinkPorts();
+
+                var decklinkChoices = new List<string>();
+                // 1. Active Switcher DeckLink inputs (Input 1, Input 2, ...) — zero hardware conflict
+                foreach (var inp in DynamicInputs)
+                {
+                    if (!decklinkChoices.Contains(inp.DisplayName))
+                        decklinkChoices.Add(inp.DisplayName);
+                }
+                // 2. Direct physical DeckLink card ports (for dedicated Fill/Key SDI connectors not on switcher)
+                foreach (var port in _detectedDeckLinkPorts)
+                {
+                    if (port.Index < 0) continue;
+                    string label = DeckLinkPortPrefix + port.DisplayName;
+                    if (!decklinkChoices.Contains(label))
+                        decklinkChoices.Add(label);
+                }
+
                 string curFill = FillKeyDskEngine.FillSource;
                 string curKey = FillKeyDskEngine.KeySource;
 
                 CmbFillKeyDskFill.Items.Clear();
                 CmbFillKeyDskFill.Items.Add("(None)");
-                foreach (var s in list) CmbFillKeyDskFill.Items.Add(s);
-                CmbFillKeyDskFill.SelectedItem = (!string.IsNullOrWhiteSpace(curFill) && CmbFillKeyDskFill.Items.Contains(curFill))
-                    ? curFill
-                    : "(None)";
+                foreach (var s in decklinkChoices) CmbFillKeyDskFill.Items.Add(s);
+                if (!string.IsNullOrWhiteSpace(curFill) && !CmbFillKeyDskFill.Items.Contains(curFill))
+                    CmbFillKeyDskFill.Items.Add(curFill);
+                CmbFillKeyDskFill.SelectedItem = !string.IsNullOrWhiteSpace(curFill) ? curFill : "(None)";
 
                 CmbFillKeyDskKey.Items.Clear();
                 CmbFillKeyDskKey.Items.Add(FillKeyDskEngine.SameAsFillLumaLabel);
-                foreach (var s in list) CmbFillKeyDskKey.Items.Add(s);
-                CmbFillKeyDskKey.SelectedItem = (!string.IsNullOrWhiteSpace(curKey) && CmbFillKeyDskKey.Items.Contains(curKey))
-                    ? curKey
-                    : FillKeyDskEngine.SameAsFillLumaLabel;
+                foreach (var s in decklinkChoices) CmbFillKeyDskKey.Items.Add(s);
+                if (!string.IsNullOrWhiteSpace(curKey) && !CmbFillKeyDskKey.Items.Contains(curKey))
+                    CmbFillKeyDskKey.Items.Add(curKey);
+                CmbFillKeyDskKey.SelectedItem = !string.IsNullOrWhiteSpace(curKey) ? curKey : FillKeyDskEngine.SameAsFillLumaLabel;
             }
             finally
             {
@@ -7837,6 +7984,7 @@ namespace DecklinkSwitcher
             }
             UpdateFillKeyDskUi();
             SyncCompositeSourceFlags();
+            SyncFillKeyDskDedicatedHardware();
             if (!string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource)) EnsureTickerPreviewTimer();
         }
 
@@ -7886,15 +8034,14 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080 ?? ResolveCompositeSourceUyvy1080;
-            byte[]? fillBuf = resolver(fillSrc);
+            byte[]? fillBuf = ResolveFillKeyBuffer(fillSrc, isKey: false);
             if (fillBuf == null || fillBuf.Length < 1920 * 1080 * 2)
             {
                 if (PreviewFillKeyDskOverlay != null) PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
                 if (TxtFillKeyDskPreviewPlaceholder != null) TxtFillKeyDskPreviewPlaceholder.Visibility = Visibility.Visible;
                 return;
             }
-            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
 
             if (cardVisible && PreviewFillKeyDskDedicated != null)
             {
@@ -7931,7 +8078,11 @@ namespace DecklinkSwitcher
             }
         }
 
-        private void BtnRefreshFillKeyDskSources_Click(object sender, RoutedEventArgs e) => RefreshFillKeyDskSources();
+        private void BtnRefreshFillKeyDskSources_Click(object sender, RoutedEventArgs e)
+        {
+            _detectedDeckLinkPorts = EnumeratePhysicalDeckLinkPorts();
+            RefreshFillKeyDskSources();
+        }
         private void CmbFillKeyDsk_DropDownOpened(object sender, EventArgs e) => RefreshFillKeyDskSources();
 
         private void CmbFillKeyDskFill_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -7941,6 +8092,7 @@ namespace DecklinkSwitcher
             FillKeyDskEngine.FillSource = string.Equals(sel, "(None)", StringComparison.OrdinalIgnoreCase) ? "" : sel;
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
             SyncCompositeSourceFlags();
+            SyncFillKeyDskDedicatedHardware();
             if (!string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource)) EnsureTickerPreviewTimer();
             UpdateFillKeyDskPreviewElement();
             SaveCurrentSettings();
@@ -7953,6 +8105,7 @@ namespace DecklinkSwitcher
             FillKeyDskEngine.KeySource = string.Equals(sel, FillKeyDskEngine.SameAsFillLumaLabel, StringComparison.OrdinalIgnoreCase) ? "" : sel;
             CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
             SyncCompositeSourceFlags();
+            SyncFillKeyDskDedicatedHardware();
             UpdateFillKeyDskPreviewElement();
             SaveCurrentSettings();
         }
