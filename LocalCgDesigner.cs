@@ -4112,8 +4112,9 @@ namespace DecklinkSwitcher
             var dlg = new Window
             {
                 Title = dialogTitle,
-                Width = 380,
-                Height = 148,
+                Width = 400,
+                MinHeight = 175,
+                SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize,
@@ -4257,7 +4258,9 @@ namespace DecklinkSwitcher
             var dlg = new Window
             {
                 Title = "Save Page as Reusable Template",
-                Width = 380, Height = 155,
+                Width = 420,
+                MinHeight = 185,
+                SizeToContent = SizeToContent.Height,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
                 Owner = this,
