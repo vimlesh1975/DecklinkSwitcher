@@ -316,7 +316,8 @@ namespace DecklinkSwitcher
         }
 
         /// <summary>
-        /// Evaluates on-air timeline position in ms, supporting IN (0..HoldMs), HOLD, OUT (HoldMs..DurationMs), and Loop.
+        /// Evaluates on-air timeline position in ms, supporting IN (0..LoopStartMs/HoldMs),
+        /// optional Hold-Loop region (LoopStartMs..HoldMs), static HOLD, OUT (HoldMs..DurationMs), and full Loop.
         /// </summary>
         public static (double TimeMs, double FadeMultiplier, bool Visible) EvaluateOnAirTime(
             bool targetOn,
@@ -325,10 +326,12 @@ namespace DecklinkSwitcher
             int durationMs,
             int holdMs,
             bool loop,
-            double lastInTimeMs)
+            double lastInTimeMs,
+            int loopStartMs = 0)
         {
             int dur = Math.Max(250, durationMs);
             int hold = holdMs > 0 && holdMs < dur ? holdMs : 0;
+            int loopStart = (hold > 0 && loopStartMs > 0 && loopStartMs < hold) ? loopStartMs : 0;
 
             if (targetOn)
             {
@@ -337,7 +340,14 @@ namespace DecklinkSwitcher
 
                 double elapsedMs = Math.Max(0.0, (nowTicks - animStartTicks) * 1000.0 / Stopwatch.Frequency);
                 if (hold > 0)
+                {
+                    if (loopStart > 0 && elapsedMs > loopStart)
+                    {
+                        double loopSpan = Math.Max(50.0, hold - loopStart);
+                        return (loopStart + ((elapsedMs - loopStart) % loopSpan), 1.0, true);
+                    }
                     return (Math.Min(elapsedMs, hold), 1.0, true);
+                }
 
                 if (loop)
                     return (elapsedMs % dur, 1.0, true);
@@ -352,7 +362,6 @@ namespace DecklinkSwitcher
                 double offElapsedMs = Math.Max(0.0, (nowTicks - animStartTicks) * 1000.0 / Stopwatch.Frequency);
                 if (hold > 0)
                 {
-                    double outSpan = Math.Max(150.0, dur - hold);
                     double tMs = hold + offElapsedMs;
                     if (tMs >= dur) return (dur, 0.0, false);
                     return (tMs, 1.0, true);

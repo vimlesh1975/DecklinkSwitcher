@@ -230,6 +230,7 @@ namespace DecklinkSwitcher
             public volatile bool HasTimeline;
             public int TimelineDurationMs = 5000;
             public int TimelineHoldMs = 0;
+            public int TimelineLoopStartMs = 0;
             public volatile bool TimelineLoop;
             public volatile bool TimelineMotionBlur = true;
             public double TimelineLastInMs;
@@ -371,7 +372,7 @@ namespace DecklinkSwitcher
                     if (TargetOn) return true;
                     var (_, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
                         false, Interlocked.Read(ref AnimStartTicks), nowTicks,
-                        TimelineDurationMs, TimelineHoldMs, TimelineLoop, TimelineLastInMs);
+                        TimelineDurationMs, TimelineHoldMs, TimelineLoop, TimelineLastInMs, TimelineLoopStartMs);
                     return vis && fadeMul > 0.001;
                 }
                 if (TargetOn) return Overlay != null || (Elements != null && Elements.Length > 0);
@@ -673,6 +674,7 @@ namespace DecklinkSwitcher
             layer.HasTimeline = page.HasTimeline;
             layer.TimelineDurationMs = Math.Max(500, page.TimelineDurationMs);
             layer.TimelineHoldMs = Math.Max(0, page.TimelineHoldMs);
+            layer.TimelineLoopStartMs = Math.Max(0, page.TimelineLoopStartMs);
             layer.TimelineLoop = page.TimelineLoop;
             layer.TimelineMotionBlur = page.TimelineMotionBlur;
 
@@ -870,7 +872,8 @@ namespace DecklinkSwitcher
                     });
                 }
                 layer.Elements = elemLayers.ToArray();
-                layer.HasAnyLoop = anyLoop || (page.HasTimeline && page.TimelineLoop);
+                bool hasHoldLoop = page.HasTimeline && page.TimelineHoldMs > 0 && page.TimelineLoopStartMs > 0 && page.TimelineLoopStartMs < page.TimelineHoldMs;
+                layer.HasAnyLoop = anyLoop || (page.HasTimeline && (page.TimelineLoop || hasHoldLoop));
 
                 if (pendingGifBakes.Count > 0 || pendingFlareBakes.Count > 0)
                 {
@@ -1248,13 +1251,14 @@ namespace DecklinkSwitcher
                     {
                         var (tMs, fadeMul, visTl) = LocalCgTimeline.EvaluateOnAirTime(
                             layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
-                            layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                            layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs, layer.TimelineLoopStartMs);
                         if (layer.TargetOn) layer.TimelineLastInMs = tMs;
 
                         int dur = Math.Max(250, layer.TimelineDurationMs);
                         int hold = layer.TimelineHoldMs > 0 && layer.TimelineHoldMs < dur ? layer.TimelineHoldMs : 0;
+                        bool hasHoldLoop = hold > 0 && layer.TimelineLoopStartMs > 0 && layer.TimelineLoopStartMs < hold;
                         double endIn = hold > 0 ? hold : dur;
-                        if ((layer.TargetOn && (layer.TimelineLoop || tMs < endIn - 1.0)) || (!layer.TargetOn && visTl))
+                        if ((layer.TargetOn && (layer.TimelineLoop || hasHoldLoop || tMs < endIn - 1.0)) || (!layer.TargetOn && visTl))
                             anyAnimating = true;
 
                         for (int i = 0; i < elems.Length; i++)
@@ -1743,7 +1747,7 @@ namespace DecklinkSwitcher
                 {
                     var (tMs, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
                         layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
-                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs, layer.TimelineLoopStartMs);
                     if (layer.TargetOn) layer.TimelineLastInMs = tMs;
                     if (!vis || fadeMul <= 0.001) return;
 
@@ -2010,7 +2014,7 @@ namespace DecklinkSwitcher
                 {
                     var (tMs, fadeMul, vis) = LocalCgTimeline.EvaluateOnAirTime(
                         layer.TargetOn, Interlocked.Read(ref layer.AnimStartTicks), now,
-                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs);
+                        layer.TimelineDurationMs, layer.TimelineHoldMs, layer.TimelineLoop, layer.TimelineLastInMs, layer.TimelineLoopStartMs);
                     if (layer.TargetOn) layer.TimelineLastInMs = tMs;
                     if (!vis || fadeMul <= 0.001) return;
 

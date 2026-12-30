@@ -36,6 +36,7 @@ namespace DecklinkSwitcher
         private readonly CheckBox _chkMotionBlur;
         private readonly TextBox _txtDuration;
         private readonly TextBox _txtHold;
+        private readonly TextBox _txtLoopStart;
         private readonly ComboBox _cmbEasing;
         private readonly TextBlock _txtTimecode;
         private readonly ToggleButton _btnSnap;
@@ -56,6 +57,7 @@ namespace DecklinkSwitcher
         private bool _draggingPlayhead;
         private bool _draggingKf;
         private bool _draggingHold;
+        private bool _draggingLoopStart;
         private bool _draggingSpan;
         private CgElement? _dragSpanElement;
         private double _dragSpanStartMs;
@@ -210,6 +212,7 @@ namespace DecklinkSwitcher
             btnPreset.Click += (_, __) => ShowMotionPresetMenu(btnPreset);
             toolbar.Children.Add(btnPreset);
             toolbar.Children.Add(MakeBtn("⚡ Stagger", 14, 116, 144, (_, __) => StaggerAllLayers(120), "Auto-stagger all animated layers by +120ms bottom-to-top"));
+            toolbar.Children.Add(MakeBtn("🔁 LoopIn", 5, 150, 105, (_, __) => SetLoopStartAtPlayhead(), "Set green Hold-Loop start at playhead: plays IN once (0→LoopIn), loops LoopIn→Hold while ON AIR, plays Hold→End on OFF AIR"));
             toolbar.Children.Add(MakeBtn("📍 Hold", 126, 34, 206, (_, __) => SetHoldAtPlayhead(), "Set purple Hold marker at current playhead (or drag purple flag on ruler)"));
             toolbar.Children.Add(MakeBtn("🗑 Clear", 71, 85, 105, (_, __) => ClearAllKeyframesOnPage(), "Clear all timeline keyframes on this page and use standard page animation"));
             toolbar.Children.Add(MakeBtn("📋 Copy", 51, 65, 85, (_, __) => CopySelectedElementKeyframes(), "Copy keyframes from selected element"));
@@ -263,6 +266,12 @@ namespace DecklinkSwitcher
             _txtHold.ToolTip = "0 = no hold. Set e.g. 1500ms so ON AIR plays 0→1500ms, holds, and OFF AIR plays 1500ms→End.";
             _txtHold.LostFocus += (_, __) => ApplyPageTimelineSettings();
             toolbar.Children.Add(_txtHold);
+
+            toolbar.Children.Add(new TextBlock { Text = "LoopIn:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 3, 2) });
+            _txtLoopStart = MakeNumBox("0", 44);
+            _txtLoopStart.ToolTip = "0 = static hold. Set e.g. 600ms (< Hold) to play IN once (0→600ms), loop 600ms→Hold while ON AIR, then play Hold→End on OFF AIR.";
+            _txtLoopStart.LostFocus += (_, __) => ApplyPageTimelineSettings();
+            toolbar.Children.Add(_txtLoopStart);
 
             _chkLoop = new CheckBox { Content = "Loop", Foreground = Brushes.LightGray, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 2) };
             _chkLoop.Checked += (_, __) => ApplyPageTimelineSettings();
@@ -420,6 +429,7 @@ namespace DecklinkSwitcher
             _updatingControls = true;
             _txtDuration.Text = Math.Max(500, page.TimelineDurationMs).ToString();
             _txtHold.Text = Math.Max(0, page.TimelineHoldMs).ToString();
+            _txtLoopStart.Text = Math.Max(0, page.TimelineLoopStartMs).ToString();
             _chkLoop.IsChecked = page.TimelineLoop;
             _chkMotionBlur.IsChecked = page.TimelineMotionBlur;
             _playheadMs = Math.Clamp(_playheadMs, 0, Math.Max(500, page.TimelineDurationMs));
@@ -436,8 +446,12 @@ namespace DecklinkSwitcher
             int totalKfs = page.Elements.Sum(e => e.Keyframes?.Count ?? 0);
             if (_isExpanded)
             {
+                bool hasHoldLoop = page.TimelineHoldMs > 0 && page.TimelineLoopStartMs > 0 && page.TimelineLoopStartMs < page.TimelineHoldMs;
+                string holdInfo = hasHoldLoop
+                    ? $" • Loop {page.TimelineLoopStartMs / 1000.0:0.#}→{page.TimelineHoldMs / 1000.0:0.#}s"
+                    : (page.TimelineHoldMs > 0 ? $" • Hold @{page.TimelineHoldMs / 1000.0:0.#}s" : "");
                 _txtHeaderSummary.Text = totalKfs > 0
-                    ? $"🎬 TIMELINE ANIMATION  •  {totalKfs} keyframe{(totalKfs == 1 ? "" : "s")} ({page.TimelineDurationMs / 1000.0:0.#}s{(page.TimelineHoldMs > 0 ? $" • Hold @{page.TimelineHoldMs / 1000.0:0.#}s" : "")})"
+                    ? $"🎬 TIMELINE ANIMATION  •  {totalKfs} keyframe{(totalKfs == 1 ? "" : "s")} ({page.TimelineDurationMs / 1000.0:0.#}s{holdInfo})"
                     : "🎬 TIMELINE ANIMATION  •  Click '◆ +Key' to add keyframes for the selected element";
             }
             else
@@ -454,8 +468,11 @@ namespace DecklinkSwitcher
             var page = _getPage();
             int dur = int.TryParse(_txtDuration.Text.Trim(), out int d) ? Math.Clamp(d, 500, 60000) : 5000;
             int hold = int.TryParse(_txtHold.Text.Trim(), out int h) ? Math.Clamp(h, 0, dur - 100) : 0;
+            int loopStart = int.TryParse(_txtLoopStart.Text.Trim(), out int ls) ? Math.Clamp(ls, 0, Math.Max(0, hold - 100)) : 0;
+            if (hold <= 0) loopStart = 0;
             page.TimelineDurationMs = dur;
             page.TimelineHoldMs = hold;
+            page.TimelineLoopStartMs = loopStart;
             page.TimelineLoop = _chkLoop.IsChecked == true;
             page.TimelineMotionBlur = _chkMotionBlur.IsChecked == true;
             _playheadMs = Math.Clamp(_playheadMs, 0, dur);
@@ -491,8 +508,18 @@ namespace DecklinkSwitcher
             double dt = Math.Clamp(now - _playLastTick, 1, 200);
             _playLastTick = now;
 
+            double prevMs = _playheadMs;
             _playheadMs += dt;
-            if (_playheadMs >= dur)
+
+            // Preview Hold-Loop region when Loop is checked (plays IN once, loops LoopIn..Hold; scrubbing past Hold still previews OUT)
+            int hold = page.TimelineHoldMs > 0 && page.TimelineHoldMs < dur ? page.TimelineHoldMs : 0;
+            int loopStart = (hold > 0 && page.TimelineLoopStartMs > 0 && page.TimelineLoopStartMs < hold) ? page.TimelineLoopStartMs : 0;
+            if (page.TimelineLoop && loopStart > 0 && prevMs <= hold && _playheadMs >= hold)
+            {
+                double loopSpan = Math.Max(50.0, hold - loopStart);
+                _playheadMs = loopStart + ((_playheadMs - loopStart) % loopSpan);
+            }
+            else if (_playheadMs >= dur)
             {
                 if (page.TimelineLoop)
                     _playheadMs %= dur;
@@ -755,6 +782,27 @@ namespace DecklinkSwitcher
             int dur = Math.Max(500, page.TimelineDurationMs);
             int target = (int)Math.Round(_playheadMs / 25.0) * 25;
             page.TimelineHoldMs = (target <= 50 || target >= dur - 50) ? 0 : target;
+            if (page.TimelineHoldMs <= 0 || page.TimelineLoopStartMs >= page.TimelineHoldMs)
+                page.TimelineLoopStartMs = 0;
+            _onKeyframesMutated();
+            Refresh();
+        }
+
+        private void SetLoopStartAtPlayhead()
+        {
+            var page = _getPage();
+            int dur = Math.Max(500, page.TimelineDurationMs);
+            int target = (int)Math.Round(_playheadMs / 25.0) * 25;
+            if (target <= 50 || target >= dur - 150)
+            {
+                page.TimelineLoopStartMs = 0;
+            }
+            else
+            {
+                page.TimelineLoopStartMs = target;
+                if (page.TimelineHoldMs <= target + 100 || page.TimelineHoldMs >= dur)
+                    page.TimelineHoldMs = Math.Clamp(Math.Max(target + 600, dur - 500), target + 100, dur - 100);
+            }
             _onKeyframesMutated();
             Refresh();
         }
@@ -800,6 +848,7 @@ namespace DecklinkSwitcher
             AddPreset("⚡ Pop / Bounce In → Hold → Fade Out", () => ApplyMotionPreset(el, "BouncePop"));
             AddPreset("◐ Fade In → Hold → Fade Out", () => ApplyMotionPreset(el, "FadeInOut"));
             AddPreset("↻ Tilt / Zoom In → Hold → Zoom Out", () => ApplyMotionPreset(el, "TiltZoom"));
+            AddPreset("🔁 Slide In → Pulse Loop → Slide Out", () => ApplyMotionPreset(el, "SlidePulseHoldOut"));
             AddPreset("💓 Breathing Pulse Loop", () => ApplyMotionPreset(el, "PulseLoop"));
 
             cm.PlacementTarget = anchor;
@@ -854,6 +903,14 @@ namespace DecklinkSwitcher
                     MakeKf(outStart, x, y, w, h, rot, op, "Linear"),
                     MakeKf(dur, x + w * 0.15, y + h * 0.15, w * 0.70, h * 0.70, rot + 8, 0.0, "EaseInCubic")
                 },
+                "SlidePulseHoldOut" => new List<CgKeyframe>
+                {
+                    MakeKf(0, x - 340, y, w, h, rot, 0.0, "EaseOutCubic"),
+                    MakeKf(inEnd, x, y, w, h, rot, op, "EaseOutCubic"),
+                    MakeKf((inEnd + outStart) / 2, x - w * 0.03, y - h * 0.03, w * 1.06, h * 1.06, rot, Math.Max(0.35, op * 0.72), "EaseInOutCubic"),
+                    MakeKf(outStart, x, y, w, h, rot, op, "EaseInOutCubic"),
+                    MakeKf(dur, x - 340, y, w, h, rot, 0.0, "EaseInCubic")
+                },
                 "PulseLoop" => new List<CgKeyframe>
                 {
                     MakeKf(0, x, y, w, h, rot, op, "EaseInOutCubic"),
@@ -869,6 +926,12 @@ namespace DecklinkSwitcher
                 }
             };
             if (preset == "PulseLoop") page.TimelineLoop = true;
+            if (preset == "SlidePulseHoldOut")
+            {
+                page.TimelineLoopStartMs = inEnd;
+                page.TimelineHoldMs = outStart;
+                page.TimelineLoop = true;
+            }
             _selectedKfElement = el;
             _selectedKf = el.Keyframes.FirstOrDefault();
             _onKeyframesMutated();
@@ -1032,6 +1095,59 @@ namespace DecklinkSwitcher
                 Canvas.SetLeft(lbl, x + 2);
                 Canvas.SetTop(lbl, 3);
                 _trackCanvas.Children.Add(lbl);
+            }
+
+            // Hold-Loop region shading + draggable emerald LOOP flag (when LoopStartMs < HoldMs)
+            if (page.TimelineHoldMs > 0 && page.TimelineHoldMs < dur && page.TimelineLoopStartMs > 0 && page.TimelineLoopStartMs < page.TimelineHoldMs)
+            {
+                double lx = (page.TimelineLoopStartMs / (double)dur) * (w - 16) + 8;
+                double hx = (page.TimelineHoldMs / (double)dur) * (w - 16) + 8;
+
+                var loopBand = new Rectangle
+                {
+                    Width = Math.Max(2, hx - lx),
+                    Height = Math.Max(0, totalH - RulerH),
+                    Fill = new SolidColorBrush(Color.FromArgb(24, 16, 185, 129)),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(loopBand, lx);
+                Canvas.SetTop(loopBand, RulerH);
+                _trackCanvas.Children.Add(loopBand);
+
+                var loopRulerBar = new Rectangle
+                {
+                    Width = Math.Max(2, hx - lx),
+                    Height = 3,
+                    Fill = new SolidColorBrush(Color.FromRgb(16, 185, 129)),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(loopRulerBar, lx);
+                Canvas.SetTop(loopRulerBar, RulerH - 3);
+                _trackCanvas.Children.Add(loopRulerBar);
+
+                var loopLine = new Line
+                {
+                    X1 = lx, Y1 = 0, X2 = lx, Y2 = totalH,
+                    Stroke = new SolidColorBrush(Color.FromRgb(52, 211, 153)),
+                    StrokeThickness = 1.6,
+                    StrokeDashArray = new DoubleCollection { 4, 2 },
+                    IsHitTestVisible = false
+                };
+                _trackCanvas.Children.Add(loopLine);
+
+                var loopFlag = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(5, 150, 105)),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 0, 4, 0),
+                    Height = 14,
+                    Cursor = Cursors.SizeWE,
+                    ToolTip = $"Hold-Loop Start ({page.TimelineLoopStartMs / 1000.0:0.00}s → {page.TimelineHoldMs / 1000.0:0.00}s) — drag left/right to adjust",
+                    Child = new TextBlock { Text = "LOOP", FontSize = 8, FontWeight = FontWeights.Black, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }
+                };
+                Canvas.SetLeft(loopFlag, lx - 14);
+                Canvas.SetTop(loopFlag, 2);
+                _trackCanvas.Children.Add(loopFlag);
             }
 
             // Hold point marker line + draggable purple flag on ruler
@@ -1348,9 +1464,19 @@ namespace DecklinkSwitcher
             int dur = Math.Max(500, page.TimelineDurationMs);
             double w = Math.Max(200, _trackCanvas.ActualWidth);
 
-            // Check if user clicked the draggable purple Hold marker on the ruler
+            // Check if user clicked the draggable emerald LOOP flag or purple HOLD marker on the ruler
             if (pt.Y < RulerH && page.TimelineHoldMs > 0 && page.TimelineHoldMs < dur)
             {
+                if (page.TimelineLoopStartMs > 0 && page.TimelineLoopStartMs < page.TimelineHoldMs)
+                {
+                    double lx = (page.TimelineLoopStartMs / (double)dur) * (w - 16) + 8;
+                    if (Math.Abs(pt.X - lx) <= 16)
+                    {
+                        _draggingLoopStart = true;
+                        _trackCanvas.CaptureMouse();
+                        return;
+                    }
+                }
                 double hx = (page.TimelineHoldMs / (double)dur) * (w - 16) + 8;
                 if (Math.Abs(pt.X - hx) <= 16)
                 {
@@ -1423,7 +1549,7 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseMove(object sender, MouseEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingSpan) return;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingLoopStart && !_draggingSpan) return;
             var pt = e.GetPosition(_trackCanvas);
             double ms = XToMs(pt.X);
             double snapStep = _btnSnap.IsChecked == true ? 50.0 : 10.0;
@@ -1453,11 +1579,23 @@ namespace DecklinkSwitcher
                 UpdateHeaderSummary();
                 RedrawTracks();
             }
+            else if (_draggingLoopStart)
+            {
+                var page = _getPage();
+                int maxLoopStart = Math.Max(100, page.TimelineHoldMs - 100);
+                page.TimelineLoopStartMs = Math.Clamp((int)(Math.Round(ms / snapStep) * snapStep), 50, maxLoopStart);
+                _updatingControls = true;
+                _txtLoopStart.Text = page.TimelineLoopStartMs.ToString();
+                _updatingControls = false;
+                UpdateHeaderSummary();
+                RedrawTracks();
+            }
             else if (_draggingHold)
             {
                 var page = _getPage();
                 int dur = Math.Max(500, page.TimelineDurationMs);
-                page.TimelineHoldMs = Math.Clamp((int)(Math.Round(ms / snapStep) * snapStep), 100, dur - 100);
+                int minHold = page.TimelineLoopStartMs > 0 ? Math.Min(dur - 100, page.TimelineLoopStartMs + 100) : 100;
+                page.TimelineHoldMs = Math.Clamp((int)(Math.Round(ms / snapStep) * snapStep), minHold, dur - 100);
                 _updatingControls = true;
                 _txtHold.Text = page.TimelineHoldMs.ToString();
                 _updatingControls = false;
@@ -1478,11 +1616,12 @@ namespace DecklinkSwitcher
 
         private void TrackCanvas_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingSpan) return;
-            bool mutated = _draggingKf || _draggingHold || _draggingSpan;
+            if (!_draggingPlayhead && !_draggingKf && !_draggingHold && !_draggingLoopStart && !_draggingSpan) return;
+            bool mutated = _draggingKf || _draggingHold || _draggingLoopStart || _draggingSpan;
             _draggingPlayhead = false;
             _draggingKf = false;
             _draggingHold = false;
+            _draggingLoopStart = false;
             _draggingSpan = false;
             _dragSpanElement = null;
             _dragSpanOrigTimes.Clear();
@@ -1509,9 +1648,30 @@ namespace DecklinkSwitcher
 
             if (pt.Y < RulerH)
             {
+                AddItem($"🔁 Set Hold-Loop Start at {snappedMs / 1000.0:0.00}s", () =>
+                {
+                    int ls = Math.Clamp(snappedMs, 50, Math.Max(50, dur - 200));
+                    page.TimelineLoopStartMs = ls;
+                    if (page.TimelineHoldMs <= ls + 100 || page.TimelineHoldMs >= dur)
+                        page.TimelineHoldMs = Math.Clamp(Math.Max(ls + 600, dur - 500), ls + 100, dur - 100);
+                    _onKeyframesMutated();
+                    Refresh();
+                });
+                if (page.TimelineLoopStartMs > 0)
+                {
+                    AddItem("✕ Clear Hold-Loop Start", () =>
+                    {
+                        page.TimelineLoopStartMs = 0;
+                        _onKeyframesMutated();
+                        Refresh();
+                    });
+                }
+                cm.Items.Add(new Separator());
                 AddItem($"📍 Set Hold Marker at {snappedMs / 1000.0:0.00}s", () =>
                 {
                     page.TimelineHoldMs = Math.Clamp(snappedMs, 100, dur - 100);
+                    if (page.TimelineLoopStartMs >= page.TimelineHoldMs)
+                        page.TimelineLoopStartMs = 0;
                     _onKeyframesMutated();
                     Refresh();
                 });
@@ -1520,6 +1680,7 @@ namespace DecklinkSwitcher
                     AddItem("✕ Clear Hold Marker", () =>
                     {
                         page.TimelineHoldMs = 0;
+                        page.TimelineLoopStartMs = 0;
                         _onKeyframesMutated();
                         Refresh();
                     });

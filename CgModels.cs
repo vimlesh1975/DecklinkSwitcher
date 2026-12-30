@@ -245,6 +245,7 @@ namespace DecklinkSwitcher
         public int DataRefreshIntervalSec { get; set; } = 0; // 0 = manual only, >0 = auto-refresh data source every N seconds
         public int TimelineDurationMs { get; set; } = 5000; // total timeline length in ms
         public int TimelineHoldMs { get; set; } = 0; // 0 = no hold; >0 = play 0..HoldMs on IN, HoldMs..Duration on OUT
+        public int TimelineLoopStartMs { get; set; } = 0; // >0 & <HoldMs: play 0..LoopStartMs IN once, loop LoopStartMs..HoldMs while ON AIR, play HoldMs..End on OUT
         public bool TimelineLoop { get; set; } = false;
         public bool TimelineMotionBlur { get; set; } = true; // adaptive sub-frame motion blur for fast slides/wipes/keyframes
         public List<CgElement> Elements { get; set; } = new();
@@ -288,7 +289,9 @@ namespace DecklinkSwitcher
             DataRefreshIntervalSec = DataRefreshIntervalSec,
             TimelineDurationMs = TimelineDurationMs,
             TimelineHoldMs = TimelineHoldMs,
+            TimelineLoopStartMs = TimelineLoopStartMs,
             TimelineLoop = TimelineLoop,
+            TimelineMotionBlur = TimelineMotionBlur,
             Elements = Elements.Select(e => e.Clone()).ToList()
         };
     }
