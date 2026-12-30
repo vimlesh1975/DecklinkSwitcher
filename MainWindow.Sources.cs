@@ -7048,7 +7048,8 @@ namespace DecklinkSwitcher
                     clock = IsClockOverlayEnabled,
                     lower3rd = IsLowerThirdOverlayEnabled,
                     scoreboard = IsScoreboardOverlayEnabled,
-                    pip = IsPipOverlayEnabled
+                    pip = IsPipOverlayEnabled,
+                    fillkey = FillKeyDskEngine.TargetOn
                 },
                 outputs = new
                 {
@@ -7137,6 +7138,12 @@ namespace DecklinkSwitcher
                                 break;
                             case "pip":
                                 BtnTogglePip?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "fillkey":
+                                BtnFillKeyDskCut?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "fillkey_auto":
+                                BtnFillKeyDskAuto?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
                     }),
