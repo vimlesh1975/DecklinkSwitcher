@@ -371,14 +371,20 @@ namespace DecklinkSwitcher
             _playTimer.Start();
         }
 
-        public void RecordAutoKeyIfEnabled(CgElement? el)
+        public void UpsertKeyframeAtPlayhead(CgElement? el)
         {
-            if (!AutoKeyEnabled || el == null) return;
+            if (el == null) return;
             string easing = _cmbEasing.SelectedItem?.ToString() ?? "EaseInOutCubic";
             _selectedKfElement = el;
             _selectedKf = LocalCgTimeline.AddOrUpdateKeyframe(el, (int)Math.Round(_playheadMs), easing);
             RedrawTracks();
             UpdateHeaderSummary();
+        }
+
+        public void RecordAutoKeyIfEnabled(CgElement? el)
+        {
+            if (!AutoKeyEnabled || el == null) return;
+            UpsertKeyframeAtPlayhead(el);
         }
 
         public void Refresh()
@@ -490,6 +496,7 @@ namespace DecklinkSwitcher
             _selectedKfElement = el;
             _selectedKf = LocalCgTimeline.AddOrUpdateKeyframe(el, (int)Math.Round(_playheadMs), easing);
             _onKeyframesMutated();
+            _onScrubTimeMs(_playheadMs);
             Refresh();
         }
 

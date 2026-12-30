@@ -1440,6 +1440,29 @@ namespace DecklinkSwitcher
             RefreshAll(false);
         }
 
+        private void ApplyTimelineAwareGeometryEdit(CgElement el, Action<CgElement> mutate)
+        {
+            if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+            {
+                var pose = LocalCgTimeline.EvaluatePose(el, _timelineScrubMs.Value);
+                el.X = pose.X;
+                el.Y = pose.Y;
+                el.W = pose.W;
+                el.H = pose.H;
+                el.RotationDeg = pose.RotationDeg;
+                el.Opacity = pose.Opacity;
+            }
+            mutate(el);
+            if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+            {
+                _timelinePanel?.UpsertKeyframeAtPlayhead(el);
+            }
+            else
+            {
+                _timelinePanel?.RecordAutoKeyIfEnabled(el);
+            }
+        }
+
         private (double X, double Y, double W, double H, double Rot, double Opacity) GetDisplayedGeometry(CgElement el)
         {
             if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
@@ -1984,7 +2007,9 @@ namespace DecklinkSwitcher
                     }
                     el.X = Math.Round(Math.Clamp(ox + snapDx, -el.W + 20, maxDesignW - 20));
                     el.Y = Math.Round(Math.Clamp(oy + snapDy, -el.H + 20, maxDesignH - 20));
-                    if (_timelineScrubMs.HasValue && el.HasKeyframes)
+                    if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+                        _timelinePanel?.UpsertKeyframeAtPlayhead(el);
+                    else if (_timelineScrubMs.HasValue && el.HasKeyframes)
                         _timelinePanel?.RecordAutoKeyIfEnabled(el);
                 }
             }
@@ -2000,7 +2025,9 @@ namespace DecklinkSwitcher
                 }
                 el.W = Math.Round(Math.Clamp(_origW + dx, 20, EffectiveDesignWidth));
                 el.H = Math.Round(Math.Clamp(_origH + dy, 16, EffectiveDesignHeight));
-                if (_timelineScrubMs.HasValue && el.HasKeyframes)
+                if (_timelineScrubMs.HasValue && CurrentPage.HasTimeline && el.HasKeyframes)
+                    _timelinePanel?.UpsertKeyframeAtPlayhead(el);
+                else if (_timelineScrubMs.HasValue && el.HasKeyframes)
                     _timelinePanel?.RecordAutoKeyIfEnabled(el);
             }
 
@@ -2721,16 +2748,16 @@ namespace DecklinkSwitcher
             switch (e.Key)
             {
                 case Key.Left:
-                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].X -= step;
+                    foreach (int i in _selectedIndices) ApplyTimelineAwareGeometryEdit(CurrentPage.Elements[i], el => el.X -= step);
                     RefreshAll(true); e.Handled = true; break;
                 case Key.Right:
-                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].X += step;
+                    foreach (int i in _selectedIndices) ApplyTimelineAwareGeometryEdit(CurrentPage.Elements[i], el => el.X += step);
                     RefreshAll(true); e.Handled = true; break;
                 case Key.Up:
-                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].Y -= step;
+                    foreach (int i in _selectedIndices) ApplyTimelineAwareGeometryEdit(CurrentPage.Elements[i], el => el.Y -= step);
                     RefreshAll(true); e.Handled = true; break;
                 case Key.Down:
-                    foreach (int i in _selectedIndices) CurrentPage.Elements[i].Y += step;
+                    foreach (int i in _selectedIndices) ApplyTimelineAwareGeometryEdit(CurrentPage.Elements[i], el => el.Y += step);
                     RefreshAll(true); e.Handled = true; break;
                 case Key.Delete:
                     DeleteLayer(); e.Handled = true; break;
@@ -3479,9 +3506,8 @@ namespace DecklinkSwitcher
             sldOp.ValueChanged += (_, e) =>
             {
                 if (_updatingUi) return;
-                el.Opacity = e.NewValue;
-                txtOpLabel.Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):";
-                _timelinePanel?.RecordAutoKeyIfEnabled(el);
+                ApplyTimelineAwareGeometryEdit(el, target => target.Opacity = e.NewValue);
+                txtOpLabel.Text = $"Opacity ({Math.Round(e.NewValue * 100)}%):";
                 QueueFastPreviewRender();
                 ScheduleLiveCommit();
             };
@@ -3554,11 +3580,11 @@ namespace DecklinkSwitcher
             int maxW = EffectiveDesignWidth;
             int maxH = EffectiveDesignHeight;
             AddHeader($"GEOMETRY ({maxW}×{maxH})");
-            _inspX = AddNumericRow("X:", el.X, -1920, maxW, 5, d => { el.X = d; _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Horizontal position on canvas in pixels (left edge)");
-            _inspY = AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => { el.Y = d; _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Vertical position on canvas in pixels (top edge)");
-            _inspW = AddNumericRow("Width:", el.W, 16, maxW, 10, d => { el.W = Math.Max(16, d); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element width in pixels");
-            _inspH = AddNumericRow("Height:", el.H, 16, maxH, 10, d => { el.H = Math.Max(16, d); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element height in pixels");
-            _inspRot = AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => { el.RotationDeg = Math.Clamp(d, -360, 360); _timelinePanel?.RecordAutoKeyIfEnabled(el); }, "Element rotation angle in degrees (-360° to +360° clockwise)");
+            _inspX = AddNumericRow("X:", el.X, -1920, maxW, 5, d => ApplyTimelineAwareGeometryEdit(el, t => t.X = d), "Horizontal position on canvas in pixels (left edge)");
+            _inspY = AddNumericRow("Y:", el.Y, -1080, maxH, 5, d => ApplyTimelineAwareGeometryEdit(el, t => t.Y = d), "Vertical position on canvas in pixels (top edge)");
+            _inspW = AddNumericRow("Width:", el.W, 16, maxW, 10, d => ApplyTimelineAwareGeometryEdit(el, t => t.W = Math.Max(16, d)), "Element width in pixels");
+            _inspH = AddNumericRow("Height:", el.H, 16, maxH, 10, d => ApplyTimelineAwareGeometryEdit(el, t => t.H = Math.Max(16, d)), "Element height in pixels");
+            _inspRot = AddNumericRow("Rotate °:", el.RotationDeg, -360, 360, 1, d => ApplyTimelineAwareGeometryEdit(el, t => t.RotationDeg = Math.Clamp(d, -360, 360)), "Element rotation angle in degrees (-360° to +360° clockwise)");
             if (_timelineScrubMs.HasValue) SyncInspectorFromTimelineScrub();
 
             if (CurrentPage.IsScrollingPage)
