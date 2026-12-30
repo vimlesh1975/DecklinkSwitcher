@@ -227,6 +227,7 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage(), "Create a new vertical scrolling End Credits Roller page"));
             topBar.Children.Add(Btn("+ New Crawl", 124, 58, 237, (_, __) => CreateNewCrawlPage(), "Create a new horizontal scrolling End Credits Crawl page"));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage(), "Duplicate the current CG page"));
+            topBar.Children.Add(Btn("⭐ Save Template", 180, 83, 9, (_, __) => SaveCurrentPageAsTemplate(), "Save the current page as a reusable template (available in '+ New Page ▾ → My Templates' across all shows)"));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage(), "Delete the current CG page"));
             topBar.Children.Add(Btn("📄 New File", 51, 65, 85, (_, __) => NewShowFile(), "Start a new CG show file"));
             topBar.Children.Add(Btn("📂 Open", 51, 65, 85, (_, __) => ImportJson(), "Open a saved CG show file (.json)"));
@@ -4190,6 +4191,34 @@ namespace DecklinkSwitcher
             }
 
             AddTo(menu, "📄  Blank Page (1920×1080)", CreateNewPage);
+
+            // User-saved reusable templates (persisted across all show files)
+            var userTemplates = LocalCgStore.LoadUserTemplates();
+            var mUser = new MenuItem { Header = $"⭐  My Saved Templates ({userTemplates.Count})" };
+            AddTo(mUser, "⭐  Save Current Page as Template...", SaveCurrentPageAsTemplate);
+            if (userTemplates.Count > 0)
+            {
+                mUser.Items.Add(new Separator());
+                foreach (var tpl in userTemplates)
+                {
+                    var capturedTpl = tpl;
+                    AddTo(mUser, $"📄  {capturedTpl.Name}", () => CreatePageFromUserTemplate(capturedTpl));
+                }
+                mUser.Items.Add(new Separator());
+                var mDel = new MenuItem { Header = "🗑  Delete Saved Template" };
+                foreach (var tpl in userTemplates)
+                {
+                    string delName = tpl.Name;
+                    AddTo(mDel, $"✕  {delName}", () =>
+                    {
+                        if (MessageBox.Show(this, $"Delete saved template '{delName}'?", "Delete Template", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                            LocalCgStore.DeleteUserTemplate(delName);
+                    });
+                }
+                mUser.Items.Add(mDel);
+            }
+            menu.Items.Add(mUser);
+
             menu.Items.Add(new Separator());
             menu.Items.Add(new MenuItem { Header = "🎬  ANIMATED KEYFRAME SAMPLES", IsEnabled = false, FontWeight = FontWeights.Bold });
 
@@ -4221,6 +4250,72 @@ namespace DecklinkSwitcher
             menu.PlacementTarget = anchor;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;
+        }
+
+        private void SaveCurrentPageAsTemplate()
+        {
+            var dlg = new Window
+            {
+                Title = "Save Page as Reusable Template",
+                Width = 380, Height = 155,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                Owner = this,
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+                Foreground = System.Windows.Media.Brushes.White
+            };
+            var sp = new StackPanel { Margin = new Thickness(14) };
+            sp.Children.Add(new TextBlock
+            {
+                Text = "Template name (available in '+ New Page ▾ → My Saved Templates'):",
+                FontSize = 11.5, Foreground = System.Windows.Media.Brushes.LightGray, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap
+            });
+            var tb = new TextBox
+            {
+                Text = CurrentPage.Name ?? "My Template",
+                Height = 28, FontSize = 12, Padding = new Thickness(6, 3, 6, 3),
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(30, 41, 59)),
+                Foreground = System.Windows.Media.Brushes.White,
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248))
+            };
+            tb.SelectAll();
+            sp.Children.Add(tb);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var ok = new Button { Content = "⭐ Save Template", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 0), IsDefault = true, Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 83, 9)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+            var cancel = new Button { Content = "Cancel", Padding = new Thickness(12, 4, 12, 4), IsCancel = true, Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)), Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
+            ok.Click += (_, __) => { dlg.DialogResult = true; dlg.Close(); };
+            btns.Children.Add(ok);
+            btns.Children.Add(cancel);
+            sp.Children.Add(btns);
+            dlg.Content = sp;
+            dlg.Loaded += (_, __) => tb.Focus();
+
+            if (dlg.ShowDialog() != true) return;
+            string name = tb.Text.Trim();
+            if (string.IsNullOrWhiteSpace(name)) return;
+
+            LocalCgStore.SaveUserTemplate(CurrentPage, name);
+            MessageBox.Show(this, $"Saved template '{name}'.\nUse '+ New Page ▾ → ⭐ My Saved Templates' to add it to any show.", "Template Saved", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void CreatePageFromUserTemplate(CgPage template)
+        {
+            string baseName = string.IsNullOrWhiteSpace(template.Name) ? "Template Page" : template.Name;
+            string pageName = baseName;
+            int n = 2;
+            while (_pages.Any(p => string.Equals(p.Name, pageName, StringComparison.OrdinalIgnoreCase)))
+                pageName = $"{baseName} {n++}";
+
+            var page = template.Clone(pageName);
+            _pages.Add(page);
+            _pageIndex = _pages.Count - 1;
+            _selectedElementIdx = page.Elements.Count > 0 ? page.Elements.Count - 1 : -1;
+            _selectedIndices.Clear();
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+            RefreshPageDropdown();
+            RefreshAll(true);
+            UpdateOnAirButton();
         }
 
         private void CreateAnimatedSamplePage(string templateKey, string defaultBaseName)

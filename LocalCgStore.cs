@@ -30,6 +30,74 @@ namespace DecklinkSwitcher
 
         public static string BackupPath => StorePath + ".bak";
 
+        public static string UserTemplatesPath => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "DecklinkSwitcher",
+            "local_cg_templates.json");
+
+        public static List<CgPage> LoadUserTemplates()
+        {
+            lock (_ioLock)
+            {
+                if (!File.Exists(UserTemplatesPath)) return new List<CgPage>();
+                try
+                {
+                    string raw = File.ReadAllText(UserTemplatesPath);
+                    return JsonSerializer.Deserialize<List<CgPage>>(raw) ?? new List<CgPage>();
+                }
+                catch
+                {
+                    return new List<CgPage>();
+                }
+            }
+        }
+
+        public static void SaveUserTemplate(CgPage page, string templateName)
+        {
+            if (page == null || string.IsNullOrWhiteSpace(templateName)) return;
+            lock (_ioLock)
+            {
+                string cleanName = templateName.Trim();
+                var list = LoadUserTemplates();
+                var copy = page.Clone(cleanName);
+                int idx = list.FindIndex(t => string.Equals(t.Name, cleanName, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) list[idx] = copy;
+                else list.Add(copy);
+                WriteUserTemplatesLocked(list);
+            }
+        }
+
+        public static bool DeleteUserTemplate(string templateName)
+        {
+            if (string.IsNullOrWhiteSpace(templateName)) return false;
+            lock (_ioLock)
+            {
+                var list = LoadUserTemplates();
+                int removed = list.RemoveAll(t => string.Equals(t.Name, templateName.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (removed > 0) WriteUserTemplatesLocked(list);
+                return removed > 0;
+            }
+        }
+
+        private static void WriteUserTemplatesLocked(List<CgPage> templates)
+        {
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(UserTemplatesPath)!);
+                var json = JsonSerializer.Serialize(templates, new JsonSerializerOptions { WriteIndented = true });
+                string tmp = UserTemplatesPath + ".tmp";
+                File.WriteAllText(tmp, json);
+                if (File.Exists(UserTemplatesPath))
+                    File.Replace(tmp, UserTemplatesPath, null, ignoreMetadataErrors: true);
+                else
+                    File.Move(tmp, UserTemplatesPath);
+            }
+            catch (Exception ex)
+            {
+                MainWindow.Log($"[LocalCG] Failed to save user templates: {ex.Message}");
+            }
+        }
+
         public static List<CgPage> LoadPages()
         {
             lock (_ioLock)

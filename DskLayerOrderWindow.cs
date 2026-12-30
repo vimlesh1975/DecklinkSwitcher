@@ -98,10 +98,12 @@ namespace DecklinkSwitcher
             _onOrderChanged = onOrderChanged;
 
             Title = "DSK Layer Order / Priority";
-            Width = 430;
-            Height = 470;
+            Width = 520;
+            Height = 540;
+            MinWidth = 480;
+            MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            ResizeMode = ResizeMode.NoResize;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
             Background = new SolidColorBrush(Color.FromRgb(15, 23, 42));
             Foreground = Brushes.White;
 
@@ -173,8 +175,10 @@ namespace DecklinkSwitcher
                 Background = new SolidColorBrush(Color.FromRgb(11, 15, 25)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
                 BorderThickness = new Thickness(1),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 AllowDrop = true
             };
+            ScrollViewer.SetHorizontalScrollBarVisibility(_listBox, ScrollBarVisibility.Disabled);
             _listBox.PreviewMouseLeftButtonDown += ListBox_PreviewMouseLeftButtonDown;
             _listBox.PreviewMouseMove += ListBox_PreviewMouseMove;
             _listBox.DragOver += (_, e) => { e.Effects = DragDropEffects.Move; e.Handled = true; };
@@ -239,7 +243,7 @@ namespace DecklinkSwitcher
                 string key = _topToBottom[i];
                 bool live = _isLayerLive(key);
 
-                var row = new DockPanel { Margin = new Thickness(4, 3, 4, 3), Width = 374 };
+                var row = new DockPanel { Margin = new Thickness(4, 4, 4, 4) };
                 var rank = new TextBlock
                 {
                     Text = i == 0 ? "TOP" : (i == _topToBottom.Count - 1 ? "BOT" : $"#{i + 1}"),
