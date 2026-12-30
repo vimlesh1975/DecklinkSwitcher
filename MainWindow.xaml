@@ -776,12 +776,40 @@
                                             <TextBlock Grid.Column="0" Text="FILL + KEY DSK" FontSize="13.5" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" VerticalAlignment="Center"/>
                                             <Button Grid.Column="1" Content="⟳" Width="24" Height="22" FontSize="11" FontWeight="Bold" Background="{DynamicResource ButtonAltBg}" Foreground="{DynamicResource TextPrimary}" BorderThickness="0" Click="BtnRefreshFillKeyDskSources_Click" Cursor="Hand" ToolTip="Refresh available Fill / Key input sources"/>
                                         </Grid>
-                                        <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="#1C1C1C" Margin="0,0,0,6" HorizontalAlignment="Center">
+                                        <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="#1C1C1C" Margin="0,0,0,5" HorizontalAlignment="Center">
                                             <Grid Width="216" Height="121" ClipToBounds="True">
                                                 <Image Name="PreviewFillKeyDskDedicated" Stretch="Uniform" Width="216" Height="121"/>
-                                                <TextBlock Name="TxtFillKeyDskPreviewPlaceholder" Text="SELECT FILL + KEY INPUTS" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                <TextBlock Name="TxtFillKeyDskPreviewPlaceholder" Text="KEYED RESULT PREVIEW" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                <Border Background="#AA0F172A" CornerRadius="2" Padding="4,1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="3" IsHitTestVisible="False">
+                                                    <TextBlock Text="KEYED" FontSize="8" FontWeight="Bold" Foreground="#4ADE80"/>
+                                                </Border>
                                             </Grid>
                                         </Border>
+                                        <Grid Width="216" HorizontalAlignment="Center" Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" BorderBrush="#0284C7" BorderThickness="1" CornerRadius="2" Background="#090D16">
+                                                <Grid Width="103" Height="58" ClipToBounds="True">
+                                                    <Image Name="PreviewFillKeyDskFillMonitor" Stretch="Uniform" Width="103" Height="58"/>
+                                                    <TextBlock Name="TxtFillKeyDskFillNoSig" Text="NO SIGNAL" FontSize="8" FontWeight="Bold" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                    <Border Background="#AA0F172A" CornerRadius="2" Padding="3,0" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" IsHitTestVisible="False">
+                                                        <TextBlock Text="FILL" FontSize="7.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                            <Border Grid.Column="2" BorderBrush="#7C3AED" BorderThickness="1" CornerRadius="2" Background="#090D16">
+                                                <Grid Width="103" Height="58" ClipToBounds="True">
+                                                    <Image Name="PreviewFillKeyDskKeyMonitor" Stretch="Uniform" Width="103" Height="58"/>
+                                                    <TextBlock Name="TxtFillKeyDskKeyNoSig" Text="NO SIGNAL" FontSize="8" FontWeight="Bold" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                                    <Border Background="#AA0F172A" CornerRadius="2" Padding="3,0" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2" IsHitTestVisible="False">
+                                                        <TextBlock Name="TxtFillKeyDskKeyBadge" Text="KEY" FontSize="7.5" FontWeight="Bold" Foreground="#C4B5FD"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
                                         <Grid Margin="0,0,0,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34"/>

@@ -101,7 +101,8 @@ namespace DecklinkSwitcher
             int opScale = (int)Math.Round(Math.Clamp(OpacityPercent, 0.0, 100.0) * fade * 2.55);
             if (opScale <= 0) return;
 
-            var keyBuf = (keyUyvy != null && keyUyvy.Length >= 1920 * 1080 * 2) ? keyUyvy : fillUyvy;
+            var keyBuf = IsLumaKeyMode ? fillUyvy : keyUyvy;
+            if (keyBuf == null || keyBuf.Length < 1920 * 1080 * 2) return;
             var lut = _keyAlphaLut;
             bool premul = PreMultiplied;
             const int totalBytes = 1920 * 1080 * 2;
@@ -184,7 +185,8 @@ namespace DecklinkSwitcher
             int opScale = (int)Math.Round(Math.Clamp(OpacityPercent, 0.0, 100.0) * fade * 2.55);
             if (opScale <= 0) return;
 
-            var keyBuf = (keyUyvy != null && keyUyvy.Length >= 1920 * 1080 * 2) ? keyUyvy : fillUyvy;
+            var keyBuf = IsLumaKeyMode ? fillUyvy : keyUyvy;
+            if (keyBuf == null || keyBuf.Length < 1920 * 1080 * 2) return;
             var lut = _keyAlphaLut;
             bool premul = PreMultiplied;
             const int totalBytes = 1920 * 1080 * 2;
@@ -271,7 +273,31 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            var keyBuf = (keyUyvy != null && keyUyvy.Length >= 1920 * 1080 * 2) ? keyUyvy : fillUyvy;
+            var keyBuf = IsLumaKeyMode ? fillUyvy : keyUyvy;
+            if (keyBuf == null || keyBuf.Length < 1920 * 1080 * 2)
+            {
+                if (withCheckerboard)
+                {
+                    fixed (byte* pDst = dstBgra480)
+                    {
+                        for (int y = 0; y < 270; y++)
+                        {
+                            int dstRow = y * 480 * 4;
+                            for (int x = 0; x < 480; x++)
+                            {
+                                int dOff = dstRow + x * 4;
+                                byte chk = (((x >> 3) ^ (y >> 3)) & 1) == 0 ? (byte)28 : (byte)42;
+                                pDst[dOff] = chk; pDst[dOff + 1] = chk; pDst[dOff + 2] = chk; pDst[dOff + 3] = 255;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    Array.Clear(dstBgra480, 0, dstBgra480.Length);
+                }
+                return;
+            }
             var lut = _keyAlphaLut;
             bool premul = PreMultiplied;
             int opScale = (int)Math.Round(Math.Clamp(OpacityPercent * opacityScale, 0.0, 100.0) * 2.55);
@@ -348,6 +374,56 @@ namespace DecklinkSwitcher
                                 pDst[dOff + 2] = (byte)((r * a) / 255);
                             }
                             pDst[dOff + 3] = (byte)a;
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Renders a 240x135 BGRA32 live monitor (8x downsampled from 1920x1080 UYVY)
+        /// for inspecting the raw Fill video or processed Key matte separately.
+        /// </summary>
+        public static unsafe void RenderMonitorBgra240(byte[] dstBgra240, byte[]? uyvy, bool asKeyMatte)
+        {
+            if (dstBgra240 == null || dstBgra240.Length < 240 * 135 * 4) return;
+            if (uyvy == null || uyvy.Length < 1920 * 1080 * 2)
+            {
+                Array.Clear(dstBgra240, 0, dstBgra240.Length);
+                return;
+            }
+
+            var lut = _keyAlphaLut;
+            fixed (byte* pSrc = uyvy)
+            fixed (byte* pLut = lut)
+            fixed (byte* pDst = dstBgra240)
+            {
+                for (int y = 0; y < 135; y++)
+                {
+                    int srcRow = (y * 8) * 3840;
+                    int dstRow = y * 240 * 4;
+                    for (int x = 0; x < 240; x++)
+                    {
+                        int sOff = srcRow + (x * 8) * 2; // x*8 is always even
+                        int dOff = dstRow + x * 4;
+                        if (asKeyMatte)
+                        {
+                            byte a = pLut[pSrc[sOff + 1]];
+                            pDst[dOff] = a;
+                            pDst[dOff + 1] = a;
+                            pDst[dOff + 2] = a;
+                            pDst[dOff + 3] = 255;
+                        }
+                        else
+                        {
+                            int u = pSrc[sOff] - 128;
+                            int yv = pSrc[sOff + 1] - 16;
+                            int v = pSrc[sOff + 2] - 128;
+                            int c = (298 * yv) >> 8;
+                            pDst[dOff] = (byte)Math.Clamp(c + ((516 * u) >> 8), 0, 255);
+                            pDst[dOff + 1] = (byte)Math.Clamp(c - ((100 * u + 208 * v) >> 8), 0, 255);
+                            pDst[dOff + 2] = (byte)Math.Clamp(c + ((409 * v) >> 8), 0, 255);
+                            pDst[dOff + 3] = 255;
                         }
                     }
                 }

@@ -7751,6 +7751,10 @@ namespace DecklinkSwitcher
         private byte[]? _fillKeyDskPgmBgra;
         private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskCard;
         private byte[]? _fillKeyDskCardBgra;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskFillMon;
+        private byte[]? _fillKeyDskFillMonBgra;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskKeyMon;
+        private byte[]? _fillKeyDskKeyMonBgra;
         private bool _updatingFillKeyDskUi;
 
         private static readonly object _fillKeyHwLock = new();
@@ -8035,13 +8039,66 @@ namespace DecklinkSwitcher
             }
 
             byte[]? fillBuf = ResolveFillKeyBuffer(fillSrc, isKey: false);
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
+
+            if (cardVisible)
+            {
+                // Separate FILL live monitor
+                if (PreviewFillKeyDskFillMonitor != null)
+                {
+                    if (fillBuf != null && fillBuf.Length >= 1920 * 1080 * 2)
+                    {
+                        if (_bmpFillKeyDskFillMon == null)
+                        {
+                            _bmpFillKeyDskFillMon = new System.Windows.Media.Imaging.WriteableBitmap(240, 135, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                            _fillKeyDskFillMonBgra = new byte[240 * 135 * 4];
+                            PreviewFillKeyDskFillMonitor.Source = _bmpFillKeyDskFillMon;
+                        }
+                        FillKeyDskEngine.RenderMonitorBgra240(_fillKeyDskFillMonBgra!, fillBuf, asKeyMatte: false);
+                        _bmpFillKeyDskFillMon.WritePixels(new Int32Rect(0, 0, 240, 135), _fillKeyDskFillMonBgra!, 240 * 4, 0);
+                        PreviewFillKeyDskFillMonitor.Visibility = Visibility.Visible;
+                        if (TxtFillKeyDskFillNoSig != null) TxtFillKeyDskFillNoSig.Visibility = Visibility.Collapsed;
+                    }
+                    else
+                    {
+                        PreviewFillKeyDskFillMonitor.Visibility = Visibility.Collapsed;
+                        if (TxtFillKeyDskFillNoSig != null) TxtFillKeyDskFillNoSig.Visibility = Visibility.Visible;
+                    }
+                }
+
+                // Separate KEY matte live monitor
+                if (PreviewFillKeyDskKeyMonitor != null)
+                {
+                    if (TxtFillKeyDskKeyBadge != null)
+                        TxtFillKeyDskKeyBadge.Text = FillKeyDskEngine.IsLumaKeyMode ? "KEY (LUMA)" : "KEY";
+
+                    if (keyBuf != null && keyBuf.Length >= 1920 * 1080 * 2)
+                    {
+                        if (_bmpFillKeyDskKeyMon == null)
+                        {
+                            _bmpFillKeyDskKeyMon = new System.Windows.Media.Imaging.WriteableBitmap(240, 135, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                            _fillKeyDskKeyMonBgra = new byte[240 * 135 * 4];
+                            PreviewFillKeyDskKeyMonitor.Source = _bmpFillKeyDskKeyMon;
+                        }
+                        FillKeyDskEngine.RenderMonitorBgra240(_fillKeyDskKeyMonBgra!, keyBuf, asKeyMatte: true);
+                        _bmpFillKeyDskKeyMon.WritePixels(new Int32Rect(0, 0, 240, 135), _fillKeyDskKeyMonBgra!, 240 * 4, 0);
+                        PreviewFillKeyDskKeyMonitor.Visibility = Visibility.Visible;
+                        if (TxtFillKeyDskKeyNoSig != null) TxtFillKeyDskKeyNoSig.Visibility = Visibility.Collapsed;
+                    }
+                    else
+                    {
+                        PreviewFillKeyDskKeyMonitor.Visibility = Visibility.Collapsed;
+                        if (TxtFillKeyDskKeyNoSig != null) TxtFillKeyDskKeyNoSig.Visibility = Visibility.Visible;
+                    }
+                }
+            }
+
             if (fillBuf == null || fillBuf.Length < 1920 * 1080 * 2)
             {
                 if (PreviewFillKeyDskOverlay != null) PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
                 if (TxtFillKeyDskPreviewPlaceholder != null) TxtFillKeyDskPreviewPlaceholder.Visibility = Visibility.Visible;
                 return;
             }
-            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : ResolveFillKeyBuffer(FillKeyDskEngine.KeySource, isKey: true);
 
             if (cardVisible && PreviewFillKeyDskDedicated != null)
             {

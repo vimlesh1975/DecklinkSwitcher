@@ -686,7 +686,8 @@ namespace DecklinkSwitcher
         private byte[]? _scheduleUyvyBuf;
         private long _syntheticAudioFrameIdx = 0;
 
-        public byte[]? GetLatestCompositeUyvy1080() => _latestCompositeUyvy1080;
+        public byte[]? GetLatestCompositeUyvy1080() =>
+            System.Threading.Interlocked.Read(ref _lastValidFrameTick) == 0 ? null : _latestCompositeUyvy1080;
 
         public void ScheduleSyntheticFrame(int sourceType)
         {
