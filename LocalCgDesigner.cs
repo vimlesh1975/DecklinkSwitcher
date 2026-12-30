@@ -233,6 +233,7 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("💾 Save", 37, 99, 235, (_, __) => SaveShowFile(), "Save the current CG show file (Ctrl+S)"));
             topBar.Children.Add(Btn("💾 Save As...", 14, 116, 144, (_, __) => SaveShowFileAs(), "Save the CG show to a new .json file"));
             topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng(), "Export the current page as a transparent 1920×1080 PNG"));
+            topBar.Children.Add(Btn("🌐 Export HTML", 14, 116, 144, (_, __) => ExportCasparHtml(), "Export the current page as a self-contained CasparCG HTML5 template (.html)"));
             topBar.Children.Add(Btn("📐 Import SVG", 14, 116, 144, (_, __) => ImportSvgFile(), "Import an SVG graphic (Figma / Illustrator) as editable shapes and text"));
             topBar.Children.Add(Btn("🎨 Brand Kit", 162, 28, 175, (_, __) => new LocalCgBrandKitDialog(this).ShowDialog(), "Manage channel Brand Kits (shared colors, fonts, and logo tokens)"));
             topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog(), "Link this page to a CSV file, Google Sheet, or live JSON URL"));
@@ -4422,6 +4423,37 @@ namespace DecklinkSwitcher
             if (dlg.ShowDialog(this) != true) return;
             using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
             bmp.Save(dlg.FileName, ImageFormat.Png);
+        }
+
+        private void ExportCasparHtml()
+        {
+            string safeName = string.Join("_", (CurrentPage.Name ?? "cg_template").Split(System.IO.Path.GetInvalidFileNameChars()));
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CasparCG HTML5 Template (*.html)|*.html",
+                FileName = $"{safeName}.html"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                string html = LocalCgCasparHtmlExporter.GenerateHtml(CurrentPage);
+                System.IO.File.WriteAllText(dlg.FileName, html, new System.Text.UTF8Encoding(false));
+                MessageBox.Show(
+                    this,
+                    $"Exported CasparCG HTML5 template:\n{dlg.FileName}\n\n" +
+                    "CasparCG commands:\n" +
+                    "  • CG 1-20 ADD 1 \"template_name\" 1 \"{\\\"f0\\\":\\\"Text\\\"}\"\n" +
+                    "  • CG 1-20 UPDATE 1 \"{\\\"f0\\\":\\\"New Text\\\"}\"\n" +
+                    "  • CG 1-20 STOP 1\n\n" +
+                    "Browser preview: open the .html file and press [Space] to Play/Stop.",
+                    "Export CasparCG HTML",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not export HTML:\n{ex.Message}", "Export CasparCG HTML", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void UpdateDesignerTitle()
