@@ -100,7 +100,8 @@ namespace DecklinkSwitcher
             }
             if (first == null) return (defA, defB);
             if (prev == null || timeMs <= first.TimeMs) return pick(first);
-            if (next == null || timeMs >= last!.TimeMs || prev == next) return pick(last!);
+            if (next == null || timeMs >= last!.TimeMs) return pick(last!);
+            if (prev == next) return pick(prev);
 
             double span = Math.Max(1.0, next.TimeMs - prev.TimeMs);
             double u = Math.Clamp((timeMs - prev.TimeMs) / span, 0.0, 1.0);
@@ -124,7 +125,8 @@ namespace DecklinkSwitcher
             }
             if (first == null) return defVal;
             if (prev == null || timeMs <= first.TimeMs) return pick(first);
-            if (next == null || timeMs >= last!.TimeMs || prev == next) return pick(last!);
+            if (next == null || timeMs >= last!.TimeMs) return pick(last!);
+            if (prev == next) return pick(prev);
 
             double span = Math.Max(1.0, next.TimeMs - prev.TimeMs);
             double u = Math.Clamp((timeMs - prev.TimeMs) / span, 0.0, 1.0);
