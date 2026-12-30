@@ -2436,6 +2436,19 @@ namespace DecklinkSwitcher
             _elementClipboard = indices.Select(i => CurrentPage.Elements[i].Clone()).ToList();
         }
 
+        private static string MakeUniqueCopyName(string originalName, IEnumerable<string> existingNames)
+        {
+            string trimmed = string.IsNullOrWhiteSpace(originalName) ? "Item" : originalName.Trim();
+            // Strip trailing " Copy", " Copy 2", or trailing number " 2" so repeated copies number cleanly: Name 2, Name 3, ...
+            string root = System.Text.RegularExpressions.Regex.Replace(trimmed, @"(\s+Copy(\s+\d+)?|\s+\d+)$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+            if (string.IsNullOrWhiteSpace(root)) root = trimmed;
+
+            var existing = new HashSet<string>(existingNames.Where(n => !string.IsNullOrWhiteSpace(n)), StringComparer.OrdinalIgnoreCase);
+            int n = 2;
+            while (existing.Contains($"{root} {n}")) n++;
+            return $"{root} {n}";
+        }
+
         private void PasteElements()
         {
             if (_elementClipboard.Count == 0) return;
@@ -2443,6 +2456,7 @@ namespace DecklinkSwitcher
             foreach (var src in _elementClipboard)
             {
                 var copy = src.Clone();
+                copy.Name = MakeUniqueCopyName(copy.Name, CurrentPage.Elements.Select(e => e.Name));
                 copy.X = Math.Clamp(copy.X + 24, 0, 1900);
                 copy.Y = Math.Clamp(copy.Y + 24, 0, 1060);
                 CurrentPage.Elements.Add(copy);
@@ -4077,7 +4091,7 @@ namespace DecklinkSwitcher
             foreach (int i in indices)
             {
                 var copy = CurrentPage.Elements[i].Clone();
-                copy.Name += " Copy";
+                copy.Name = MakeUniqueCopyName(copy.Name, CurrentPage.Elements.Select(e => e.Name));
                 copy.X += 24; copy.Y += 24;
                 CurrentPage.Elements.Add(copy);
                 _selectedIndices.Add(CurrentPage.Elements.Count - 1);
@@ -4467,7 +4481,8 @@ namespace DecklinkSwitcher
 
         private void DuplicatePage()
         {
-            var copy = CurrentPage.Clone();
+            string uniqueName = MakeUniqueCopyName(CurrentPage.Name, _pages.Select(p => p.Name));
+            var copy = CurrentPage.Clone(uniqueName);
             _pages.Add(copy);
             _pageIndex = _pages.Count - 1;
             _selectedElementIdx = copy.Elements.Count - 1;
