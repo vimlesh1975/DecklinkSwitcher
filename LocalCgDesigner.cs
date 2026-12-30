@@ -71,6 +71,10 @@ namespace DecklinkSwitcher
         private bool _isDrawingShape;
         private readonly List<System.Windows.Point> _drawShapePts = new();
         private System.Windows.Point? _drawShapeCursorPt;
+        private bool _isEditingPolygonPoints;
+        private int _draggingPolyVertexIdx = -1;
+        private List<System.Windows.Point> _editPolyLocalPts = new();
+        private System.Windows.Point _editPolyPivot;
         private readonly CheckBox _chkSafeGuides;
         private readonly CheckBox _chkLivePgm;
         private readonly ListBox _lstLayers;
@@ -1691,6 +1695,167 @@ namespace DecklinkSwitcher
             {
                 DrawShapeModeOverlay();
             }
+            else if (_isEditingPolygonPoints && SelectedElement is CgElement polyEl && polyEl.Kind == "Polygon")
+            {
+                DrawEditPolygonPointsOverlay(polyEl);
+            }
+            else if (_isEditingPolygonPoints)
+            {
+                _isEditingPolygonPoints = false;
+            }
+        }
+
+        private static List<System.Windows.Point> GetPolygonLocalPoints(CgElement el)
+        {
+            var pts = new List<System.Windows.Point>();
+            if (!string.IsNullOrWhiteSpace(el.PathPoints))
+            {
+                foreach (var pair in el.PathPoints.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var xy = pair.Split(',');
+                    if (xy.Length == 2 &&
+                        double.TryParse(xy[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double nx) &&
+                        double.TryParse(xy[1].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ny))
+                    {
+                        pts.Add(new System.Windows.Point(el.X + nx * Math.Max(8.0, el.W), el.Y + ny * Math.Max(8.0, el.H)));
+                    }
+                }
+            }
+            return pts;
+        }
+
+        private List<System.Windows.Point> GetPolygonScreenPoints(CgElement el, List<System.Windows.Point> localPts)
+        {
+            double cx = el.X + el.W * 0.5;
+            double cy = el.Y + el.H * 0.5;
+            var screen = new List<System.Windows.Point>(localPts.Count);
+            foreach (var p in localPts)
+            {
+                var (rx, ry) = RotatePointAround(p.X, p.Y, cx, cy, el.RotationDeg);
+                screen.Add(new System.Windows.Point(rx * Scale, ry * Scale));
+            }
+            return screen;
+        }
+
+        private static void ApplyPolygonLocalPoints(CgElement el, List<System.Windows.Point> localPts)
+        {
+            if (localPts.Count < 3) return;
+            double minX = localPts.Min(p => p.X);
+            double minY = localPts.Min(p => p.Y);
+            double maxX = localPts.Max(p => p.X);
+            double maxY = localPts.Max(p => p.Y);
+            double w = Math.Max(16.0, maxX - minX);
+            double h = Math.Max(16.0, maxY - minY);
+
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < localPts.Count; i++)
+            {
+                double nx = Math.Clamp((localPts[i].X - minX) / w, 0.0, 1.0);
+                double ny = Math.Clamp((localPts[i].Y - minY) / h, 0.0, 1.0);
+                if (i > 0) sb.Append(';');
+                sb.Append(nx.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+                sb.Append(',');
+                sb.Append(ny.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            el.X = Math.Round(minX, 1);
+            el.Y = Math.Round(minY, 1);
+            el.W = Math.Round(w, 1);
+            el.H = Math.Round(h, 1);
+            el.PathPoints = sb.ToString();
+        }
+
+        private void ToggleEditPolygonPoints()
+        {
+            if (SelectedElement is not CgElement el || el.Kind != "Polygon")
+            {
+                _isEditingPolygonPoints = false;
+                return;
+            }
+            if (_isDrawingShape) CancelDrawShapeMode();
+            _isEditingPolygonPoints = !_isEditingPolygonPoints;
+            _draggingPolyVertexIdx = -1;
+            _selectedIndices.Clear();
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
+            RedrawSelectionOverlay();
+            BuildInspector();
+        }
+
+        private void DrawEditPolygonPointsOverlay(CgElement el)
+        {
+            var localPts = GetPolygonLocalPoints(el);
+            if (localPts.Count < 3) return;
+            var screenPts = GetPolygonScreenPoints(el, localPts);
+
+            var banner = new Border
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 15, 23, 42)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(250, 204, 21)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 3, 8, 3),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = $"✎ EDIT POINTS ({localPts.Count} pts): Drag yellow dots • Click cyan '+' to insert • Right-click dot to delete • Shift = 45° snap • Esc = Done",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 224, 71))
+                }
+            };
+            Canvas.SetLeft(banner, 12);
+            Canvas.SetTop(banner, 8);
+            _overlayCanvas.Children.Add(banner);
+
+            var outlinePts = new PointCollection();
+            foreach (var sp in screenPts) outlinePts.Add(sp);
+            _overlayCanvas.Children.Add(new System.Windows.Shapes.Polygon
+            {
+                Points = outlinePts,
+                Fill = System.Windows.Media.Brushes.Transparent,
+                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                StrokeThickness = 1.6,
+                StrokeDashArray = new DoubleCollection { 4, 2 },
+                IsHitTestVisible = false
+            });
+
+            for (int i = 0; i < screenPts.Count; i++)
+            {
+                var a = screenPts[i];
+                var b = screenPts[(i + 1) % screenPts.Count];
+                double mx = (a.X + b.X) * 0.5;
+                double my = (a.Y + b.Y) * 0.5;
+                var midDot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 9, Height = 9,
+                    Fill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(190, 14, 165, 233)),
+                    Stroke = System.Windows.Media.Brushes.White,
+                    StrokeThickness = 1.0,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(midDot, mx - 4.5);
+                Canvas.SetTop(midDot, my - 4.5);
+                _overlayCanvas.Children.Add(midDot);
+            }
+
+            for (int i = 0; i < screenPts.Count; i++)
+            {
+                bool active = i == _draggingPolyVertexIdx;
+                double r = active ? 7.0 : 5.5;
+                var vDot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = r * 2, Height = r * 2,
+                    Fill = new SolidColorBrush(active
+                        ? System.Windows.Media.Color.FromRgb(244, 114, 182)
+                        : System.Windows.Media.Color.FromRgb(250, 204, 21)),
+                    Stroke = System.Windows.Media.Brushes.White,
+                    StrokeThickness = active ? 2.0 : 1.5,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(vDot, screenPts[i].X - r);
+                Canvas.SetTop(vDot, screenPts[i].Y - r);
+                _overlayCanvas.Children.Add(vDot);
+            }
         }
 
         private void ToggleDrawShapeMode()
@@ -1943,6 +2108,54 @@ namespace DecklinkSwitcher
                 e.Handled = true;
                 return;
             }
+
+            if (_isEditingPolygonPoints && SelectedElement is CgElement polyEdit && polyEdit.Kind == "Polygon")
+            {
+                var localPts = GetPolygonLocalPoints(polyEdit);
+                var screenPts = GetPolygonScreenPoints(polyEdit, localPts);
+
+                for (int i = 0; i < screenPts.Count; i++)
+                {
+                    double dx = pt.X - screenPts[i].X;
+                    double dy = pt.Y - screenPts[i].Y;
+                    if (dx * dx + dy * dy <= 12.0 * 12.0)
+                    {
+                        _draggingPolyVertexIdx = i;
+                        _editPolyLocalPts = localPts;
+                        _editPolyPivot = new System.Windows.Point(polyEdit.X + polyEdit.W * 0.5, polyEdit.Y + polyEdit.H * 0.5);
+                        _overlayCanvas.CaptureMouse();
+                        RedrawSelectionOverlay();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+
+                for (int i = 0; i < screenPts.Count; i++)
+                {
+                    var a = screenPts[i];
+                    var b = screenPts[(i + 1) % screenPts.Count];
+                    double mx = (a.X + b.X) * 0.5;
+                    double my = (a.Y + b.Y) * 0.5;
+                    if ((pt.X - mx) * (pt.X - mx) + (pt.Y - my) * (pt.Y - my) <= 10.0 * 10.0)
+                    {
+                        var la = localPts[i];
+                        var lb = localPts[(i + 1) % localPts.Count];
+                        localPts.Insert(i + 1, new System.Windows.Point((la.X + lb.X) * 0.5, (la.Y + lb.Y) * 0.5));
+                        ApplyPolygonLocalPoints(polyEdit, localPts);
+                        _draggingPolyVertexIdx = i + 1;
+                        _editPolyLocalPts = localPts;
+                        _editPolyPivot = new System.Windows.Point(polyEdit.X + polyEdit.W * 0.5, polyEdit.Y + polyEdit.H * 0.5);
+                        _overlayCanvas.CaptureMouse();
+                        QueueFastPreviewRender();
+                        RedrawSelectionOverlay();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+
+                _isEditingPolygonPoints = false;
+                BuildInspector();
+            }
             bool toggleMod = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
             _didDragMove = false;
 
@@ -2100,6 +2313,31 @@ namespace DecklinkSwitcher
             {
                 var cur = e.GetPosition(_overlayCanvas);
                 _drawShapeCursorPt = SnapDrawShapePoint(new System.Windows.Point(cur.X / Scale, cur.Y / Scale));
+                RedrawSelectionOverlay();
+                return;
+            }
+
+            if (_draggingPolyVertexIdx >= 0 && SelectedElement is CgElement polyDrag && polyDrag.Kind == "Polygon" && _draggingPolyVertexIdx < _editPolyLocalPts.Count)
+            {
+                var cur = e.GetPosition(_overlayCanvas);
+                var (lx, ly) = RotatePointAround(cur.X / Scale, cur.Y / Scale, _editPolyPivot.X, _editPolyPivot.Y, -polyDrag.RotationDeg);
+                lx = Math.Clamp(lx, 0, EffectiveDesignWidth);
+                ly = Math.Clamp(ly, 0, EffectiveDesignHeight);
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _editPolyLocalPts.Count >= 2)
+                {
+                    var prev = _editPolyLocalPts[(_draggingPolyVertexIdx - 1 + _editPolyLocalPts.Count) % _editPolyLocalPts.Count];
+                    double sdx = lx - prev.X, sdy = ly - prev.Y;
+                    double dist = Math.Sqrt(sdx * sdx + sdy * sdy);
+                    if (dist > 1.0)
+                    {
+                        double snappedAng = Math.Round(Math.Atan2(sdy, sdx) / (Math.PI / 4.0)) * (Math.PI / 4.0);
+                        lx = Math.Clamp(prev.X + Math.Cos(snappedAng) * dist, 0, EffectiveDesignWidth);
+                        ly = Math.Clamp(prev.Y + Math.Sin(snappedAng) * dist, 0, EffectiveDesignHeight);
+                    }
+                }
+                _editPolyLocalPts[_draggingPolyVertexIdx] = new System.Windows.Point(Math.Round(lx, 1), Math.Round(ly, 1));
+                ApplyPolygonLocalPoints(polyDrag, _editPolyLocalPts);
+                QueueFastPreviewRender();
                 RedrawSelectionOverlay();
                 return;
             }
@@ -2313,6 +2551,15 @@ namespace DecklinkSwitcher
                 _overlayCanvas.Children.Add(lineY);
             }
 
+            if (_draggingPolyVertexIdx >= 0)
+            {
+                _draggingPolyVertexIdx = -1;
+                _editPolyLocalPts.Clear();
+                _overlayCanvas.ReleaseMouseCapture();
+                RefreshAll(true);
+                return;
+            }
+
             if (_isMarqueeSelecting)
             {
                 _isMarqueeSelecting = false;
@@ -2476,6 +2723,28 @@ namespace DecklinkSwitcher
             }
 
             var pt = e.GetPosition(_overlayCanvas);
+
+            if (_isEditingPolygonPoints && SelectedElement is CgElement polyDel && polyDel.Kind == "Polygon")
+            {
+                var localPts = GetPolygonLocalPoints(polyDel);
+                var screenPts = GetPolygonScreenPoints(polyDel, localPts);
+                for (int i = 0; i < screenPts.Count; i++)
+                {
+                    double dx = pt.X - screenPts[i].X;
+                    double dy = pt.Y - screenPts[i].Y;
+                    if (dx * dx + dy * dy <= 12.0 * 12.0)
+                    {
+                        if (localPts.Count > 3)
+                        {
+                            localPts.RemoveAt(i);
+                            ApplyPolygonLocalPoints(polyDel, localPts);
+                            RefreshAll(true);
+                        }
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            }
             double px1080 = pt.X / Scale;
             double py1080 = pt.Y / Scale;
 
@@ -2558,6 +2827,13 @@ namespace DecklinkSwitcher
             {
                 int selCount = Math.Max(_selectedIndices.Count, _selectedElementIdx >= 0 ? 1 : 0);
                 string suffix = selCount > 1 ? $" ({selCount} items)" : "";
+
+                if (selCount == 1 && SelectedElement is CgElement ctxPoly && ctxPoly.Kind == "Polygon")
+                {
+                    AddMi(_isEditingPolygonPoints ? "✓  Done Editing Points" : "✎  Edit Polygon Points", ToggleEditPolygonPoints,
+                        new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 224, 71)));
+                    AddSep();
+                }
 
                 AddMi($"📋  Copy{suffix} (Ctrl+C)", CopySelectedElements);
                 if (_elementClipboard.Count > 0)
@@ -3030,6 +3306,15 @@ namespace DecklinkSwitcher
                 if (_isDrawingShape)
                 {
                     CancelDrawShapeMode();
+                    e.Handled = true;
+                    return;
+                }
+                if (_isEditingPolygonPoints)
+                {
+                    _isEditingPolygonPoints = false;
+                    _draggingPolyVertexIdx = -1;
+                    RedrawSelectionOverlay();
+                    BuildInspector();
                     e.Handled = true;
                     return;
                 }
@@ -3852,6 +4137,28 @@ namespace DecklinkSwitcher
                     };
                     _inspectorPanel.Children.Add(btnMaskPng);
                 }
+            }
+
+            if (el.Kind == "Polygon")
+            {
+                AddHeader("CUSTOM POLYGON POINTS");
+                var btnEditPts = new Button
+                {
+                    Content = _isEditingPolygonPoints ? "✓ Done Editing Points (Esc)" : "✎ Edit Polygon Points",
+                    Height = 26,
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Background = new SolidColorBrush(_isEditingPolygonPoints
+                        ? System.Windows.Media.Color.FromRgb(22, 163, 74)
+                        : System.Windows.Media.Color.FromRgb(180, 83, 9)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    BorderThickness = new Thickness(0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Drag yellow vertex dots on canvas to reshape • Click cyan '+' midpoints to add points • Right-click a vertex to delete"
+                };
+                btnEditPts.Click += (_, __) => ToggleEditPolygonPoints();
+                _inspectorPanel.Children.Add(btnEditPts);
             }
 
             if (el.Kind == "Rect" || el.Kind == "Ellipse" || el.Kind == "Triangle" || el.Kind == "Star" || el.Kind == "Polygon" || el.Kind == "Badge" || el.Kind == "ProgressBar" || el.Kind == "Text" || el.Kind == "Clock" || el.Kind == "Timer")
