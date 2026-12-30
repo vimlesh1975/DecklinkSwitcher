@@ -5045,6 +5045,11 @@ namespace DecklinkSwitcher
                 }
             }
 
+            if (FillKeyDskEngine.IsActiveOrAnimating())
+            {
+                BlendFillKeyDskUyvy(uyvyBuffer);
+            }
+
             if (IsLogoOverlayEnabled)
             {
                 var ov = GetActiveLogoOverlay();
@@ -5133,7 +5138,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgActiveOrAnimating() && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !FillKeyDskEngine.IsActiveOrAnimating() && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgActiveOrAnimating() && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -5169,6 +5174,10 @@ namespace DecklinkSwitcher
                 var htmlOv = CurrentHtmlOverlay;
                 if (htmlOv != null)
                     ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, htmlOv.StartX, htmlOv.StartY, htmlOv.Width, htmlOv.Height, htmlOv.Y, htmlOv.U, htmlOv.V, htmlOv.A, HtmlOverlayOpacityPercent);
+            }
+            if (FillKeyDskEngine.IsActiveOrAnimating())
+            {
+                BlendFillKeyDskBgra(bgraPtr);
             }
             if (IsLogoOverlayEnabled)
             {
@@ -6918,6 +6927,7 @@ namespace DecklinkSwitcher
         private void TickLowerThirdAndScoreboard()
         {
             UpdatePipPreviewElement();
+            UpdateFillKeyDskPreviewElement();
             UpdateVisualizerPreviewElement();
             UpdateTelestratorPreviewElement();
             if (IsLowerThirdOverlayEnabled && LowerThirdAutoHideSeconds >= 1.0)
@@ -7734,6 +7744,294 @@ namespace DecklinkSwitcher
             DskLivePgmPreviewBox.Attach(_creditsEditorWindow, this, "Credits");
             _creditsEditorWindow.Closed += (_, __) => _creditsEditorWindow = null;
             _creditsEditorWindow.Show();
+        }
+
+        // ==================== ATEM-STYLE EXTERNAL FILL + KEY DSK ====================
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskPgm;
+        private byte[]? _fillKeyDskPgmBgra;
+        private System.Windows.Media.Imaging.WriteableBitmap? _bmpFillKeyDskCard;
+        private byte[]? _fillKeyDskCardBgra;
+        private bool _updatingFillKeyDskUi;
+
+        private static unsafe void BlendFillKeyDskUyvy(byte* uyvyBuffer)
+        {
+            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080;
+            if (resolver == null) return;
+            string fillSrc = FillKeyDskEngine.FillSource;
+            if (string.IsNullOrWhiteSpace(fillSrc)) return;
+            byte[]? fillBuf = resolver(fillSrc);
+            if (fillBuf == null) return;
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+            FillKeyDskEngine.BlendOntoUyvy1080(uyvyBuffer, fillBuf, keyBuf);
+        }
+
+        private static unsafe void BlendFillKeyDskBgra(byte* bgraPtr)
+        {
+            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080;
+            if (resolver == null) return;
+            string fillSrc = FillKeyDskEngine.FillSource;
+            if (string.IsNullOrWhiteSpace(fillSrc)) return;
+            byte[]? fillBuf = resolver(fillSrc);
+            if (fillBuf == null) return;
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+            FillKeyDskEngine.BlendOntoBgra1080(bgraPtr, fillBuf, keyBuf);
+        }
+
+        internal void RefreshFillKeyDskSources()
+        {
+            if (CmbFillKeyDskFill == null || CmbFillKeyDskKey == null) return;
+            _updatingFillKeyDskUi = true;
+            try
+            {
+                var list = BuildCompositeSourceList();
+                string curFill = FillKeyDskEngine.FillSource;
+                string curKey = FillKeyDskEngine.KeySource;
+
+                CmbFillKeyDskFill.Items.Clear();
+                CmbFillKeyDskFill.Items.Add("(None)");
+                foreach (var s in list) CmbFillKeyDskFill.Items.Add(s);
+                CmbFillKeyDskFill.SelectedItem = (!string.IsNullOrWhiteSpace(curFill) && CmbFillKeyDskFill.Items.Contains(curFill))
+                    ? curFill
+                    : "(None)";
+
+                CmbFillKeyDskKey.Items.Clear();
+                CmbFillKeyDskKey.Items.Add(FillKeyDskEngine.SameAsFillLumaLabel);
+                foreach (var s in list) CmbFillKeyDskKey.Items.Add(s);
+                CmbFillKeyDskKey.SelectedItem = (!string.IsNullOrWhiteSpace(curKey) && CmbFillKeyDskKey.Items.Contains(curKey))
+                    ? curKey
+                    : FillKeyDskEngine.SameAsFillLumaLabel;
+            }
+            finally
+            {
+                _updatingFillKeyDskUi = false;
+            }
+        }
+
+        internal void LoadFillKeyDskSettings(AppSettings settings)
+        {
+            FillKeyDskEngine.FillSource = settings.FillKeyDskFillSource ?? "";
+            FillKeyDskEngine.KeySource = settings.FillKeyDskKeySource ?? "";
+            FillKeyDskEngine.PreMultiplied = settings.FillKeyDskPreMultiplied;
+            FillKeyDskEngine.InvertKey = settings.FillKeyDskInvertKey;
+            FillKeyDskEngine.ClipPercent = Math.Clamp(settings.FillKeyDskClip, 0.0, 95.0);
+            FillKeyDskEngine.GainPercent = Math.Clamp(settings.FillKeyDskGain, 0.0, 100.0);
+            FillKeyDskEngine.OpacityPercent = Math.Clamp(settings.FillKeyDskOpacity <= 0 ? 100.0 : settings.FillKeyDskOpacity, 10.0, 100.0);
+            FillKeyDskEngine.RebuildKeyLut();
+
+            _updatingFillKeyDskUi = true;
+            try
+            {
+                RefreshFillKeyDskSources();
+                if (ChkFillKeyDskPreMul != null) ChkFillKeyDskPreMul.IsChecked = FillKeyDskEngine.PreMultiplied;
+                if (ChkFillKeyDskInvert != null) ChkFillKeyDskInvert.IsChecked = FillKeyDskEngine.InvertKey;
+                if (SldFillKeyDskClip != null) { SldFillKeyDskClip.Value = FillKeyDskEngine.ClipPercent; SldFillKeyDskClip.IsEnabled = !FillKeyDskEngine.PreMultiplied; }
+                if (SldFillKeyDskGain != null) { SldFillKeyDskGain.Value = FillKeyDskEngine.GainPercent; SldFillKeyDskGain.IsEnabled = !FillKeyDskEngine.PreMultiplied; }
+                if (SldFillKeyDskOpacity != null) SldFillKeyDskOpacity.Value = FillKeyDskEngine.OpacityPercent;
+                if (TxtFillKeyDskClipVal != null) TxtFillKeyDskClipVal.Text = $"{Math.Round(FillKeyDskEngine.ClipPercent):0}%";
+                if (TxtFillKeyDskGainVal != null) TxtFillKeyDskGainVal.Text = $"{Math.Round(FillKeyDskEngine.GainPercent):0}%";
+                if (TxtFillKeyDskOpacityVal != null) TxtFillKeyDskOpacityVal.Text = $"{Math.Round(FillKeyDskEngine.OpacityPercent):0}%";
+            }
+            finally
+            {
+                _updatingFillKeyDskUi = false;
+            }
+            UpdateFillKeyDskUi();
+            SyncCompositeSourceFlags();
+            if (!string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource)) EnsureTickerPreviewTimer();
+        }
+
+        internal void SaveFillKeyDskSettings(AppSettings settings)
+        {
+            settings.FillKeyDskFillSource = FillKeyDskEngine.FillSource ?? "";
+            settings.FillKeyDskKeySource = FillKeyDskEngine.KeySource ?? "";
+            settings.FillKeyDskPreMultiplied = FillKeyDskEngine.PreMultiplied;
+            settings.FillKeyDskInvertKey = FillKeyDskEngine.InvertKey;
+            settings.FillKeyDskClip = FillKeyDskEngine.ClipPercent;
+            settings.FillKeyDskGain = FillKeyDskEngine.GainPercent;
+            settings.FillKeyDskOpacity = FillKeyDskEngine.OpacityPercent;
+        }
+
+        private void UpdateFillKeyDskUi()
+        {
+            bool on = FillKeyDskEngine.TargetOn;
+            if (BtnFillKeyDskCut != null)
+            {
+                BtnFillKeyDskCut.Content = on ? "ON AIR: ON" : "ON AIR: OFF";
+                BtnFillKeyDskCut.Background = new System.Windows.Media.SolidColorBrush(
+                    on ? System.Windows.Media.Color.FromRgb(220, 38, 38) : System.Windows.Media.Color.FromRgb(66, 66, 66));
+            }
+            if (BtnFillKeyDskAuto != null)
+            {
+                BtnFillKeyDskAuto.Content = on ? "AUTO OFF" : "AUTO ON";
+            }
+        }
+
+        internal void UpdateFillKeyDskPreviewElement()
+        {
+            string fillSrc = FillKeyDskEngine.FillSource;
+            bool hasFill = !string.IsNullOrWhiteSpace(fillSrc);
+            bool activeOnPgm = FillKeyDskEngine.IsActiveOrAnimating();
+            bool cardVisible = PreviewFillKeyDskDedicated != null && PreviewFillKeyDskDedicated.IsVisible;
+
+            if (!hasFill)
+            {
+                if (PreviewFillKeyDskOverlay != null) PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
+                if (TxtFillKeyDskPreviewPlaceholder != null) TxtFillKeyDskPreviewPlaceholder.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (!activeOnPgm && !cardVisible)
+            {
+                if (PreviewFillKeyDskOverlay != null) PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var resolver = CallReturnBridge.ResolveCustomReturnUyvy1080 ?? ResolveCompositeSourceUyvy1080;
+            byte[]? fillBuf = resolver(fillSrc);
+            if (fillBuf == null || fillBuf.Length < 1920 * 1080 * 2)
+            {
+                if (PreviewFillKeyDskOverlay != null) PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
+                if (TxtFillKeyDskPreviewPlaceholder != null) TxtFillKeyDskPreviewPlaceholder.Visibility = Visibility.Visible;
+                return;
+            }
+            byte[]? keyBuf = FillKeyDskEngine.IsLumaKeyMode ? fillBuf : resolver(FillKeyDskEngine.KeySource);
+
+            if (cardVisible && PreviewFillKeyDskDedicated != null)
+            {
+                if (_bmpFillKeyDskCard == null)
+                {
+                    _bmpFillKeyDskCard = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                    _fillKeyDskCardBgra = new byte[480 * 270 * 4];
+                    PreviewFillKeyDskDedicated.Source = _bmpFillKeyDskCard;
+                }
+                FillKeyDskEngine.RenderPreviewBgra480(_fillKeyDskCardBgra!, fillBuf, keyBuf, withCheckerboard: true, opacityScale: 1.0);
+                _bmpFillKeyDskCard.WritePixels(new Int32Rect(0, 0, 480, 270), _fillKeyDskCardBgra!, 480 * 4, 0);
+                if (TxtFillKeyDskPreviewPlaceholder != null) TxtFillKeyDskPreviewPlaceholder.Visibility = Visibility.Collapsed;
+            }
+
+            if (PreviewFillKeyDskOverlay != null)
+            {
+                double fade = FillKeyDskEngine.GetFadeFactor();
+                if (activeOnPgm && fade > 0.001)
+                {
+                    if (_bmpFillKeyDskPgm == null)
+                    {
+                        _bmpFillKeyDskPgm = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+                        _fillKeyDskPgmBgra = new byte[480 * 270 * 4];
+                        PreviewFillKeyDskOverlay.Source = _bmpFillKeyDskPgm;
+                    }
+                    FillKeyDskEngine.RenderPreviewBgra480(_fillKeyDskPgmBgra!, fillBuf, keyBuf, withCheckerboard: false, opacityScale: fade);
+                    _bmpFillKeyDskPgm.WritePixels(new Int32Rect(0, 0, 480, 270), _fillKeyDskPgmBgra!, 480 * 4, 0);
+                    PreviewFillKeyDskOverlay.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    PreviewFillKeyDskOverlay.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+
+        private void BtnRefreshFillKeyDskSources_Click(object sender, RoutedEventArgs e) => RefreshFillKeyDskSources();
+        private void CmbFillKeyDsk_DropDownOpened(object sender, EventArgs e) => RefreshFillKeyDskSources();
+
+        private void CmbFillKeyDskFill_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingFillKeyDskUi || CmbFillKeyDskFill?.SelectedItem == null) return;
+            string sel = CmbFillKeyDskFill.SelectedItem.ToString() ?? "";
+            FillKeyDskEngine.FillSource = string.Equals(sel, "(None)", StringComparison.OrdinalIgnoreCase) ? "" : sel;
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+            SyncCompositeSourceFlags();
+            if (!string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource)) EnsureTickerPreviewTimer();
+            UpdateFillKeyDskPreviewElement();
+            SaveCurrentSettings();
+        }
+
+        private void CmbFillKeyDskKey_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_updatingFillKeyDskUi || CmbFillKeyDskKey?.SelectedItem == null) return;
+            string sel = CmbFillKeyDskKey.SelectedItem.ToString() ?? "";
+            FillKeyDskEngine.KeySource = string.Equals(sel, FillKeyDskEngine.SameAsFillLumaLabel, StringComparison.OrdinalIgnoreCase) ? "" : sel;
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+            SyncCompositeSourceFlags();
+            UpdateFillKeyDskPreviewElement();
+            SaveCurrentSettings();
+        }
+
+        private void BtnFillKeyDskCut_Click(object sender, RoutedEventArgs e)
+        {
+            if (!FillKeyDskEngine.TargetOn && string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource))
+            {
+                MessageBox.Show(this, "Select a Fill input source first (e.g. DeckLink In 3).", "Fill + Key DSK", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+            FillKeyDskEngine.SetCut(!FillKeyDskEngine.TargetOn);
+            SyncCompositeSourceFlags();
+            EnsureTickerPreviewTimer();
+            UpdateFillKeyDskUi();
+            UpdateFillKeyDskPreviewElement();
+            Log($"Fill+Key DSK CUT: {(FillKeyDskEngine.TargetOn ? "ON AIR" : "OFF")} (Fill={FillKeyDskEngine.FillSource}, Key={(FillKeyDskEngine.IsLumaKeyMode ? "Luma" : FillKeyDskEngine.KeySource)})");
+        }
+
+        private void BtnFillKeyDskAuto_Click(object sender, RoutedEventArgs e)
+        {
+            if (!FillKeyDskEngine.TargetOn && string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource))
+            {
+                MessageBox.Show(this, "Select a Fill input source first (e.g. DeckLink In 3).", "Fill + Key DSK", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
+            FillKeyDskEngine.TriggerAutoFade();
+            SyncCompositeSourceFlags();
+            EnsureTickerPreviewTimer();
+            UpdateFillKeyDskUi();
+            Log($"Fill+Key DSK AUTO: {(FillKeyDskEngine.TargetOn ? "Fading ON AIR" : "Fading OFF")}");
+        }
+
+        private void ChkFillKeyDskPreMul_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_updatingFillKeyDskUi) return;
+            FillKeyDskEngine.PreMultiplied = ChkFillKeyDskPreMul?.IsChecked == true;
+            if (SldFillKeyDskClip != null) SldFillKeyDskClip.IsEnabled = !FillKeyDskEngine.PreMultiplied;
+            if (SldFillKeyDskGain != null) SldFillKeyDskGain.IsEnabled = !FillKeyDskEngine.PreMultiplied;
+            FillKeyDskEngine.RebuildKeyLut();
+            UpdateFillKeyDskPreviewElement();
+            SaveCurrentSettings();
+        }
+
+        private void ChkFillKeyDskInvert_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_updatingFillKeyDskUi) return;
+            FillKeyDskEngine.InvertKey = ChkFillKeyDskInvert?.IsChecked == true;
+            FillKeyDskEngine.RebuildKeyLut();
+            UpdateFillKeyDskPreviewElement();
+            SaveCurrentSettings();
+        }
+
+        private void SldFillKeyDskClip_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_updatingFillKeyDskUi) return;
+            FillKeyDskEngine.ClipPercent = Math.Clamp(e.NewValue, 0.0, 95.0);
+            if (TxtFillKeyDskClipVal != null) TxtFillKeyDskClipVal.Text = $"{Math.Round(FillKeyDskEngine.ClipPercent):0}%";
+            FillKeyDskEngine.RebuildKeyLut();
+            UpdateFillKeyDskPreviewElement();
+        }
+
+        private void SldFillKeyDskGain_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_updatingFillKeyDskUi) return;
+            FillKeyDskEngine.GainPercent = Math.Clamp(e.NewValue, 0.0, 100.0);
+            if (TxtFillKeyDskGainVal != null) TxtFillKeyDskGainVal.Text = $"{Math.Round(FillKeyDskEngine.GainPercent):0}%";
+            FillKeyDskEngine.RebuildKeyLut();
+            UpdateFillKeyDskPreviewElement();
+        }
+
+        private void SldFillKeyDskOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_updatingFillKeyDskUi) return;
+            FillKeyDskEngine.OpacityPercent = Math.Clamp(e.NewValue, 10.0, 100.0);
+            if (TxtFillKeyDskOpacityVal != null) TxtFillKeyDskOpacityVal.Text = $"{Math.Round(FillKeyDskEngine.OpacityPercent):0}%";
+            UpdateFillKeyDskPreviewElement();
         }
 
         internal unsafe void UpdatePipPreviewElement()

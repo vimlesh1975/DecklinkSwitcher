@@ -71,6 +71,13 @@ namespace DecklinkSwitcher
         public bool PgmColorGradeAfterDsk { get; set; } = true;
         public bool DeckLinkFillKeyMode { get; set; } = false;
         public bool NdiFillKeyMode { get; set; } = false;
+        public string FillKeyDskFillSource { get; set; } = "";
+        public string FillKeyDskKeySource { get; set; } = "";
+        public bool FillKeyDskPreMultiplied { get; set; } = true;
+        public bool FillKeyDskInvertKey { get; set; } = false;
+        public double FillKeyDskClip { get; set; } = 0.0;
+        public double FillKeyDskGain { get; set; } = 0.0;
+        public double FillKeyDskOpacity { get; set; } = 100.0;
         public bool RecordCleanFeed { get; set; } = false;
         public bool NdiCleanFeed { get; set; } = false;
         public bool OmtCleanFeed { get; set; } = false;

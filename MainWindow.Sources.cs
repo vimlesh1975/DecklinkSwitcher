@@ -152,6 +152,14 @@ namespace DecklinkSwitcher
             {
                 return true;
             }
+            if (!string.IsNullOrWhiteSpace(FillKeyDskEngine.FillSource) && match(FillKeyDskEngine.FillSource))
+            {
+                return true;
+            }
+            if (!FillKeyDskEngine.IsLumaKeyMode && !string.IsNullOrWhiteSpace(FillKeyDskEngine.KeySource) && match(FillKeyDskEngine.KeySource))
+            {
+                return true;
+            }
             return false;
         }
 
