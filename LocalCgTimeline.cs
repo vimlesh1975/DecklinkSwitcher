@@ -21,6 +21,47 @@ namespace DecklinkSwitcher
     /// </summary>
     public static class LocalCgTimeline
     {
+        public const double MotionBlurShutterMs = 20.0; // 180-deg broadcast shutter at 25 fps
+        public const double MotionBlurMinPx = 8.0;      // <8 px per shutter window = 1 sample (zero extra CPU)
+        public const double MotionBlurFastPx = 28.0;    // >=28 px per shutter window = 5 samples, else 3 samples
+
+        public static readonly double[] MotionBlurWeights3 = { 0.20, 0.32, 0.48 };
+        public static readonly double[] MotionBlurWeights5 = { 0.08, 0.13, 0.19, 0.26, 0.34 };
+
+        public static int GetMotionBlurSampleCount(in CgElementPose prev, in CgElementPose cur)
+        {
+            double dx = cur.X - prev.X;
+            double dy = cur.Y - prev.Y;
+            double dispPx = Math.Sqrt(dx * dx + dy * dy);
+            double dw = cur.W - prev.W;
+            double dh = cur.H - prev.H;
+            double sizePx = Math.Sqrt(dw * dw + dh * dh);
+            double rotDeg = Math.Abs(cur.RotationDeg - prev.RotationDeg);
+            double metric = Math.Max(dispPx, Math.Max(sizePx * 0.6, rotDeg * 4.0));
+            if (metric < MotionBlurMinPx) return 1;
+            return metric >= MotionBlurFastPx ? 5 : 3;
+        }
+
+        public static int GetMotionBlurSampleCount(double dispPx)
+        {
+            if (dispPx < MotionBlurMinPx) return 1;
+            return dispPx >= MotionBlurFastPx ? 5 : 3;
+        }
+
+        public static double[] GetMotionBlurWeights(int sampleCount) =>
+            sampleCount >= 5 ? MotionBlurWeights5 : MotionBlurWeights3;
+
+        /// <summary>
+        /// Exact sequential over-compositing pass opacity so N overlapping samples preserve totalOpPercent.
+        /// </summary>
+        public static double ComputeMotionBlurPassOpacity(double totalOpPercent, double sampleWeight)
+        {
+            double a = Math.Clamp(totalOpPercent * 0.01, 0.0, 0.96);
+            if (a <= 0.0001) return 0.0;
+            double passA = 1.0 - Math.Pow(1.0 - a, sampleWeight);
+            return Math.Clamp(passA * 100.0, 0.0, 100.0);
+        }
+
         public static double EvaluateEasing(double t, string? easing)
         {
             t = Math.Clamp(t, 0.0, 1.0);

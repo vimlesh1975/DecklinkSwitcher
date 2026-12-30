@@ -246,6 +246,7 @@ namespace DecklinkSwitcher
         public int TimelineDurationMs { get; set; } = 5000; // total timeline length in ms
         public int TimelineHoldMs { get; set; } = 0; // 0 = no hold; >0 = play 0..HoldMs on IN, HoldMs..Duration on OUT
         public bool TimelineLoop { get; set; } = false;
+        public bool TimelineMotionBlur { get; set; } = true; // adaptive sub-frame motion blur for fast slides/wipes/keyframes
         public List<CgElement> Elements { get; set; } = new();
 
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);

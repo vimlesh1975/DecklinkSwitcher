@@ -231,6 +231,7 @@ namespace DecklinkSwitcher
             public int TimelineDurationMs = 5000;
             public int TimelineHoldMs = 0;
             public volatile bool TimelineLoop;
+            public volatile bool TimelineMotionBlur = true;
             public double TimelineLastInMs;
             public volatile bool IsRoller;
             public volatile bool IsCrawl;
@@ -337,7 +338,9 @@ namespace DecklinkSwitcher
                 return (ox, 1.0, staticOp, true);
             }
 
-            public double GetProgress()
+            public double GetProgress() => GetProgress(Stopwatch.GetTimestamp());
+
+            public double GetProgress(long nowTicks)
             {
                 bool targetOn = TargetOn;
                 string anim = GetEffectiveAnim(targetOn);
@@ -348,7 +351,7 @@ namespace DecklinkSwitcher
                 long start = Interlocked.Read(ref AnimStartTicks);
                 if (start == 0) return targetOn ? 1.0 : 0.0;
 
-                double elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                double elapsedMs = Math.Max(0.0, (nowTicks - start) * 1000.0 / Stopwatch.Frequency);
                 double t = Math.Clamp(elapsedMs / durMs, 0.0, 1.0);
                 double from = AnimFromProgress;
                 double target = targetOn ? 1.0 : 0.0;
@@ -671,6 +674,7 @@ namespace DecklinkSwitcher
             layer.TimelineDurationMs = Math.Max(500, page.TimelineDurationMs);
             layer.TimelineHoldMs = Math.Max(0, page.TimelineHoldMs);
             layer.TimelineLoop = page.TimelineLoop;
+            layer.TimelineMotionBlur = page.TimelineMotionBlur;
 
             bool usePerElement = page.HasPerElementAnimation || page.HasTimeline || page.HasLiveClock || page.HasAnimatedGif || page.HasFlareEffect || !string.IsNullOrWhiteSpace(page.DataSourcePathOrUrl);
             if (usePerElement)
@@ -1752,33 +1756,34 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
-                            double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
+                            var poseNow = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
+                            double effOp = op * Math.Clamp(poseNow.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
-                            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
-                            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
-                            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
-                            if (Math.Abs(deltaRot) > 0.05)
+
+                            int blurSamples = 1;
+                            CgElementPose posePrev = poseNow;
+                            if (layer.TimelineMotionBlur && tMs > 1.0)
                             {
-                                double padX = el.BaseX - el.OriginX;
-                                double padY = el.BaseY - el.OriginY;
-                                BlendRotatedScaledRegionUyvy(uyvyBuffer, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                posePrev = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, Math.Max(0.0, tMs - LocalCgTimeline.MotionBlurShutterMs));
+                                blurSamples = LocalCgTimeline.GetMotionBlurSampleCount(in posePrev, in poseNow);
                             }
-                            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+
+                            if (blurSamples > 1)
                             {
-                                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
-                                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
-                                BlendShiftedRegionUyvy(uyvyBuffer, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                var weights = LocalCgTimeline.GetMotionBlurWeights(blurSamples);
+                                double clampedTotalOp = Math.Clamp(effOp, 0.0, 100.0);
+                                for (int s = 0; s < blurSamples; s++)
+                                {
+                                    double frac = (double)s / (blurSamples - 1);
+                                    var sp = s == 0 ? posePrev : (s == blurSamples - 1 ? poseNow : LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, Math.Max(0.0, tMs - LocalCgTimeline.MotionBlurShutterMs * (1.0 - frac))));
+                                    double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(clampedTotalOp, weights[s]);
+                                    if (passOp > 0.1)
+                                        BlendTimelinePoseUyvy(uyvyBuffer, el, cg, in sp, passOp);
+                                }
                             }
                             else
                             {
-                                double padX = el.BaseX - el.OriginX;
-                                double padY = el.BaseY - el.OriginY;
-                                int sx = (int)Math.Round(pose.X - padX * scaleX);
-                                int sy = (int)Math.Round(pose.Y - padY * scaleY);
-                                int dw = Math.Max(2, (int)Math.Round(cg.Width * scaleX));
-                                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
-                                BlendScaledRegionUyvy(uyvyBuffer, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                BlendTimelinePoseUyvy(uyvyBuffer, el, cg, in poseNow, Math.Clamp(effOp, 0.0, 100.0));
                             }
                         }
                         else
@@ -1789,6 +1794,7 @@ namespace DecklinkSwitcher
                     return;
                 }
 
+                long shutterTicks = (long)(LocalCgTimeline.MotionBlurShutterMs * Stopwatch.Frequency / 1000.0);
                 for (int i = 0; i < elems.Length; i++)
                 {
                     var el = elems[i];
@@ -1796,19 +1802,52 @@ namespace DecklinkSwitcher
                     if (p <= 0.001) continue;
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
-                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op);
+                    double pPrev = (layer.TimelineMotionBlur && p > 0.001 && p < 0.999) ? el.Evaluate(layer, now - shutterTicks).Progress : p;
+                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op, pPrev);
                 }
                 return;
             }
 
             var pageCg = layer.Overlay;
             if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
-            double pageP = layer.GetProgress();
+            long nowPage = Stopwatch.GetTimestamp();
+            double pageP = layer.GetProgress(nowPage);
             if (pageP <= 0.001) return;
-            BlendRegionAnimatedUyvy(uyvyBuffer, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent);
+            long pageShutterTicks = (long)(LocalCgTimeline.MotionBlurShutterMs * Stopwatch.Frequency / 1000.0);
+            double pagePPrev = (layer.TimelineMotionBlur && pageP > 0.001 && pageP < 0.999) ? layer.GetProgress(nowPage - pageShutterTicks) : pageP;
+            BlendRegionAnimatedUyvy(uyvyBuffer, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent, pagePPrev);
         }
 
-        private static unsafe void BlendRegionAnimatedUyvy(byte* uyvyBuffer, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
+        private static unsafe void BlendTimelinePoseUyvy(byte* uyvyBuffer, LocalCgElementLayer el, PreparedLogoOverlay cg, in CgElementPose pose, double clampedOp)
+        {
+            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
+            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
+            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
+            if (Math.Abs(deltaRot) > 0.05)
+            {
+                double padX = el.BaseX - el.OriginX;
+                double padY = el.BaseY - el.OriginY;
+                BlendRotatedScaledRegionUyvy(uyvyBuffer, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+            {
+                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                BlendShiftedRegionUyvy(uyvyBuffer, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+            else
+            {
+                double padX = el.BaseX - el.OriginX;
+                double padY = el.BaseY - el.OriginY;
+                int sx = (int)Math.Round(pose.X - padX * scaleX);
+                int sy = (int)Math.Round(pose.Y - padY * scaleY);
+                int dw = Math.Max(2, (int)Math.Round(cg.Width * scaleX));
+                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
+                BlendScaledRegionUyvy(uyvyBuffer, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+        }
+
+        private static unsafe void BlendRegionAnimatedUyvy(byte* uyvyBuffer, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op, double pPrev = -1.0)
         {
             if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
             {
@@ -1816,6 +1855,7 @@ namespace DecklinkSwitcher
                 return;
             }
 
+            if (pPrev < 0.0) pPrev = p;
             double slideX = Math.Min(440.0, cg.Width * 0.6 + 80.0);
             double slideY = Math.Min(280.0, cg.Height * 0.6 + 64.0);
 
@@ -1825,23 +1865,60 @@ namespace DecklinkSwitcher
                     BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
                     return;
                 case "SlideLeft":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX - (int)Math.Round((1.0 - p) * slideX), baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
-                    return;
                 case "SlideRight":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX + (int)Math.Round((1.0 - p) * slideX), baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
-                    return;
                 case "SlideUp":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY + (int)Math.Round((1.0 - p) * slideY), cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
-                    return;
                 case "SlideDown":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY - (int)Math.Round((1.0 - p) * slideY), cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                {
+                    bool horiz = anim == "SlideLeft" || anim == "SlideRight";
+                    double dispPx = Math.Abs(p - pPrev) * (horiz ? slideX : slideY);
+                    int samples = LocalCgTimeline.GetMotionBlurSampleCount(dispPx);
+                    if (samples > 1)
+                    {
+                        var weights = LocalCgTimeline.GetMotionBlurWeights(samples);
+                        double totalOp = op * p;
+                        for (int s = 0; s < samples; s++)
+                        {
+                            double sp = pPrev + (p - pPrev) * ((double)s / (samples - 1));
+                            int ox = anim == "SlideLeft" ? -(int)Math.Round((1.0 - sp) * slideX) : (anim == "SlideRight" ? (int)Math.Round((1.0 - sp) * slideX) : 0);
+                            int oy = anim == "SlideUp" ? (int)Math.Round((1.0 - sp) * slideY) : (anim == "SlideDown" ? -(int)Math.Round((1.0 - sp) * slideY) : 0);
+                            double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(totalOp, weights[s]);
+                            if (passOp > 0.1)
+                                BlendShiftedRegionUyvy(uyvyBuffer, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp);
+                        }
+                    }
+                    else
+                    {
+                        int ox = anim == "SlideLeft" ? -(int)Math.Round((1.0 - p) * slideX) : (anim == "SlideRight" ? (int)Math.Round((1.0 - p) * slideX) : 0);
+                        int oy = anim == "SlideUp" ? (int)Math.Round((1.0 - p) * slideY) : (anim == "SlideDown" ? -(int)Math.Round((1.0 - p) * slideY) : 0);
+                        BlendShiftedRegionUyvy(uyvyBuffer, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+                    }
                     return;
+                }
                 case "WipeLeft":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
-                    return;
                 case "WipeRight":
-                    BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
+                {
+                    double dispPx = Math.Abs(p - pPrev) * cg.Width;
+                    int samples = LocalCgTimeline.GetMotionBlurSampleCount(dispPx);
+                    if (samples > 1)
+                    {
+                        var weights = LocalCgTimeline.GetMotionBlurWeights(samples);
+                        for (int s = 0; s < samples; s++)
+                        {
+                            double sp = pPrev + (p - pPrev) * ((double)s / (samples - 1));
+                            double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(op, weights[s]);
+                            if (passOp <= 0.1) continue;
+                            if (anim == "WipeLeft")
+                                BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp, baseX, baseX + (int)Math.Round(cg.Width * sp));
+                            else
+                                BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp, baseX + (int)Math.Round(cg.Width * (1.0 - sp)), baseX + cg.Width);
+                        }
+                    }
+                    else if (anim == "WipeLeft")
+                        BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
+                    else
+                        BlendShiftedRegionUyvy(uyvyBuffer, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
                     return;
+                }
                 case "ZoomIn":
                 {
                     double sc = 0.82 + 0.18 * p;
@@ -1946,33 +2023,34 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
-                            double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
+                            var poseNow = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
+                            double effOp = op * Math.Clamp(poseNow.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
-                            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
-                            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
-                            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
-                            if (Math.Abs(deltaRot) > 0.05)
+
+                            int blurSamples = 1;
+                            CgElementPose posePrev = poseNow;
+                            if (layer.TimelineMotionBlur && tMs > 1.0)
                             {
-                                double padX = el.BaseX - el.OriginX;
-                                double padY = el.BaseY - el.OriginY;
-                                BlendRotatedScaledRegionBgra(bgraPtr, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                posePrev = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, Math.Max(0.0, tMs - LocalCgTimeline.MotionBlurShutterMs));
+                                blurSamples = LocalCgTimeline.GetMotionBlurSampleCount(in posePrev, in poseNow);
                             }
-                            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+
+                            if (blurSamples > 1)
                             {
-                                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
-                                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
-                                BlendShiftedRegionBgra(bgraPtr, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                var weights = LocalCgTimeline.GetMotionBlurWeights(blurSamples);
+                                double clampedTotalOp = Math.Clamp(effOp, 0.0, 100.0);
+                                for (int s = 0; s < blurSamples; s++)
+                                {
+                                    double frac = (double)s / (blurSamples - 1);
+                                    var sp = s == 0 ? posePrev : (s == blurSamples - 1 ? poseNow : LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, Math.Max(0.0, tMs - LocalCgTimeline.MotionBlurShutterMs * (1.0 - frac))));
+                                    double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(clampedTotalOp, weights[s]);
+                                    if (passOp > 0.1)
+                                        BlendTimelinePoseBgra(bgraPtr, el, cg, in sp, passOp);
+                                }
                             }
                             else
                             {
-                                double padX = el.BaseX - el.OriginX;
-                                double padY = el.BaseY - el.OriginY;
-                                int sx = (int)Math.Round(pose.X - padX * scaleX);
-                                int sy = (int)Math.Round(pose.Y - padY * scaleY);
-                                int dw = Math.Max(1, (int)Math.Round(cg.Width * scaleX));
-                                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
-                                BlendScaledRegionBgra(bgraPtr, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, Math.Clamp(effOp, 0.0, 100.0));
+                                BlendTimelinePoseBgra(bgraPtr, el, cg, in poseNow, Math.Clamp(effOp, 0.0, 100.0));
                             }
                         }
                         else
@@ -1983,6 +2061,7 @@ namespace DecklinkSwitcher
                     return;
                 }
 
+                long shutterTicks = (long)(LocalCgTimeline.MotionBlurShutterMs * Stopwatch.Frequency / 1000.0);
                 for (int i = 0; i < elems.Length; i++)
                 {
                     var el = elems[i];
@@ -1990,19 +2069,52 @@ namespace DecklinkSwitcher
                     if (p <= 0.001) continue;
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
-                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op);
+                    double pPrev = (layer.TimelineMotionBlur && p > 0.001 && p < 0.999) ? el.Evaluate(layer, now - shutterTicks).Progress : p;
+                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op, pPrev);
                 }
                 return;
             }
 
             var pageCg = layer.Overlay;
             if (pageCg == null || pageCg.Width <= 0 || pageCg.Height <= 0) return;
-            double pageP = layer.GetProgress();
+            long nowPage = Stopwatch.GetTimestamp();
+            double pageP = layer.GetProgress(nowPage);
             if (pageP <= 0.001) return;
-            BlendRegionAnimatedBgra(bgraPtr, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent);
+            long pageShutterTicks = (long)(LocalCgTimeline.MotionBlurShutterMs * Stopwatch.Frequency / 1000.0);
+            double pagePPrev = (layer.TimelineMotionBlur && pageP > 0.001 && pageP < 0.999) ? layer.GetProgress(nowPage - pageShutterTicks) : pageP;
+            BlendRegionAnimatedBgra(bgraPtr, pageCg, 0, 0, layer.GetEffectiveAnim(layer.TargetOn), pageP, LocalCgOpacityPercent, pagePPrev);
         }
 
-        private static unsafe void BlendRegionAnimatedBgra(byte* bgraPtr, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op)
+        private static unsafe void BlendTimelinePoseBgra(byte* bgraPtr, LocalCgElementLayer el, PreparedLogoOverlay cg, in CgElementPose pose, double clampedOp)
+        {
+            double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
+            double scaleY = Math.Clamp(pose.H / Math.Max(8.0, el.BaseH), 0.02, 12.0);
+            double deltaRot = pose.RotationDeg - el.BaseRotationDeg;
+            if (Math.Abs(deltaRot) > 0.05)
+            {
+                double padX = el.BaseX - el.OriginX;
+                double padY = el.BaseY - el.OriginY;
+                BlendRotatedScaledRegionBgra(bgraPtr, pose.X - padX * scaleX, pose.Y - padY * scaleY, cg.Width * scaleX, cg.Height * scaleY, deltaRot, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+            else if (Math.Abs(scaleX - 1.0) < 0.004 && Math.Abs(scaleY - 1.0) < 0.004)
+            {
+                int sx = el.OriginX + (int)Math.Round(pose.X - el.BaseX);
+                int sy = el.OriginY + (int)Math.Round(pose.Y - el.BaseY);
+                BlendShiftedRegionBgra(bgraPtr, sx, sy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+            else
+            {
+                double padX = el.BaseX - el.OriginX;
+                double padY = el.BaseY - el.OriginY;
+                int sx = (int)Math.Round(pose.X - padX * scaleX);
+                int sy = (int)Math.Round(pose.Y - padY * scaleY);
+                int dw = Math.Max(1, (int)Math.Round(cg.Width * scaleX));
+                int dh = Math.Max(1, (int)Math.Round(cg.Height * scaleY));
+                BlendScaledRegionBgra(bgraPtr, sx, sy, dw, dh, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, clampedOp);
+            }
+        }
+
+        private static unsafe void BlendRegionAnimatedBgra(byte* bgraPtr, PreparedLogoOverlay cg, int baseX, int baseY, string anim, double p, double op, double pPrev = -1.0)
         {
             if (p >= 0.999 || string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase))
             {
@@ -2010,25 +2122,61 @@ namespace DecklinkSwitcher
                 return;
             }
 
-            if (anim == "WipeLeft")
+            if (pPrev < 0.0) pPrev = p;
+            if (anim == "WipeLeft" || anim == "WipeRight")
             {
-                BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
-                return;
-            }
-            if (anim == "WipeRight")
-            {
-                BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
+                double dispPx = Math.Abs(p - pPrev) * cg.Width;
+                int samples = LocalCgTimeline.GetMotionBlurSampleCount(dispPx);
+                if (samples > 1)
+                {
+                    var weights = LocalCgTimeline.GetMotionBlurWeights(samples);
+                    for (int s = 0; s < samples; s++)
+                    {
+                        double sp = pPrev + (p - pPrev) * ((double)s / (samples - 1));
+                        double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(op, weights[s]);
+                        if (passOp <= 0.1) continue;
+                        if (anim == "WipeLeft")
+                            BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp, baseX, baseX + (int)Math.Round(cg.Width * sp));
+                        else
+                            BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp, baseX + (int)Math.Round(cg.Width * (1.0 - sp)), baseX + cg.Width);
+                    }
+                }
+                else if (anim == "WipeLeft")
+                    BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX, baseX + (int)Math.Round(cg.Width * p));
+                else
+                    BlendShiftedRegionBgra(bgraPtr, baseX, baseY, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op, baseX + (int)Math.Round(cg.Width * (1.0 - p)), baseX + cg.Width);
                 return;
             }
 
             double slideX = Math.Min(440.0, cg.Width * 0.6 + 80.0);
             double slideY = Math.Min(280.0, cg.Height * 0.6 + 64.0);
-            int ox = 0, oy = 0;
-            if (anim == "SlideLeft") ox = -(int)Math.Round((1.0 - p) * slideX);
-            else if (anim == "SlideRight") ox = (int)Math.Round((1.0 - p) * slideX);
-            else if (anim == "SlideUp") oy = (int)Math.Round((1.0 - p) * slideY);
-            else if (anim == "SlideDown") oy = -(int)Math.Round((1.0 - p) * slideY);
-            BlendShiftedRegionBgra(bgraPtr, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
+            if (anim == "SlideLeft" || anim == "SlideRight" || anim == "SlideUp" || anim == "SlideDown")
+            {
+                bool horiz = anim == "SlideLeft" || anim == "SlideRight";
+                double dispPx = Math.Abs(p - pPrev) * (horiz ? slideX : slideY);
+                int samples = LocalCgTimeline.GetMotionBlurSampleCount(dispPx);
+                if (samples > 1)
+                {
+                    var weights = LocalCgTimeline.GetMotionBlurWeights(samples);
+                    double totalOp = op * p;
+                    for (int s = 0; s < samples; s++)
+                    {
+                        double sp = pPrev + (p - pPrev) * ((double)s / (samples - 1));
+                        int ox = anim == "SlideLeft" ? -(int)Math.Round((1.0 - sp) * slideX) : (anim == "SlideRight" ? (int)Math.Round((1.0 - sp) * slideX) : 0);
+                        int oy = anim == "SlideUp" ? (int)Math.Round((1.0 - sp) * slideY) : (anim == "SlideDown" ? -(int)Math.Round((1.0 - sp) * slideY) : 0);
+                        double passOp = LocalCgTimeline.ComputeMotionBlurPassOpacity(totalOp, weights[s]);
+                        if (passOp > 0.1)
+                            BlendShiftedRegionBgra(bgraPtr, baseX + ox, baseY + oy, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, passOp);
+                    }
+                    return;
+                }
+            }
+            int ox0 = 0, oy0 = 0;
+            if (anim == "SlideLeft") ox0 = -(int)Math.Round((1.0 - p) * slideX);
+            else if (anim == "SlideRight") ox0 = (int)Math.Round((1.0 - p) * slideX);
+            else if (anim == "SlideUp") oy0 = (int)Math.Round((1.0 - p) * slideY);
+            else if (anim == "SlideDown") oy0 = -(int)Math.Round((1.0 - p) * slideY);
+            BlendShiftedRegionBgra(bgraPtr, baseX + ox0, baseY + oy0, cg.Width, cg.Height, cg.Y, cg.U, cg.V, cg.A, op * p);
         }
 
         private static TimeSpan GetDelayToNextSecondBoundary()

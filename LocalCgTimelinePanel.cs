@@ -33,6 +33,7 @@ namespace DecklinkSwitcher
         private readonly Button _btnPlay;
         private readonly ToggleButton _btnAutoKey;
         private readonly CheckBox _chkLoop;
+        private readonly CheckBox _chkMotionBlur;
         private readonly TextBox _txtDuration;
         private readonly TextBox _txtHold;
         private readonly ComboBox _cmbEasing;
@@ -263,10 +264,20 @@ namespace DecklinkSwitcher
             _txtHold.LostFocus += (_, __) => ApplyPageTimelineSettings();
             toolbar.Children.Add(_txtHold);
 
-            _chkLoop = new CheckBox { Content = "Loop", Foreground = Brushes.LightGray, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 2) };
+            _chkLoop = new CheckBox { Content = "Loop", Foreground = Brushes.LightGray, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 2) };
             _chkLoop.Checked += (_, __) => ApplyPageTimelineSettings();
             _chkLoop.Unchecked += (_, __) => ApplyPageTimelineSettings();
             toolbar.Children.Add(_chkLoop);
+
+            _chkMotionBlur = new CheckBox
+            {
+                Content = "💨 Blur", IsChecked = true, Foreground = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+                FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 8, 2),
+                ToolTip = "Adaptive sub-frame motion blur on fast slides, wipes, and keyframe moves (zero CPU cost when slow/static)"
+            };
+            _chkMotionBlur.Checked += (_, __) => ApplyPageTimelineSettings();
+            _chkMotionBlur.Unchecked += (_, __) => ApplyPageTimelineSettings();
+            toolbar.Children.Add(_chkMotionBlur);
 
             _txtTimecode = new TextBlock
             {
@@ -410,6 +421,7 @@ namespace DecklinkSwitcher
             _txtDuration.Text = Math.Max(500, page.TimelineDurationMs).ToString();
             _txtHold.Text = Math.Max(0, page.TimelineHoldMs).ToString();
             _chkLoop.IsChecked = page.TimelineLoop;
+            _chkMotionBlur.IsChecked = page.TimelineMotionBlur;
             _playheadMs = Math.Clamp(_playheadMs, 0, Math.Max(500, page.TimelineDurationMs));
             _txtTimecode.Text = $"{_playheadMs / 1000.0:0.00}s / {Math.Max(500, page.TimelineDurationMs) / 1000.0:0.00}s";
             _updatingControls = false;
@@ -445,6 +457,7 @@ namespace DecklinkSwitcher
             page.TimelineDurationMs = dur;
             page.TimelineHoldMs = hold;
             page.TimelineLoop = _chkLoop.IsChecked == true;
+            page.TimelineMotionBlur = _chkMotionBlur.IsChecked == true;
             _playheadMs = Math.Clamp(_playheadMs, 0, dur);
             _onKeyframesMutated();
             Refresh();
