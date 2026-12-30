@@ -67,6 +67,10 @@ namespace DecklinkSwitcher
         private readonly Button _btnAllOff;
         private readonly Button _btnUndo;
         private readonly Button _btnRedo;
+        private readonly Button _btnDrawShape;
+        private bool _isDrawingShape;
+        private readonly List<System.Windows.Point> _drawShapePts = new();
+        private System.Windows.Point? _drawShapeCursorPt;
         private readonly CheckBox _chkSafeGuides;
         private readonly CheckBox _chkLivePgm;
         private readonly ListBox _lstLayers;
@@ -407,6 +411,8 @@ namespace DecklinkSwitcher
             addStack.Children.Add(Btn("+ Ellipse", 14, 116, 144, (_, __) => AddElement("Ellipse"), "Add a Circle / Ellipse shape"));
             addStack.Children.Add(Btn("+ Triangle", 14, 116, 144, (_, __) => AddElement("Triangle"), "Add a Triangle / Pointer shape (rotatable)"));
             addStack.Children.Add(Btn("+ Star", 180, 83, 9, (_, __) => AddElement("Star"), "Add a 5-point broadcast Star shape"));
+            _btnDrawShape = Btn("✏ Draw Shape", 190, 24, 93, (_, __) => ToggleDrawShapeMode(), "Click points on the canvas to draw a custom Polygon shape (Shift = 45° snap, click start/double-click/Enter = finish, Right-click/Backspace = undo point, Esc = cancel)");
+            addStack.Children.Add(_btnDrawShape);
             addStack.Children.Add(Btn("+ Line", 14, 116, 144, (_, __) => AddElement("Line"), "Add a horizontal Line / Divider"));
             addStack.Children.Add(Btn("+ Badge", 185, 28, 28, (_, __) => AddElement("Badge"), "Add a TV Live Badge pill (e.g. ● LIVE, BREAKING)"));
             addStack.Children.Add(Btn("+ Bar", 21, 128, 61, (_, __) => AddElement("ProgressBar"), "Add a Progress / Poll Meter bar (0-100%, supports {{Field}})"));
@@ -1680,6 +1686,218 @@ namespace DecklinkSwitcher
                     _overlayCanvas.Children.Add(marquee);
                 }
             }
+
+            if (_isDrawingShape)
+            {
+                DrawShapeModeOverlay();
+            }
+        }
+
+        private void ToggleDrawShapeMode()
+        {
+            if (_isDrawingShape)
+            {
+                if (_drawShapePts.Count >= 3) FinishDrawShape();
+                else CancelDrawShapeMode();
+                return;
+            }
+            _isDrawingShape = true;
+            _drawShapePts.Clear();
+            _drawShapeCursorPt = null;
+            _overlayCanvas.Cursor = Cursors.Cross;
+            _btnDrawShape.Content = "✓ Finish Shape";
+            _btnDrawShape.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 163, 74));
+            RedrawSelectionOverlay();
+        }
+
+        private void CancelDrawShapeMode()
+        {
+            _isDrawingShape = false;
+            _drawShapePts.Clear();
+            _drawShapeCursorPt = null;
+            _overlayCanvas.Cursor = Cursors.Arrow;
+            _btnDrawShape.Content = "✏ Draw Shape";
+            _btnDrawShape.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 24, 93));
+            RedrawSelectionOverlay();
+        }
+
+        private System.Windows.Point SnapDrawShapePoint(System.Windows.Point raw1080)
+        {
+            double x = Math.Clamp(raw1080.X, 0, EffectiveDesignWidth);
+            double y = Math.Clamp(raw1080.Y, 0, EffectiveDesignHeight);
+            if (_drawShapePts.Count > 0 && (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+            {
+                var prev = _drawShapePts[^1];
+                double dx = x - prev.X;
+                double dy = y - prev.Y;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist > 1.0)
+                {
+                    double ang = Math.Atan2(dy, dx);
+                    double snappedAng = Math.Round(ang / (Math.PI / 4.0)) * (Math.PI / 4.0);
+                    x = Math.Clamp(prev.X + Math.Cos(snappedAng) * dist, 0, EffectiveDesignWidth);
+                    y = Math.Clamp(prev.Y + Math.Sin(snappedAng) * dist, 0, EffectiveDesignHeight);
+                }
+            }
+            return new System.Windows.Point(Math.Round(x, 1), Math.Round(y, 1));
+        }
+
+        private void FinishDrawShape()
+        {
+            if (_drawShapePts.Count < 3)
+            {
+                CancelDrawShapeMode();
+                return;
+            }
+
+            double minX = _drawShapePts.Min(p => p.X);
+            double minY = _drawShapePts.Min(p => p.Y);
+            double maxX = _drawShapePts.Max(p => p.X);
+            double maxY = _drawShapePts.Max(p => p.Y);
+            double w = Math.Max(16.0, maxX - minX);
+            double h = Math.Max(16.0, maxY - minY);
+
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < _drawShapePts.Count; i++)
+            {
+                double nx = Math.Clamp((_drawShapePts[i].X - minX) / w, 0.0, 1.0);
+                double ny = Math.Clamp((_drawShapePts[i].Y - minY) / h, 0.0, 1.0);
+                if (i > 0) sb.Append(';');
+                sb.Append(nx.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+                sb.Append(',');
+                sb.Append(ny.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            var existingNames = CurrentPage.Elements.Select(e => e.Name).ToList();
+            string name = existingNames.Any(n => string.Equals(n, "Custom Shape", StringComparison.OrdinalIgnoreCase))
+                ? MakeUniqueCopyName("Custom Shape", existingNames)
+                : "Custom Shape";
+
+            var el = new CgElement
+            {
+                Name = name,
+                Kind = "Polygon",
+                X = Math.Round(minX, 1),
+                Y = Math.Round(minY, 1),
+                W = Math.Round(w, 1),
+                H = Math.Round(h, 1),
+                FillHex = "#0EA5E9",
+                GradientHex = "#1D4ED8",
+                BorderHex = "#E0F2FE",
+                BorderWidth = 2,
+                DropShadow = true,
+                Opacity = 1.0,
+                PathPoints = sb.ToString()
+            };
+
+            CurrentPage.Elements.Add(el);
+            _selectedIndices.Clear();
+            _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            _selectedIndices.Add(_selectedElementIdx);
+            CancelDrawShapeMode();
+            RefreshAll(true);
+        }
+
+        private void DrawShapeModeOverlay()
+        {
+            // Floating instruction banner at top of canvas
+            var banner = new Border
+            {
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 15, 23, 42)),
+                BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(236, 72, 153)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 3, 8, 3),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = $"✏ DRAW SHAPE ({_drawShapePts.Count} pts): Click to add • Shift = 45° snap • Click green start / Double-click / Enter = Finish • Right-click = Undo • Esc = Cancel",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(249, 168, 212))
+                }
+            };
+            Canvas.SetLeft(banner, 12);
+            Canvas.SetTop(banner, 8);
+            _overlayCanvas.Children.Add(banner);
+
+            if (_drawShapePts.Count == 0) return;
+
+            // Live translucent polygon preview (placed vertices + cursor)
+            var polyPts = new PointCollection();
+            foreach (var p in _drawShapePts)
+                polyPts.Add(new System.Windows.Point(p.X * Scale, p.Y * Scale));
+            if (_drawShapeCursorPt.HasValue)
+                polyPts.Add(new System.Windows.Point(_drawShapeCursorPt.Value.X * Scale, _drawShapeCursorPt.Value.Y * Scale));
+
+            if (polyPts.Count >= 3)
+            {
+                _overlayCanvas.Children.Add(new System.Windows.Shapes.Polygon
+                {
+                    Points = polyPts,
+                    Fill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(75, 56, 189, 248)),
+                    Stroke = System.Windows.Media.Brushes.Transparent,
+                    IsHitTestVisible = false
+                });
+            }
+
+            // Solid edges between placed points
+            if (_drawShapePts.Count >= 2)
+            {
+                var linePts = new PointCollection();
+                foreach (var p in _drawShapePts)
+                    linePts.Add(new System.Windows.Point(p.X * Scale, p.Y * Scale));
+                _overlayCanvas.Children.Add(new System.Windows.Shapes.Polyline
+                {
+                    Points = linePts,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                    StrokeThickness = 2.0,
+                    IsHitTestVisible = false
+                });
+            }
+
+            // Dashed rubber-band line from last vertex to cursor
+            if (_drawShapeCursorPt.HasValue)
+            {
+                var last = _drawShapePts[^1];
+                var cur = _drawShapeCursorPt.Value;
+                _overlayCanvas.Children.Add(new System.Windows.Shapes.Line
+                {
+                    X1 = last.X * Scale, Y1 = last.Y * Scale,
+                    X2 = cur.X * Scale, Y2 = cur.Y * Scale,
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 114, 182)),
+                    StrokeThickness = 1.6,
+                    StrokeDashArray = new DoubleCollection { 4, 3 },
+                    IsHitTestVisible = false
+                });
+            }
+
+            // Vertex dots (first dot glows emerald when >= 3 points to signal click-to-close)
+            bool canClose = _drawShapePts.Count >= 3;
+            bool hoverStart = false;
+            if (canClose && _drawShapeCursorPt.HasValue)
+            {
+                double dx = (_drawShapeCursorPt.Value.X - _drawShapePts[0].X) * Scale;
+                double dy = (_drawShapeCursorPt.Value.Y - _drawShapePts[0].Y) * Scale;
+                hoverStart = (dx * dx + dy * dy) <= 14.0 * 14.0;
+            }
+
+            for (int i = 0; i < _drawShapePts.Count; i++)
+            {
+                bool isFirst = i == 0 && canClose;
+                double r = isFirst ? (hoverStart ? 7.5 : 6.0) : 4.5;
+                var dot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = r * 2, Height = r * 2,
+                    Fill = new SolidColorBrush(isFirst ? System.Windows.Media.Color.FromRgb(34, 197, 94) : System.Windows.Media.Color.FromRgb(56, 189, 248)),
+                    Stroke = System.Windows.Media.Brushes.White,
+                    StrokeThickness = isFirst ? 2.0 : 1.2,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(dot, _drawShapePts[i].X * Scale - r);
+                Canvas.SetTop(dot, _drawShapePts[i].Y * Scale - r);
+                _overlayCanvas.Children.Add(dot);
+            }
         }
 
         private void DrawSafeRect(double marginFrac, System.Windows.Media.Color color)
@@ -1704,6 +1922,27 @@ namespace DecklinkSwitcher
                 _timelinePanel.PausePlayback();
 
             var pt = e.GetPosition(_overlayCanvas);
+
+            if (_isDrawingShape)
+            {
+                var p1080 = SnapDrawShapePoint(new System.Windows.Point(pt.X / Scale, pt.Y / Scale));
+                if (_drawShapePts.Count >= 3)
+                {
+                    double dx = (p1080.X - _drawShapePts[0].X) * Scale;
+                    double dy = (p1080.Y - _drawShapePts[0].Y) * Scale;
+                    if (e.ClickCount >= 2 || (dx * dx + dy * dy) <= 14.0 * 14.0)
+                    {
+                        FinishDrawShape();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                _drawShapePts.Add(p1080);
+                _drawShapeCursorPt = p1080;
+                RedrawSelectionOverlay();
+                e.Handled = true;
+                return;
+            }
             bool toggleMod = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0;
             _didDragMove = false;
 
@@ -1857,6 +2096,14 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseMove(object sender, MouseEventArgs e)
         {
+            if (_isDrawingShape)
+            {
+                var cur = e.GetPosition(_overlayCanvas);
+                _drawShapeCursorPt = SnapDrawShapePoint(new System.Windows.Point(cur.X / Scale, cur.Y / Scale));
+                RedrawSelectionOverlay();
+                return;
+            }
+
             if (!_isDragging && !_isResizing && !_isMarqueeSelecting) return;
 
             var pt = e.GetPosition(_overlayCanvas);
@@ -2213,6 +2460,21 @@ namespace DecklinkSwitcher
 
         private void Canvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
         {
+            if (_isDrawingShape)
+            {
+                if (_drawShapePts.Count > 0)
+                {
+                    _drawShapePts.RemoveAt(_drawShapePts.Count - 1);
+                    RedrawSelectionOverlay();
+                }
+                else
+                {
+                    CancelDrawShapeMode();
+                }
+                e.Handled = true;
+                return;
+            }
+
             var pt = e.GetPosition(_overlayCanvas);
             double px1080 = pt.X / Scale;
             double py1080 = pt.Y / Scale;
@@ -2745,8 +3007,32 @@ namespace DecklinkSwitcher
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.Enter && _isDrawingShape)
+            {
+                if (_drawShapePts.Count >= 3) FinishDrawShape();
+                else CancelDrawShapeMode();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Back && _isDrawingShape)
+            {
+                if (_drawShapePts.Count > 0)
+                {
+                    _drawShapePts.RemoveAt(_drawShapePts.Count - 1);
+                    RedrawSelectionOverlay();
+                }
+                else CancelDrawShapeMode();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape)
             {
+                if (_isDrawingShape)
+                {
+                    CancelDrawShapeMode();
+                    e.Handled = true;
+                    return;
+                }
                 _selectedIndices.Clear();
                 _selectedElementIdx = -1;
                 RedrawSelectionOverlay();
