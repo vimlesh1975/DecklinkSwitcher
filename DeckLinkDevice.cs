@@ -999,21 +999,24 @@ namespace DecklinkSwitcher
                                 }
                             }
                             
-                            byte[] activePrevBuf = _useAltPreviewBuffer ? _previewBufferAlt : _previewBuffer;
-                            _useAltPreviewBuffer = !_useAltPreviewBuffer;
-                            unsafe 
+                            if (PreviewBitmap != null || OnPreviewBufferUpdated != null)
                             {
-                                fixed (byte* dest = activePrevBuf)
+                                byte[] activePrevBuf = _useAltPreviewBuffer ? _previewBufferAlt : _previewBuffer;
+                                _useAltPreviewBuffer = !_useAltPreviewBuffer;
+                                unsafe
                                 {
-                                    ConvertUYVYToBGRA_Downsampled(inputBuffer, width, height, srcRowBytes, (IntPtr)dest, 480, 270, 480 * 4);
+                                    fixed (byte* dest = activePrevBuf)
+                                    {
+                                        ConvertUYVYToBGRA_Downsampled(inputBuffer, width, height, srcRowBytes, (IntPtr)dest, 480, 270, 480 * 4);
+                                    }
                                 }
+
+                                Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                                {
+                                    PreviewBitmap?.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(_roleName, activePrevBuf), 480 * 4, 0);
+                                    OnPreviewBufferUpdated?.Invoke(activePrevBuf);
+                                }));
                             }
-                            
-                            Application.Current.Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(_roleName, activePrevBuf), 480 * 4, 0);
-                                OnPreviewBufferUpdated?.Invoke(activePrevBuf);
-                            }));
                         }
                         finally
                         {
