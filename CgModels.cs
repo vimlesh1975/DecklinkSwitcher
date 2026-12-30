@@ -181,9 +181,17 @@ namespace DecklinkSwitcher
         public bool AffectsProp(string prop)
         {
             if (string.IsNullOrWhiteSpace(Props)) return true;
-            foreach (var p in Props.Split(','))
-                if (string.Equals(p.Trim(), prop, StringComparison.OrdinalIgnoreCase))
+            ReadOnlySpan<char> span = Props.AsSpan();
+            ReadOnlySpan<char> target = prop.AsSpan();
+            while (span.Length > 0)
+            {
+                int comma = span.IndexOf(',');
+                ReadOnlySpan<char> token = (comma >= 0 ? span.Slice(0, comma) : span).Trim();
+                if (token.Equals(target, StringComparison.OrdinalIgnoreCase))
                     return true;
+                if (comma < 0) break;
+                span = span.Slice(comma + 1);
+            }
             return false;
         }
 

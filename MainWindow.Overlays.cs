@@ -1276,8 +1276,7 @@ namespace DecklinkSwitcher
                             if (el.Keyframes != null && el.Keyframes.Length > 0)
                             {
                                 var pose = LocalCgTimeline.EvaluatePose(
-                                    new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity },
-                                    tMs);
+                                    el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
                                 double effOp = baseOp * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                                 if (effOp <= 0.001)
                                 {
@@ -1753,7 +1752,7 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity }, tMs);
+                            var pose = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
                             double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
                             double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);
@@ -1947,7 +1946,7 @@ namespace DecklinkSwitcher
 
                         if (el.Keyframes != null && el.Keyframes.Length > 0)
                         {
-                            var pose = LocalCgTimeline.EvaluatePose(new CgElement { Keyframes = new List<CgKeyframe>(el.Keyframes), X = el.BaseX, Y = el.BaseY, W = el.BaseW, H = el.BaseH, RotationDeg = el.BaseRotationDeg, Opacity = el.BaseOpacity }, tMs);
+                            var pose = LocalCgTimeline.EvaluatePose(el.Keyframes, el.BaseX, el.BaseY, el.BaseW, el.BaseH, el.BaseRotationDeg, el.BaseOpacity, tMs);
                             double effOp = op * Math.Clamp(pose.Opacity / Math.Max(0.05, el.BaseOpacity), 0.0, 1.5) * fadeMul;
                             if (effOp <= 0.1) continue;
                             double scaleX = Math.Clamp(pose.W / Math.Max(8.0, el.BaseW), 0.02, 12.0);

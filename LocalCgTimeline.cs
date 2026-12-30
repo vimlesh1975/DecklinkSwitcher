@@ -45,7 +45,7 @@ namespace DecklinkSwitcher
             return n1 * x * x + 0.984375;
         }
 
-        private static (double A, double B) EvalPairTrack(List<CgKeyframe> kfs, string prop, double timeMs, double defA, double defB, Func<CgKeyframe, (double, double)> pick)
+        private static (double A, double B) EvalPairTrack(IReadOnlyList<CgKeyframe> kfs, string prop, double timeMs, double defA, double defB, Func<CgKeyframe, (double, double)> pick)
         {
             CgKeyframe? prev = null, next = null, first = null, last = null;
             for (int i = 0; i < kfs.Count; i++)
@@ -69,7 +69,7 @@ namespace DecklinkSwitcher
             return (a0 + (a1 - a0) * e, b0 + (b1 - b0) * e);
         }
 
-        private static double EvalScalarTrack(List<CgKeyframe> kfs, string prop, double timeMs, double defVal, Func<CgKeyframe, double> pick)
+        private static double EvalScalarTrack(IReadOnlyList<CgKeyframe> kfs, string prop, double timeMs, double defVal, Func<CgKeyframe, double> pick)
         {
             CgKeyframe? prev = null, next = null, first = null, last = null;
             for (int i = 0; i < kfs.Count; i++)
@@ -93,15 +93,21 @@ namespace DecklinkSwitcher
             return v0 + (v1 - v0) * e;
         }
 
-        public static CgElementPose EvaluatePose(CgElement el, double timeMs)
+        public static CgElementPose EvaluatePose(CgElement el, double timeMs) =>
+            EvaluatePose(el.Keyframes, el.X, el.Y, el.W, el.H, el.RotationDeg, el.Opacity, timeMs);
+
+        public static CgElementPose EvaluatePose(
+            IReadOnlyList<CgKeyframe>? kfs,
+            double baseX, double baseY, double baseW, double baseH,
+            double baseRotationDeg, double baseOpacity,
+            double timeMs)
         {
-            var kfs = el.Keyframes;
             if (kfs == null || kfs.Count == 0)
             {
                 return new CgElementPose
                 {
-                    X = el.X, Y = el.Y, W = el.W, H = el.H,
-                    RotationDeg = el.RotationDeg, Opacity = el.Opacity
+                    X = baseX, Y = baseY, W = baseW, H = baseH,
+                    RotationDeg = baseRotationDeg, Opacity = baseOpacity
                 };
             }
 
@@ -114,10 +120,10 @@ namespace DecklinkSwitcher
 
             if (hasPerProp)
             {
-                var (px, py) = EvalPairTrack(kfs, "Pos", timeMs, el.X, el.Y, k => (k.X, k.Y));
-                var (pw, ph) = EvalPairTrack(kfs, "Size", timeMs, el.W, el.H, k => (k.W, k.H));
-                double rot = EvalScalarTrack(kfs, "Rot", timeMs, el.RotationDeg, k => k.RotationDeg);
-                double op = EvalScalarTrack(kfs, "Op", timeMs, el.Opacity, k => k.Opacity);
+                var (px, py) = EvalPairTrack(kfs, "Pos", timeMs, baseX, baseY, k => (k.X, k.Y));
+                var (pw, ph) = EvalPairTrack(kfs, "Size", timeMs, baseW, baseH, k => (k.W, k.H));
+                double rot = EvalScalarTrack(kfs, "Rot", timeMs, baseRotationDeg, k => k.RotationDeg);
+                double op = EvalScalarTrack(kfs, "Op", timeMs, baseOpacity, k => k.Opacity);
                 return new CgElementPose
                 {
                     X = px, Y = py, W = Math.Max(8.0, pw), H = Math.Max(8.0, ph),
