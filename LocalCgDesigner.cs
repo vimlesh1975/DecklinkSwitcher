@@ -3680,7 +3680,7 @@ namespace DecklinkSwitcher
             TextBox AddNumericRow(string lbl, double val, double min, double max, double step, Action<double> onChange, string? tooltip = null)
             {
                 var dp = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-                var lblTb = new TextBlock { Text = lbl, Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
+                var lblTb = new TextBlock { Text = lbl, MinWidth = 72, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
                 dp.Children.Add(lblTb);
                 var numBox = CreateNumericBox(val, min, max, step, d =>
                 {
@@ -4106,7 +4106,7 @@ namespace DecklinkSwitcher
                 AddNumericRow("Shadow X:", el.ShadowOffsetX, -30, 30, 1, d => el.ShadowOffsetX = d, "Horizontal drop-shadow offset in pixels (negative = left, positive = right)");
                 AddNumericRow("Shadow Y:", el.ShadowOffsetY, -30, 30, 1, d => el.ShadowOffsetY = d, "Vertical drop-shadow offset in pixels (negative = up, positive = down)");
                 AddNumericRow("Shad Blur:", el.ShadowBlur, 0, 12, 1, d => el.ShadowBlur = d, "Drop-shadow softness / blur radius in pixels (0 = sharp)");
-                AddNumericRow("Tracking:", el.LetterSpacing, -5, 40, 1, d => el.LetterSpacing = d, "Extra spacing between letters in pixels (single-line text)");
+                AddNumericRow("Letter Spacing:", el.LetterSpacing, -5, 40, 1, d => el.LetterSpacing = d, "Extra spacing between letters in pixels (single-line text)");
 
                 var chkShrink = new CheckBox { Content = "Shrink-to-Fit", IsChecked = el.ShrinkToFit, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 2, 0, 4) };
                 chkShrink.Checked += (_, __) => { el.ShrinkToFit = true; RefreshAll(true); };
