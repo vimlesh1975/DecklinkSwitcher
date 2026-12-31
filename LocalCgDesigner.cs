@@ -246,6 +246,7 @@ namespace DecklinkSwitcher
             topBar.Children.Add(Btn("🖼 Export PNG", 51, 65, 85, (_, __) => ExportPng(), "Export the current page as a transparent 1920×1080 PNG"));
             topBar.Children.Add(Btn("🌐 Export HTML", 14, 116, 144, (_, __) => ExportCasparHtml(), "Export the current page as a self-contained CasparCG HTML5 template (.html)"));
             topBar.Children.Add(Btn("📐 Import SVG", 14, 116, 144, (_, __) => ImportSvgFile(), "Import an SVG graphic (Figma / Illustrator) as editable shapes and text"));
+            topBar.Children.Add(Btn("🖼 Import PSD", 124, 58, 237, (_, __) => ImportPsdFile(), "Import a Photoshop .psd file as individual CG layers (transparent PNGs + editable text layers)"));
             topBar.Children.Add(Btn("🎨 Brand Kit", 162, 28, 175, (_, __) => new LocalCgBrandKitDialog(this).ShowDialog(), "Manage channel Brand Kits (shared colors, fonts, and logo tokens)"));
             topBar.Children.Add(Btn("📊 Data...", 124, 58, 237, (_, __) => OpenDataBindingDialog(), "Link this page to a CSV file, Google Sheet, or live JSON URL"));
 
@@ -5170,6 +5171,36 @@ namespace DecklinkSwitcher
             catch (Exception ex)
             {
                 MessageBox.Show(this, $"Could not import SVG:\n{ex.Message}", "Import SVG", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void ImportPsdFile()
+        {
+            var ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Photoshop PSD (Multi-Layer)",
+                Filter = "Photoshop Files (*.psd)|*.psd|All Files (*.*)|*.*"
+            };
+            if (ofd.ShowDialog(this) != true) return;
+            try
+            {
+                var imported = LocalCgPsdImporter.ImportFile(ofd.FileName, importTextLayersAsEditableText: true);
+                if (imported.Count == 0)
+                {
+                    MessageBox.Show(this, "No visible layers were found in this PSD file.", "Import PSD", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                int startIdx = CurrentPage.Elements.Count;
+                CurrentPage.Elements.AddRange(imported);
+                _selectedIndices.Clear();
+                for (int i = startIdx; i < CurrentPage.Elements.Count; i++)
+                    _selectedIndices.Add(i);
+                _selectedElementIdx = CurrentPage.Elements.Count - 1;
+                RefreshAll(true);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not import PSD:\n{ex.Message}", "Import PSD", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
