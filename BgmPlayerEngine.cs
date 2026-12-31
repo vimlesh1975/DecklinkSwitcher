@@ -24,6 +24,19 @@ namespace DecklinkSwitcher
         private short[]? _currentPcm;
         private int _cursor;
 
+        // Preloaded next track for gapless/crossfaded transitions (zero audio-thread stalls)
+        private int _preloadedIndex = -1;
+        private short[]? _preloadedPcm;
+        private int _preloadGen;
+
+        // Outgoing crossfade state (1.5s auto-crossfade at track end / single-track loop, 0.4s on manual skip)
+        private short[]? _xfadeOutPcm;
+        private int _xfadeOutCursor;
+        private int _xfadeRemainingFrames;
+        private int _xfadeTotalFrames;
+        private const int AutoCrossfadeFrames = 48000 * 3 / 2;   // 1.5s crossfade
+        private const int ManualCrossfadeFrames = 48000 * 4 / 10; // 0.4s crossfade
+
         public bool IsPlaying { get; private set; }
         public bool Loop { get; set; } = true;
         public bool Shuffle { get; set; } = false;
@@ -200,9 +213,30 @@ namespace DecklinkSwitcher
                 _currentIndex = -1;
                 _currentPcm = null;
                 _cursor = 0;
+                _preloadedIndex = -1;
+                _preloadedPcm = null;
+                _preloadGen++;
+                _xfadeOutPcm = null;
+                _xfadeRemainingFrames = 0;
             }
             SaveState();
             OnStateChanged?.Invoke();
+        }
+
+        private void BeginManualCrossfadeOutLocked()
+        {
+            if (IsPlaying && _currentPcm != null && _cursor + 1 < _currentPcm.Length)
+            {
+                int availFrames = (_currentPcm.Length - _cursor) / 2;
+                int xfade = Math.Min(ManualCrossfadeFrames, availFrames);
+                if (xfade > 64)
+                {
+                    _xfadeOutPcm = _currentPcm;
+                    _xfadeOutCursor = _cursor;
+                    _xfadeRemainingFrames = xfade;
+                    _xfadeTotalFrames = xfade;
+                }
+            }
         }
 
         public void SelectTrack(int index, bool autoPlay = true)
@@ -210,6 +244,7 @@ namespace DecklinkSwitcher
             lock (_lock)
             {
                 if (index < 0 || index >= _tracks.Count) return;
+                BeginManualCrossfadeOutLocked();
                 _currentIndex = index;
                 LoadTrackLocked(index);
                 if (autoPlay)
@@ -231,9 +266,16 @@ namespace DecklinkSwitcher
             {
                 if (_tracks.Count == 0) return;
                 if (_currentPcm == null && _currentIndex >= 0) LoadTrackLocked(_currentIndex);
-                IsPlaying = !IsPlaying;
-                if (IsPlaying)
+                if (IsPlaying && !_pauseAfterFadeOut)
                 {
+                    // 150ms soft fade-out before pausing (no hard cut/click)
+                    _fadeTarget = 0.0f;
+                    _fadeStepPerSample = -1.0f / (48000f * 0.15f);
+                    _pauseAfterFadeOut = true;
+                }
+                else
+                {
+                    IsPlaying = true;
                     _fadeTarget = 1.0f;
                     _fadeGain = Math.Max(_fadeGain, 0.05f);
                     _fadeStepPerSample = 1.0f / (48000f * 0.15f); // 150ms soft start
@@ -270,14 +312,30 @@ namespace DecklinkSwitcher
             OnStateChanged?.Invoke();
         }
 
+        private int PickNextIndexLocked(bool respectLoop)
+        {
+            if (_tracks.Count == 0) return -1;
+            if (_tracks.Count == 1) return Loop ? 0 : -1;
+            if (Shuffle)
+            {
+                // Never repeat the same track back-to-back in shuffle mode
+                int r = _rng.Next(_tracks.Count - 1);
+                return r >= _currentIndex ? r + 1 : r;
+            }
+            int next = _currentIndex + 1;
+            if (next >= _tracks.Count)
+                return (!respectLoop || Loop) ? 0 : -1;
+            return next;
+        }
+
         public void NextTrack()
         {
             lock (_lock)
             {
                 if (_tracks.Count == 0) return;
-                int next = Shuffle && _tracks.Count > 1
-                    ? _rng.Next(_tracks.Count)
-                    : (_currentIndex + 1) % _tracks.Count;
+                int next = PickNextIndexLocked(respectLoop: false);
+                if (next < 0) return;
+                BeginManualCrossfadeOutLocked();
                 _currentIndex = next;
                 LoadTrackLocked(next);
             }
@@ -291,6 +349,7 @@ namespace DecklinkSwitcher
             {
                 if (_tracks.Count == 0) return;
                 int prev = (_currentIndex - 1 + _tracks.Count) % _tracks.Count;
+                BeginManualCrossfadeOutLocked();
                 _currentIndex = prev;
                 LoadTrackLocked(prev);
             }
@@ -309,18 +368,37 @@ namespace DecklinkSwitcher
                 using var mf = new MediaFoundationReader(path);
                 var targetFmt = new WaveFormat(48000, 16, 2);
                 using var resampler = new MediaFoundationResampler(mf, targetFmt) { ResamplerQuality = 60 };
-                var bytes = new List<byte>(48000 * 4 * 60);
-                byte[] buf = new byte[16384];
-                int read;
-                while ((read = resampler.Read(buf.AsSpan())) > 0)
+                // Chunked storage avoids List<byte> resizing + ToArray() 3x peak memory spike
+                const int ChunkBytes = 65536;
+                var chunks = new List<(byte[] Data, int Len)>(256);
+                long totalBytes = 0;
+                while (true)
                 {
-                    for (int i = 0; i < read; i++) bytes.Add(buf[i]);
+                    byte[] chunk = new byte[ChunkBytes];
+                    int filled = 0;
+                    while (filled < ChunkBytes)
+                    {
+                        int r = resampler.Read(chunk.AsSpan(filled, ChunkBytes - filled));
+                        if (r <= 0) break;
+                        filled += r;
+                    }
+                    if (filled == 0) break;
+                    chunks.Add((chunk, filled));
+                    totalBytes += filled;
                 }
-                int sampleCount = (bytes.Count / 4) * 2; // always even (stereo L+R pairs)
+                int sampleCount = (int)((totalBytes / 4) * 2); // always even (stereo L+R pairs)
                 if (sampleCount >= 2)
                 {
                     short[] pcm = new short[sampleCount];
-                    Buffer.BlockCopy(bytes.ToArray(), 0, pcm, 0, sampleCount * 2);
+                    int dstByteOff = 0;
+                    int maxBytes = sampleCount * 2;
+                    foreach (var (data, len) in chunks)
+                    {
+                        int copyBytes = Math.Min(len, maxBytes - dstByteOff);
+                        if (copyBytes <= 0) break;
+                        Buffer.BlockCopy(data, 0, pcm, dstByteOff, copyBytes);
+                        dstByteOff += copyBytes;
+                    }
                     return pcm;
                 }
             }
@@ -337,31 +415,37 @@ namespace DecklinkSwitcher
                 if (sp.WaveFormat.SampleRate != 48000)
                     sp = new WdlResamplingSampleProvider(sp, 48000);
 
-                var pcm = new List<short>(48000 * 2 * 60);
                 int outCh = sp.WaveFormat.Channels;
                 float[] buf = new float[8192 - (8192 % Math.Max(2, outCh))];
+                var chunks = new List<(short[] Data, int Len)>(256);
+                int totalSamples = 0;
                 int read;
                 while ((read = sp.Read(buf.AsSpan())) > 0)
                 {
-                    if (outCh == 2)
+                    int framesInBuf = read / outCh;
+                    if (framesInBuf <= 0) continue;
+                    short[] chunk = new short[framesInBuf * 2];
+                    int ci = 0;
+                    for (int i = 0; i + outCh <= read; i += outCh)
                     {
-                        for (int i = 0; i + 1 < read; i += 2)
-                        {
-                            pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
-                            pcm.Add((short)Math.Clamp((int)(buf[i + 1] * 32767f), -32768, 32767));
-                        }
+                        chunk[ci++] = (short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767);
+                        chunk[ci++] = (short)Math.Clamp((int)(buf[i + 1] * 32767f), -32768, 32767);
                     }
-                    else
-                    {
-                        // Downmix multi-channel (e.g. 5.1) to stereo L/R
-                        for (int i = 0; i + outCh <= read; i += outCh)
-                        {
-                            pcm.Add((short)Math.Clamp((int)(buf[i] * 32767f), -32768, 32767));
-                            pcm.Add((short)Math.Clamp((int)(buf[i + 1] * 32767f), -32768, 32767));
-                        }
-                    }
+                    chunks.Add((chunk, ci));
+                    totalSamples += ci;
                 }
-                return pcm.Count >= 2 ? pcm.ToArray() : null;
+                if (totalSamples >= 2)
+                {
+                    short[] pcm = new short[totalSamples];
+                    int off = 0;
+                    foreach (var (data, len) in chunks)
+                    {
+                        Array.Copy(data, 0, pcm, off, len);
+                        off += len;
+                    }
+                    return pcm;
+                }
+                return null;
             }
             catch
             {
@@ -371,9 +455,26 @@ namespace DecklinkSwitcher
 
         private void LoadTrackLocked(int index)
         {
+            if (index < 0 || index >= _tracks.Count)
+            {
+                _currentPcm = null;
+                _cursor = 0;
+                return;
+            }
+
+            // Instant hit if this track was already preloaded in the background
+            if (_preloadedIndex == index && _preloadedPcm != null)
+            {
+                _currentPcm = _preloadedPcm;
+                _cursor = 0;
+                _preloadedIndex = -1;
+                _preloadedPcm = null;
+                PreloadNextTrackLocked();
+                return;
+            }
+
             _currentPcm = null;
             _cursor = 0;
-            if (index < 0 || index >= _tracks.Count) return;
             string path = _tracks[index];
             int gen = ++_loadGen;
             System.Threading.Tasks.Task.Run(() =>
@@ -384,8 +485,42 @@ namespace DecklinkSwitcher
                     if (_loadGen != gen) return;
                     _currentPcm = decoded;
                     _cursor = 0;
+                    PreloadNextTrackLocked();
                 }
                 OnStateChanged?.Invoke();
+            });
+        }
+
+        private void PreloadNextTrackLocked()
+        {
+            if (_tracks.Count <= 1)
+            {
+                _preloadedIndex = -1;
+                _preloadedPcm = null;
+                return;
+            }
+            int nextIdx = PickNextIndexLocked(respectLoop: true);
+            if (nextIdx < 0 || nextIdx >= _tracks.Count)
+            {
+                _preloadedIndex = -1;
+                _preloadedPcm = null;
+                return;
+            }
+            if (_preloadedIndex == nextIdx && _preloadedPcm != null) return;
+
+            string path = _tracks[nextIdx];
+            int gen = ++_preloadGen;
+            _preloadedIndex = nextIdx;
+            _preloadedPcm = null;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                short[]? decoded = DecodeTrackTo48kStereoPcm(path);
+                lock (_lock)
+                {
+                    if (_preloadGen != gen) return;
+                    if (_preloadedIndex == nextIdx)
+                        _preloadedPcm = decoded;
+                }
             });
         }
 
@@ -394,7 +529,8 @@ namespace DecklinkSwitcher
             bool notify = false;
             lock (_lock)
             {
-                if (!IsPlaying || _currentPcm == null || _currentPcm.Length < 2) return;
+                if (!IsPlaying && _xfadeRemainingFrames <= 0) return;
+                if ((_currentPcm == null || _currentPcm.Length < 2) && _xfadeRemainingFrames <= 0) return;
 
                 int frames = totalSamples / 2;
                 float vol = Math.Clamp(Volume, 0f, 1.5f);
@@ -413,22 +549,54 @@ namespace DecklinkSwitcher
                             {
                                 IsPlaying = false;
                                 _pauseAfterFadeOut = false;
+                                _xfadeOutPcm = null;
+                                _xfadeRemainingFrames = 0;
                                 notify = true;
                                 break;
                             }
                         }
                     }
 
-                    if (_cursor + 1 >= _currentPcm.Length)
+                    // Check for seamless auto-crossfade near track end (last 1.5s)
+                    if (IsPlaying && _currentPcm != null && _xfadeRemainingFrames <= 0)
+                    {
+                        int remFrames = (_currentPcm.Length - _cursor) / 2;
+                        if (remFrames <= AutoCrossfadeFrames && remFrames > 0)
+                        {
+                            if (_tracks.Count > 1 && _preloadedPcm != null && _preloadedIndex >= 0 && _preloadedIndex < _tracks.Count)
+                            {
+                                // Seamless crossfade into preloaded next track
+                                _xfadeOutPcm = _currentPcm;
+                                _xfadeOutCursor = _cursor;
+                                _xfadeTotalFrames = remFrames;
+                                _xfadeRemainingFrames = remFrames;
+
+                                _currentIndex = _preloadedIndex;
+                                _currentPcm = _preloadedPcm;
+                                _cursor = 0;
+                                _preloadedIndex = -1;
+                                _preloadedPcm = null;
+                                PreloadNextTrackLocked();
+                                notify = true;
+                            }
+                            else if (_tracks.Count == 1 && Loop && _currentPcm.Length > AutoCrossfadeFrames * 4)
+                            {
+                                // Smooth single-track loop crossfade (no abrupt restart click)
+                                _xfadeOutPcm = _currentPcm;
+                                _xfadeOutCursor = _cursor;
+                                _xfadeTotalFrames = remFrames;
+                                _xfadeRemainingFrames = remFrames;
+                                _cursor = 0;
+                            }
+                        }
+                    }
+
+                    if (IsPlaying && _currentPcm != null && _cursor + 1 >= _currentPcm.Length)
                     {
                         if (_tracks.Count > 1)
                         {
-                            int next = Shuffle ? _rng.Next(_tracks.Count) : (_currentIndex + 1);
-                            if (next >= _tracks.Count)
-                            {
-                                if (!Loop) { IsPlaying = false; notify = true; break; }
-                                next = 0;
-                            }
+                            int next = PickNextIndexLocked(respectLoop: true);
+                            if (next < 0) { IsPlaying = false; notify = true; break; }
                             _currentIndex = next;
                             LoadTrackLocked(next);
                             notify = true;
@@ -449,12 +617,38 @@ namespace DecklinkSwitcher
                     float duck = AutoDuckUnderMic ? (duckStart + (duckEnd - duckStart) * (f / (float)Math.Max(1, frames))) : 1.0f;
                     float g = vol * _fadeGain * duck;
                     int dstIdx = f * 2;
-                    destination[dstIdx] += (int)(_currentPcm[_cursor++] * g);
-                    destination[dstIdx + 1] += (int)(_currentPcm[_cursor++] * g);
+
+                    float sampleL = 0f, sampleR = 0f;
+                    if (_xfadeRemainingFrames > 0 && _xfadeOutPcm != null && _xfadeOutCursor + 1 < _xfadeOutPcm.Length)
+                    {
+                        float outRatio = _xfadeRemainingFrames / (float)Math.Max(1, _xfadeTotalFrames);
+                        float inRatio = 1.0f - outRatio;
+                        sampleL += _xfadeOutPcm[_xfadeOutCursor++] * outRatio;
+                        sampleR += _xfadeOutPcm[_xfadeOutCursor++] * outRatio;
+                        if (IsPlaying && _currentPcm != null && _cursor + 1 < _currentPcm.Length)
+                        {
+                            sampleL += _currentPcm[_cursor++] * inRatio;
+                            sampleR += _currentPcm[_cursor++] * inRatio;
+                        }
+                        _xfadeRemainingFrames--;
+                        if (_xfadeRemainingFrames <= 0)
+                            _xfadeOutPcm = null;
+                    }
+                    else if (IsPlaying && _currentPcm != null && _cursor + 1 < _currentPcm.Length)
+                    {
+                        sampleL = _currentPcm[_cursor++];
+                        sampleR = _currentPcm[_cursor++];
+                    }
+
+                    destination[dstIdx] += (int)(sampleL * g);
+                    destination[dstIdx + 1] += (int)(sampleR * g);
                 }
             }
 
-            if (notify) OnStateChanged?.Invoke();
+            if (notify)
+            {
+                System.Threading.Tasks.Task.Run(() => OnStateChanged?.Invoke());
+            }
         }
 
         public void Dispose()
@@ -464,6 +658,9 @@ namespace DecklinkSwitcher
             {
                 IsPlaying = false;
                 _currentPcm = null;
+                _preloadedPcm = null;
+                _xfadeOutPcm = null;
+                _xfadeRemainingFrames = 0;
                 _cursor = 0;
             }
         }
