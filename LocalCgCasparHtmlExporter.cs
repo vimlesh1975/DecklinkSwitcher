@@ -173,6 +173,7 @@ namespace DecklinkSwitcher
                     animDelayMs = Math.Max(0, el.AnimationDelayMs),
                     loopSec = Math.Max(0, el.LoopIntervalSec),
                     rollerStatic = el.StayStaticOnRoller,
+                    stepIndex = page.IsMultiPage ? el.StepIndex : -1,
                     keyframes = kfs
                 });
             }
@@ -181,6 +182,8 @@ namespace DecklinkSwitcher
             {
                 name = page.Name,
                 pageType = page.PageType ?? "Standard",
+                isMultiPage = page.IsMultiPage,
+                multiPageStepCount = page.IsMultiPage ? Math.Clamp(page.MultiPageStepCount, 2, 10) : 1,
                 hasTimeline = page.HasTimeline,
                 timelineDurationMs = Math.Max(250, page.TimelineDurationMs),
                 timelineHoldMs = Math.Max(0, page.TimelineHoldMs),
@@ -286,6 +289,9 @@ namespace DecklinkSwitcher
   let lastRollerDistPx = 0;
   let rollerStopBaseDistPx = 0;
   let slideStep = 0;
+  let activeMultiStep = 0;
+  let prevMultiStep = -1;
+  let stepChangeMs = 0;
   let rafId = 0;
   let timerStartEpochMs = performance.now();
 
@@ -824,13 +830,41 @@ namespace DecklinkSwitcher
       return;
     }
 
-    // Standard per-element / page animation
+    // Standard per-element / page animation (with Multi-Page step support)
     stage.style.opacity = "1";
     let allOutDone = (state === "out");
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i], el = n.el;
       const dur = Math.max(150, el.animDurMs || CFG.animDurMs || 450);
       const delay = state === "in" ? (el.animDelayMs || 0) : 0;
+
+      if (CFG.isMultiPage && typeof el.stepIndex === "number" && el.stepIndex >= 0) {
+        if (state === "out") {
+          if (el.stepIndex !== activeMultiStep) {
+            applyStandardAnim(n, "None", 0, true);
+            continue;
+          }
+        } else if (el.stepIndex !== activeMultiStep) {
+          if (el.stepIndex === prevMultiStep && prevMultiStep !== activeMultiStep && stepChangeMs > 0) {
+            const outElapsed = Math.max(0, nowMs - stepChangeMs);
+            const rawOutT = Math.max(0, Math.min(1, outElapsed / dur));
+            const outP = 1 - ease(rawOutT, el.easing || CFG.easing);
+            applyStandardAnim(n, el.animOut, outP, false);
+          } else {
+            applyStandardAnim(n, "None", 0, true);
+          }
+          continue;
+        } else if (stepChangeMs > startTimeMs) {
+          const stepElapsed = Math.max(0, nowMs - stepChangeMs);
+          const stepHidden = stepElapsed < delay;
+          const stepLocal = Math.max(0, stepElapsed - delay);
+          const rawInT = Math.max(0, Math.min(1, stepLocal / dur));
+          const inP = el.animIn === "None" ? (stepHidden ? 0 : 1) : ease(rawInT, el.easing || CFG.easing);
+          applyStandardAnim(n, el.animIn, inP, stepHidden);
+          continue;
+        }
+      }
+
       const hiddenByDelay = (state === "in" && elapsedMs < delay);
       const localElapsed = Math.max(0, elapsedMs - delay);
 
@@ -944,6 +978,9 @@ namespace DecklinkSwitcher
     timerStartEpochMs = performance.now();
     lastRollerDistPx = 0;
     rollerStopBaseDistPx = 0;
+    activeMultiStep = 0;
+    prevMultiStep = -1;
+    stepChangeMs = 0;
     state = "in";
     startTimeMs = performance.now();
     rafId = requestAnimationFrame(renderFrame);
@@ -959,6 +996,12 @@ namespace DecklinkSwitcher
   };
 
   window.next = function () {
+    if (CFG.isMultiPage && CFG.multiPageStepCount > 1) {
+      prevMultiStep = activeMultiStep;
+      activeMultiStep = (activeMultiStep + 1) % CFG.multiPageStepCount;
+      stepChangeMs = performance.now();
+      return;
+    }
     slideStep++;
     applyUpdatedFields();
   };

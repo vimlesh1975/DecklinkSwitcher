@@ -139,6 +139,9 @@ namespace DecklinkSwitcher
         public double LoopIntervalSec { get; set; } = 0; // 0 = no loop, >0 = animate out & back in every N seconds
         public bool StayStaticOnRoller { get; set; } = false; // on Roller pages, keep this element pinned instead of scrolling
 
+        // Multi-Page step assignment: -1 = Shared (visible on all steps), 0..N-1 = specific step
+        public int StepIndex { get; set; } = -1;
+
         // Optional keyframe timeline (empty = standard In/Out animation workflow untouched)
         public List<CgKeyframe> Keyframes { get; set; } = new();
         public bool HasKeyframes => Keyframes != null && Keyframes.Count > 0;
@@ -231,7 +234,10 @@ namespace DecklinkSwitcher
 
         public string Id { get; set; } = Guid.NewGuid().ToString("N").Substring(0, 8);
         public string Name { get; set; } = "Untitled CG";
-        public string PageType { get; set; } = "Standard"; // "Standard", "Roller", "Crawl"
+        public string PageType { get; set; } = "Standard"; // "Standard", "Roller", "Crawl", "MultiPage"
+        public int MultiPageStepCount { get; set; } = 3; // 2..10 steps when PageType == "MultiPage"
+        public int ActiveStepIndex { get; set; } = 0; // 0-based active step when PageType == "MultiPage"
+        public List<string> StepNames { get; set; } = new();
         public double RollerSpeedPxPerSec { get; set; } = 90; // 20..400 px/sec
         public int RollerHeightPx { get; set; } = 2160; // 1080..12000 px tall canvas for Roller pages
         public int CrawlWidthPx { get; set; } = 3840; // 1920..16000 px wide canvas for Crawl pages
@@ -253,16 +259,23 @@ namespace DecklinkSwitcher
 
         public bool IsRoller => string.Equals(PageType, "Roller", StringComparison.OrdinalIgnoreCase);
         public bool IsCrawl => string.Equals(PageType, "Crawl", StringComparison.OrdinalIgnoreCase);
+        public bool IsMultiPage => string.Equals(PageType, "MultiPage", StringComparison.OrdinalIgnoreCase);
         public bool IsScrollingPage => IsRoller || IsCrawl;
+        public string GetStepLabel(int stepIdx)
+        {
+            if (StepNames != null && stepIdx >= 0 && stepIdx < StepNames.Count && !string.IsNullOrWhiteSpace(StepNames[stepIdx]))
+                return StepNames[stepIdx];
+            return $"Step {stepIdx + 1}";
+        }
         public bool HasLiveClock => Elements.Any(e => e.Visible && (
             string.Equals(e.Kind, "Clock", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(e.Kind, "Timer", StringComparison.OrdinalIgnoreCase)));
-        public bool HasPerElementAnimation => !IsScrollingPage && Elements.Any(e => e.Visible && (
+        public bool HasPerElementAnimation => IsMultiPage || (!IsScrollingPage && Elements.Any(e => e.Visible && (
             (!string.IsNullOrWhiteSpace(e.AnimationType) && !string.Equals(e.AnimationType, "Page", StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(e.AnimationOutType) && !string.Equals(e.AnimationOutType, "Same", StringComparison.OrdinalIgnoreCase))
             || (!string.IsNullOrWhiteSpace(e.EasingType) && !string.Equals(e.EasingType, "Page", StringComparison.OrdinalIgnoreCase))
             || e.AnimationDelayMs > 0
-            || e.LoopIntervalSec > 0.1));
+            || e.LoopIntervalSec > 0.1)));
 
         public bool HasAnimatedGif => Elements.Any(e =>
             e.Visible &&
@@ -276,6 +289,9 @@ namespace DecklinkSwitcher
             Id = Guid.NewGuid().ToString("N").Substring(0, 8),
             Name = newName ?? (Name + " Copy"),
             PageType = PageType,
+            MultiPageStepCount = MultiPageStepCount,
+            ActiveStepIndex = ActiveStepIndex,
+            StepNames = StepNames != null ? new List<string>(StepNames) : new List<string>(),
             RollerSpeedPxPerSec = RollerSpeedPxPerSec,
             RollerHeightPx = RollerHeightPx,
             CrawlWidthPx = CrawlWidthPx,

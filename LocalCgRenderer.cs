@@ -41,6 +41,15 @@ namespace DecklinkSwitcher
             }
         }
 
+        public static bool IsElementVisibleForActiveStep(CgPage page, CgElement el)
+        {
+            if (page == null || !page.IsMultiPage) return true;
+            if (el.StepIndex < 0) return true;
+            int stepCount = Math.Clamp(page.MultiPageStepCount, 2, 10);
+            int active = Math.Clamp(page.ActiveStepIndex, 0, stepCount - 1);
+            return el.StepIndex == active;
+        }
+
         public static Bitmap RenderPage1080(CgPage page)
         {
             var bmp = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -53,6 +62,7 @@ namespace DecklinkSwitcher
             foreach (var el in page.Elements)
             {
                 if (!el.Visible) continue;
+                if (!IsElementVisibleForActiveStep(page, el)) continue;
                 string? firstSlide = string.Equals(el.Kind, "Text", StringComparison.OrdinalIgnoreCase)
                     ? LocalCgDataBinder.ResolveText(page, el.GetTextSlides()[0])
                     : null;

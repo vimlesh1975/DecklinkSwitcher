@@ -106,6 +106,7 @@ namespace DecklinkSwitcher
             public int AnimationDurationMs = 450;
             public int AnimationDelayMs = 0;
             public double LoopIntervalSec = 0;
+            public int StepIndex = -1; // -1 = Shared (all steps), 0..N-1 = specific step in MultiPage
             public string LastRenderSignature = "";
             public CgKeyframe[]? Keyframes;
             public double BaseX;
@@ -114,6 +115,9 @@ namespace DecklinkSwitcher
             public double BaseH = 100.0;
             public double BaseRotationDeg = 0.0;
             public double BaseOpacity = 1.0;
+
+            public bool IsAnimatingIn(LocalCgLiveLayer parent) =>
+                parent.TargetOn && !(parent.IsMultiPage && StepIndex >= 0 && StepIndex != parent.ActiveStepIndex);
 
             public string GetEffectiveAnim(bool targetOn)
             {
@@ -149,6 +153,46 @@ namespace DecklinkSwitcher
                 double durSec = durMs / 1000.0;
                 double delaySec = Math.Clamp(AnimationDelayMs, 0, 5000) / 1000.0;
                 long start = Interlocked.Read(ref parent.AnimStartTicks);
+
+                // Multi-Page step routing: Shared elements (StepIndex < 0) stay solid across step switches;
+                // active step elements animate IN on step change; previous step elements animate OUT cleanly.
+                if (parent.IsMultiPage && StepIndex >= 0)
+                {
+                    int activeStep = parent.ActiveStepIndex;
+                    int prevStep = parent.PrevStepIndex;
+                    if (!targetOn)
+                    {
+                        if (StepIndex != activeStep) return (0.0, gifIdx);
+                    }
+                    else if (StepIndex != activeStep)
+                    {
+                        if (StepIndex == prevStep && prevStep != activeStep)
+                        {
+                            long stepStart = Interlocked.Read(ref parent.StepChangeTicks);
+                            string outAnim = GetEffectiveAnim(false);
+                            if (stepStart == 0 || string.Equals(outAnim, "None", StringComparison.OrdinalIgnoreCase))
+                                return (0.0, gifIdx);
+                            double outElapsedMs = (nowTicks - stepStart) * 1000.0 / Stopwatch.Frequency;
+                            double outT = Math.Clamp(outElapsedMs / durMs, 0.0, 1.0);
+                            double outEased = EvaluateEasing(outT, EasingType);
+                            return (Math.Clamp(1.0 - outEased, 0.0, 1.0), gifIdx);
+                        }
+                        return (0.0, gifIdx);
+                    }
+                    else
+                    {
+                        long stepStart = Interlocked.Read(ref parent.StepChangeTicks);
+                        if (stepStart > start)
+                        {
+                            double stepElapsedSec = (nowTicks - stepStart) / (double)Stopwatch.Frequency;
+                            double stepDelayed = stepElapsedSec - delaySec;
+                            if (stepDelayed <= 0.0) return (0.0, gifIdx);
+                            if (string.Equals(anim, "None", StringComparison.OrdinalIgnoreCase)) return (1.0, gifIdx);
+                            double stepT = Math.Clamp(stepDelayed / durSec, 0.0, 1.0);
+                            return (Math.Clamp(EvaluateEasing(stepT, EasingType), 0.0, 1.0), gifIdx);
+                        }
+                    }
+                }
 
                 if (!targetOn)
                 {
@@ -236,6 +280,10 @@ namespace DecklinkSwitcher
             public double TimelineLastInMs;
             public volatile bool IsRoller;
             public volatile bool IsCrawl;
+            public volatile bool IsMultiPage;
+            public volatile int ActiveStepIndex;
+            public volatile int PrevStepIndex = -1;
+            public long StepChangeTicks;
             public double RollerSpeedPxPerSec = 90.0;
             public volatile bool RollerLoop;
             public volatile bool RollerPaused;
@@ -617,6 +665,8 @@ namespace DecklinkSwitcher
             layer.EasingType = pageEasing;
             layer.AnimationDurationMs = pageDurMs;
             layer.HasLiveClock = page.HasLiveClock;
+            layer.IsMultiPage = page.IsMultiPage;
+            layer.ActiveStepIndex = page.IsMultiPage ? Math.Clamp(page.ActiveStepIndex, 0, Math.Max(0, Math.Clamp(page.MultiPageStepCount, 2, 10) - 1)) : 0;
 
             if (page.IsRoller || page.IsCrawl)
             {
@@ -767,6 +817,7 @@ namespace DecklinkSwitcher
                             AnimationDurationMs = resolvedDur,
                             AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                             LoopIntervalSec = loopSec,
+                            StepIndex = el.StepIndex,
                             LastRenderSignature = ComputeElementDataSignature(page, el),
                             Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                             BaseX = el.X,
@@ -811,6 +862,7 @@ namespace DecklinkSwitcher
                             AnimationDurationMs = resolvedDur,
                             AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                             LoopIntervalSec = loopSec,
+                            StepIndex = el.StepIndex,
                             LastRenderSignature = ComputeElementDataSignature(page, el),
                             Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                             BaseX = el.X,
@@ -861,6 +913,7 @@ namespace DecklinkSwitcher
                         AnimationDurationMs = resolvedDur,
                         AnimationDelayMs = Math.Clamp(el.AnimationDelayMs, 0, 5000),
                         LoopIntervalSec = loopSec,
+                        StepIndex = el.StepIndex,
                         LastRenderSignature = ComputeElementDataSignature(page, el),
                         Keyframes = el.HasKeyframes ? el.Keyframes.Select(k => k.Clone()).ToArray() : null,
                         BaseX = el.X,
@@ -1327,7 +1380,8 @@ namespace DecklinkSwitcher
                             var el = elems[i];
                             var eImg = (System.Windows.Controls.Image)canvas.Children[i];
                             var (p, slideIdx) = el.Evaluate(layer, now);
-                            if ((layer.TargetOn && (p < 0.999 || el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)) || (!layer.TargetOn && p > 0.001))
+                            bool elGoingIn = el.IsAnimatingIn(layer);
+                            if ((elGoingIn && (p < 0.999 || el.LoopIntervalSec >= 1.0 || el.GifFrameDelaysMs != null)) || (!elGoingIn && p > 0.001))
                                 anyAnimating = true;
                             if (p <= 0.001)
                             {
@@ -1344,7 +1398,7 @@ namespace DecklinkSwitcher
                             eImg.Visibility = Visibility.Visible;
                             double sx = Math.Min(110.0, cw * 0.6 + 20.0);
                             double sy = Math.Min(70.0, ch * 0.6 + 16.0);
-                            ApplyWpfElementAnim(eImg, el.GetEffectiveAnim(layer.TargetOn), p, baseOp, cw, ch, sx, sy);
+                            ApplyWpfElementAnim(eImg, el.GetEffectiveAnim(elGoingIn), p, baseOp, cw, ch, sx, sy);
                         }
                     }
                 }
@@ -1807,7 +1861,7 @@ namespace DecklinkSwitcher
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
                     double pPrev = (layer.TimelineMotionBlur && p > 0.001 && p < 0.999) ? el.Evaluate(layer, now - shutterTicks).Progress : p;
-                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op, pPrev);
+                    BlendRegionAnimatedUyvy(uyvyBuffer, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(el.IsAnimatingIn(layer)), p, op, pPrev);
                 }
                 return;
             }
@@ -2074,7 +2128,7 @@ namespace DecklinkSwitcher
                     var cg = el.SlideOverlays[Math.Clamp(slideIdx, 0, el.SlideOverlays.Length - 1)];
                     if (cg == null || cg.Width <= 0 || cg.Height <= 0) continue;
                     double pPrev = (layer.TimelineMotionBlur && p > 0.001 && p < 0.999) ? el.Evaluate(layer, now - shutterTicks).Progress : p;
-                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(layer.TargetOn), p, op, pPrev);
+                    BlendRegionAnimatedBgra(bgraPtr, cg, el.OriginX, el.OriginY, el.GetEffectiveAnim(el.IsAnimatingIn(layer)), p, op, pPrev);
                 }
                 return;
             }
@@ -2614,6 +2668,47 @@ namespace DecklinkSwitcher
                 else
                 {
                     BdrLocalCgRollerControls.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            // Multi-Page step controls (only shown when selected page is a Multi-Page)
+            if (BdrLocalCgMultiPageControls != null && PnlLocalCgStepButtons != null && TxtLocalCgMultiPagePos != null)
+            {
+                if (page != null && page.IsMultiPage)
+                {
+                    int stepCount = Math.Clamp(page.MultiPageStepCount, 2, 10);
+                    int activeStep = Math.Clamp(page.ActiveStepIndex, 0, stepCount - 1);
+                    BdrLocalCgMultiPageControls.Visibility = Visibility.Visible;
+                    TxtLocalCgMultiPagePos.Text = $"{page.GetStepLabel(activeStep)} ({activeStep + 1} / {stepCount})";
+                    PnlLocalCgStepButtons.Children.Clear();
+                    for (int s = 0; s < stepCount; s++)
+                    {
+                        int stepIdx = s;
+                        bool isCur = stepIdx == activeStep;
+                        var btn = new System.Windows.Controls.Button
+                        {
+                            Content = (stepIdx + 1).ToString(),
+                            MinWidth = 24,
+                            Height = 22,
+                            Padding = new Thickness(5, 0, 5, 0),
+                            Margin = new Thickness(2, 1, 2, 1),
+                            FontSize = 10.5,
+                            FontWeight = isCur ? FontWeights.Black : FontWeights.SemiBold,
+                            Background = new System.Windows.Media.SolidColorBrush(isCur
+                                ? System.Windows.Media.Color.FromRgb(22, 163, 74)
+                                : System.Windows.Media.Color.FromRgb(30, 41, 59)),
+                            Foreground = System.Windows.Media.Brushes.White,
+                            BorderThickness = new Thickness(0),
+                            Cursor = System.Windows.Input.Cursors.Hand,
+                            ToolTip = $"Switch to {page.GetStepLabel(stepIdx)}"
+                        };
+                        btn.Click += (_, __) => SetLocalCgMultiPageStep(page, stepIdx);
+                        PnlLocalCgStepButtons.Children.Add(btn);
+                    }
+                }
+                else
+                {
+                    BdrLocalCgMultiPageControls.Visibility = Visibility.Collapsed;
                 }
             }
 
@@ -3287,6 +3382,58 @@ namespace DecklinkSwitcher
                 RefreshLocalCgOnAirUi();
                 StartLocalCgPreviewAnimTimer();
             }
+        }
+
+        internal void SetLocalCgMultiPageStep(CgPage page, int targetStep)
+        {
+            if (page == null || !page.IsMultiPage) return;
+            int stepCount = Math.Clamp(page.MultiPageStepCount, 2, 10);
+            int nextStep = Math.Clamp(targetStep, 0, stepCount - 1);
+            int oldStep = Math.Clamp(page.ActiveStepIndex, 0, stepCount - 1);
+            if (nextStep == oldStep) return;
+
+            page.ActiveStepIndex = nextStep;
+            if (_localCgLayersById.TryGetValue(page.Id, out var layer))
+            {
+                layer.PrevStepIndex = oldStep;
+                layer.ActiveStepIndex = nextStep;
+                Interlocked.Exchange(ref layer.StepChangeTicks, Stopwatch.GetTimestamp());
+                if (layer.TargetOn)
+                {
+                    if (_localCgPreviewAnimTimer == null)
+                    {
+                        _localCgPreviewAnimTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+                        _localCgPreviewAnimTimer.Tick += (_, __) => UpdateLocalCgPreviewVisual();
+                    }
+                    if (!_localCgPreviewAnimTimer.IsEnabled)
+                        _localCgPreviewAnimTimer.Start();
+                    UpdateLocalCgPreviewVisual();
+                }
+            }
+            LocalCgStore.SavePages(_localCgPages);
+            RefreshLocalCgQuickTextAndDataUi(page);
+            RenderPvwDskOverlayPreview();
+            Log($"Local CG Multi-Page '{page.Name}' -> {page.GetStepLabel(nextStep)} ({nextStep + 1}/{stepCount})");
+        }
+
+        private void BtnLocalCgMultiPagePrev_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (!page.IsMultiPage) return;
+            int stepCount = Math.Clamp(page.MultiPageStepCount, 2, 10);
+            int prev = Math.Max(0, page.ActiveStepIndex - 1);
+            SetLocalCgMultiPageStep(page, prev);
+        }
+
+        private void BtnLocalCgMultiPageNext_Click(object sender, RoutedEventArgs e)
+        {
+            if (_localCgPages.Count == 0) return;
+            var page = _localCgPages[Math.Clamp(_activeLocalCgPageIndex, 0, _localCgPages.Count - 1)];
+            if (!page.IsMultiPage) return;
+            int stepCount = Math.Clamp(page.MultiPageStepCount, 2, 10);
+            int next = Math.Min(stepCount - 1, page.ActiveStepIndex + 1);
+            SetLocalCgMultiPageStep(page, next);
         }
 
         private void BtnLocalCgRollerPause_Click(object sender, RoutedEventArgs e)
@@ -8851,6 +8998,7 @@ namespace DecklinkSwitcher
                                 {
                                     foreach (var el in elems)
                                     {
+                                        if (layer.IsMultiPage && el.StepIndex >= 0 && el.StepIndex != layer.ActiveStepIndex) continue;
                                         if (el.SlideOverlays == null || el.SlideOverlays.Length == 0) continue;
                                         var ov = el.SlideOverlays[0];
                                         if (ov != null && ov.Width > 0 && ov.Height > 0)

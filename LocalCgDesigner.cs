@@ -43,6 +43,8 @@ namespace DecklinkSwitcher
         private readonly TextBox _txtAnimMs;
         private readonly StackPanel _pnlStandardAnim;
         private readonly StackPanel _pnlRollerControls;
+        private readonly StackPanel _pnlMultiPageControls;
+        private readonly StackPanel _pnlMultiPageStepTabs;
         private readonly TextBox _txtRollerSpeed;
         private readonly StackPanel _pnlRollerHeightBox;
         private readonly TextBox _txtRollerHeight;
@@ -236,6 +238,7 @@ namespace DecklinkSwitcher
             topBar.Children.Add(btnNewPage);
             topBar.Children.Add(Btn("+ New Roller", 14, 116, 144, (_, __) => CreateNewRollerPage(), "Create a new vertical scrolling End Credits Roller page"));
             topBar.Children.Add(Btn("+ New Crawl", 124, 58, 237, (_, __) => CreateNewCrawlPage(), "Create a new horizontal scrolling End Credits Crawl page"));
+            topBar.Children.Add(Btn("+ New Multi-Page", 3, 105, 161, (_, __) => CreateNewMultiPage(), "Create a Multi-Page CG with shared persistent background + numbered reveal steps (Step 1, Step 2, Step 3...)"));
             topBar.Children.Add(Btn("⧉ Duplicate", 51, 65, 85, (_, __) => DuplicatePage(), "Duplicate the current CG page"));
             topBar.Children.Add(Btn("⭐ Save Template", 180, 83, 9, (_, __) => SaveCurrentPageAsTemplate(), "Save the current page as a reusable template (available in '+ New Page ▾ → My Templates' across all shows)"));
             topBar.Children.Add(Btn("✕ Delete", 127, 29, 29, (_, __) => DeletePage(), "Delete the current CG page"));
@@ -257,10 +260,11 @@ namespace DecklinkSwitcher
             topBar.Children.Add(_btnRedo);
 
             topBar.Children.Add(new TextBlock { Text = "Type:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 4), FontWeight = FontWeights.SemiBold, FontSize = 11, Foreground = System.Windows.Media.Brushes.LightGray });
-            _cmbPageType = new ComboBox { Width = 88, Height = 28, Margin = new Thickness(0, 0, 5, 4), FontSize = 11, ToolTip = "Standard = static/animated page, Roller = vertical credits, Crawl = horizontal scrolling credits" };
+            _cmbPageType = new ComboBox { Width = 96, Height = 28, Margin = new Thickness(0, 0, 5, 4), FontSize = 11, ToolTip = "Standard = static/animated page, Roller = vertical credits, Crawl = horizontal credits, MultiPage = multi-step reveals" };
             _cmbPageType.Items.Add("Standard");
             _cmbPageType.Items.Add("Roller");
             _cmbPageType.Items.Add("Crawl");
+            _cmbPageType.Items.Add("MultiPage");
             _cmbPageType.SelectionChanged += (_, __) =>
             {
                 if (_updatingUi || _cmbPageType.SelectedItem == null) return;
@@ -375,6 +379,16 @@ namespace DecklinkSwitcher
             _pnlRollerControls.Children.Add(_btnRollerRestart);
 
             topBar.Children.Add(_pnlRollerControls);
+
+            _pnlMultiPageControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            _pnlMultiPageControls.Children.Add(new TextBlock { Text = "Steps:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 4), FontWeight = FontWeights.Bold, FontSize = 11, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)) });
+            _pnlMultiPageControls.Children.Add(Btn("◀", 30, 64, 175, (_, __) => SwitchMultiPageStep(CurrentPage.ActiveStepIndex - 1), "Previous Step"));
+            _pnlMultiPageStepTabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _pnlMultiPageControls.Children.Add(_pnlMultiPageStepTabs);
+            _pnlMultiPageControls.Children.Add(Btn("▶", 30, 64, 175, (_, __) => SwitchMultiPageStep(CurrentPage.ActiveStepIndex + 1), "Next Step"));
+            _pnlMultiPageControls.Children.Add(Btn("+ Step", 22, 163, 74, (_, __) => AddMultiPageStep(), "Add a new step (up to 10)"));
+            _pnlMultiPageControls.Children.Add(Btn("- Step", 127, 29, 29, (_, __) => RemoveMultiPageStep(), "Remove the last step (minimum 2)"));
+            topBar.Children.Add(_pnlMultiPageControls);
 
             topBar.Children.Add(Btn("▶ Test", 22, 101, 52, (_, __) => RunTestAnimation(), "Preview page entrance/exit or roller animation on the canvas"));
 
@@ -895,17 +909,20 @@ namespace DecklinkSwitcher
                     _ => "T"
                 };
                 string pin = (CurrentPage.IsScrollingPage && el.StayStaticOnRoller) ? "  📌" : "";
+                string stepTag = CurrentPage.IsMultiPage ? (el.StepIndex < 0 ? "  [ALL]" : $"  [S{el.StepIndex + 1}]") : "";
                 string grp = string.IsNullOrWhiteSpace(el.GroupId) ? "" : "  ⊞";
                 string vis = el.Visible ? "" : " (hidden)";
+                bool activeInStep = LocalCgRenderer.IsElementVisibleForActiveStep(CurrentPage, el);
                 _lstLayers.Items.Add(new ListBoxItem
                 {
-                    Content = $"{icon}  {el.Name}{grp}{pin}{vis}",
+                    Content = $"{icon}  {el.Name}{stepTag}{grp}{pin}{vis}",
                     Tag = i,
+                    Opacity = activeInStep ? 1.0 : 0.45,
                     IsSelected = _selectedIndices.Contains(i)
                 });
             }
             if (_cmbPageType != null)
-                _cmbPageType.SelectedItem = CurrentPage.IsRoller ? "Roller" : CurrentPage.IsCrawl ? "Crawl" : "Standard";
+                _cmbPageType.SelectedItem = CurrentPage.IsRoller ? "Roller" : CurrentPage.IsCrawl ? "Crawl" : CurrentPage.IsMultiPage ? "MultiPage" : "Standard";
             if (_txtRollerSpeed != null)
                 _txtRollerSpeed.Text = ((int)Math.Round(Math.Clamp(CurrentPage.RollerSpeedPxPerSec > 0 ? CurrentPage.RollerSpeedPxPerSec : 90, 20, 400))).ToString();
             if (_txtRollerHeight != null)
@@ -1226,11 +1243,92 @@ namespace DecklinkSwitcher
         private void SyncPageTypeControls()
         {
             bool scrolling = CurrentPage.IsScrollingPage;
+            bool multi = CurrentPage.IsMultiPage;
             if (_pnlStandardAnim != null) _pnlStandardAnim.Visibility = scrolling ? Visibility.Collapsed : Visibility.Visible;
             if (_pnlRollerControls != null) _pnlRollerControls.Visibility = scrolling ? Visibility.Visible : Visibility.Collapsed;
             if (_pnlRollerHeightBox != null) _pnlRollerHeightBox.Visibility = CurrentPage.IsRoller ? Visibility.Visible : Visibility.Collapsed;
             if (_pnlCrawlWidthBox != null) _pnlCrawlWidthBox.Visibility = CurrentPage.IsCrawl ? Visibility.Visible : Visibility.Collapsed;
+            if (_pnlMultiPageControls != null)
+            {
+                _pnlMultiPageControls.Visibility = multi ? Visibility.Visible : Visibility.Collapsed;
+                if (multi && _pnlMultiPageStepTabs != null)
+                {
+                    int stepCount = Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10);
+                    int active = Math.Clamp(CurrentPage.ActiveStepIndex, 0, stepCount - 1);
+                    CurrentPage.MultiPageStepCount = stepCount;
+                    CurrentPage.ActiveStepIndex = active;
+                    _pnlMultiPageStepTabs.Children.Clear();
+                    for (int s = 0; s < stepCount; s++)
+                    {
+                        int stepIdx = s;
+                        bool isCur = stepIdx == active;
+                        var b = new Button
+                        {
+                            Content = $"{stepIdx + 1}",
+                            MinWidth = 26,
+                            Height = 28,
+                            Padding = new Thickness(6, 0, 6, 0),
+                            Margin = new Thickness(0, 0, 3, 4),
+                            FontSize = 11,
+                            FontWeight = isCur ? FontWeights.Black : FontWeights.SemiBold,
+                            Background = new SolidColorBrush(isCur ? System.Windows.Media.Color.FromRgb(22, 163, 74) : System.Windows.Media.Color.FromRgb(51, 65, 85)),
+                            Foreground = System.Windows.Media.Brushes.White,
+                            BorderThickness = new Thickness(0),
+                            Cursor = Cursors.Hand,
+                            ToolTip = $"Edit {CurrentPage.GetStepLabel(stepIdx)}"
+                        };
+                        b.Click += (_, __) => SwitchMultiPageStep(stepIdx);
+                        _pnlMultiPageStepTabs.Children.Add(b);
+                    }
+                }
+            }
             UpdateCanvasDimensions();
+        }
+
+        private void SwitchMultiPageStep(int targetStep)
+        {
+            if (!CurrentPage.IsMultiPage) return;
+            int stepCount = Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10);
+            int next = Math.Clamp(targetStep, 0, stepCount - 1);
+            if (next == CurrentPage.ActiveStepIndex) return;
+            CurrentPage.ActiveStepIndex = next;
+            _selectedIndices.Clear();
+            _selectedElementIdx = -1;
+            for (int i = CurrentPage.Elements.Count - 1; i >= 0; i--)
+            {
+                if (LocalCgRenderer.IsElementVisibleForActiveStep(CurrentPage, CurrentPage.Elements[i]))
+                {
+                    _selectedElementIdx = i;
+                    _selectedIndices.Add(i);
+                    break;
+                }
+            }
+            RefreshAll(true);
+        }
+
+        private void AddMultiPageStep()
+        {
+            if (!CurrentPage.IsMultiPage) return;
+            int stepCount = Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10);
+            if (stepCount >= 10) return;
+            CurrentPage.MultiPageStepCount = stepCount + 1;
+            CurrentPage.ActiveStepIndex = stepCount;
+            RefreshAll(true);
+        }
+
+        private void RemoveMultiPageStep()
+        {
+            if (!CurrentPage.IsMultiPage) return;
+            int stepCount = Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10);
+            if (stepCount <= 2) return;
+            int removedIdx = stepCount - 1;
+            foreach (var el in CurrentPage.Elements)
+            {
+                if (el.StepIndex >= removedIdx) el.StepIndex = removedIdx - 1;
+            }
+            CurrentPage.MultiPageStepCount = stepCount - 1;
+            CurrentPage.ActiveStepIndex = Math.Clamp(CurrentPage.ActiveStepIndex, 0, CurrentPage.MultiPageStepCount - 1);
+            RefreshAll(true);
         }
 
         private void StopTestAnimIfRunning()
@@ -2214,6 +2312,7 @@ namespace DecklinkSwitcher
                 {
                     var el = CurrentPage.Elements[i];
                     if (!el.Visible) continue;
+                    if (!LocalCgRenderer.IsElementVisibleForActiveStep(CurrentPage, el)) continue;
                     var (ex, ey, ew, eh, erot, eop) = GetDisplayedGeometry(el);
                     if (pass == 0 && eop <= 0.02) continue;
                     var (lx, ly) = RotatePointAround(px1080, py1080, ex + ew * 0.5, ey + eh * 0.5, -erot);
@@ -2410,6 +2509,7 @@ namespace DecklinkSwitcher
                 {
                     var el = CurrentPage.Elements[i];
                     if (!el.Visible) continue;
+                    if (!LocalCgRenderer.IsElementVisibleForActiveStep(CurrentPage, el)) continue;
                     var (ex, ey, ew, eh, _, _) = GetDisplayedGeometry(el);
                     bool overlaps = ex < rx2 && (ex + ew) > rx1 && ey < ry2 && (ey + eh) > ry1;
                     if (overlaps) _selectedIndices.Add(i);
@@ -4269,6 +4369,36 @@ namespace DecklinkSwitcher
                 });
             }
 
+            if (CurrentPage.IsMultiPage)
+            {
+                AddHeader("MULTI-PAGE STEP");
+                int stepCount = Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10);
+                var cmbStep = new ComboBox { Height = 24, FontSize = 11, Margin = new Thickness(0, 0, 0, 4), ToolTip = "Choose whether this element stays on air across ALL steps (Shared) or appears only on a specific step" };
+                cmbStep.Items.Add(new ComboBoxItem { Content = "📌 All Steps (Shared / Persistent)", Tag = -1 });
+                for (int s = 0; s < stepCount; s++)
+                    cmbStep.Items.Add(new ComboBoxItem { Content = $"{CurrentPage.GetStepLabel(s)} (Step {s + 1})", Tag = s });
+                int selStep = el.StepIndex < 0 ? 0 : Math.Clamp(el.StepIndex + 1, 1, stepCount);
+                cmbStep.SelectedIndex = selStep;
+                cmbStep.SelectionChanged += (_, __) =>
+                {
+                    if (_updatingUi) return;
+                    if (cmbStep.SelectedItem is ComboBoxItem ci && ci.Tag is int st)
+                    {
+                        el.StepIndex = st;
+                        RefreshAll(true);
+                    }
+                };
+                _inspectorPanel.Children.Add(cmbStep);
+                _inspectorPanel.Children.Add(new TextBlock
+                {
+                    Text = "Tip: Set backgrounds & titles to 'All Steps (Shared)' so they stay solid while step bullets animate in & out.",
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184)),
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+            }
+
             AddHeader("ANIMATION (PER ELEMENT)");
             var animRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
             animRow.Children.Add(new TextBlock { Text = "Anim:", Width = 72, VerticalAlignment = VerticalAlignment.Center, FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray });
@@ -4685,7 +4815,8 @@ namespace DecklinkSwitcher
                 CornerRadius = kind == "Badge" ? 26 : (kind == "ProgressBar" ? 18 : 10),
                 FontSize = kind == "Badge" ? 26 : (kind == "ProgressBar" ? 22 : 42),
                 TextAlign = kind == "Badge" ? "Left" : "Left",
-                TimerAnchorUtcTicks = kind == "Timer" ? DateTime.UtcNow.Ticks : 0
+                TimerAnchorUtcTicks = kind == "Timer" ? DateTime.UtcNow.Ticks : 0,
+                StepIndex = CurrentPage.IsMultiPage ? Math.Clamp(CurrentPage.ActiveStepIndex, 0, Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10) - 1) : -1
             };
             CurrentPage.Elements.Add(el);
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
@@ -4704,7 +4835,8 @@ namespace DecklinkSwitcher
                 Name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName),
                 ImagePath = dlg.FileName,
                 X = 120, Y = 80, W = 320, H = 180,
-                FillHex = ""
+                FillHex = "",
+                StepIndex = CurrentPage.IsMultiPage ? Math.Clamp(CurrentPage.ActiveStepIndex, 0, Math.Clamp(CurrentPage.MultiPageStepCount, 2, 10) - 1) : -1
             };
             CurrentPage.Elements.Add(el);
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
@@ -5110,6 +5242,119 @@ namespace DecklinkSwitcher
             _pageIndex = _pages.Count - 1;
             _selectedIndices.Clear();
             _selectedElementIdx = 1;
+            _selectedIndices.Add(_selectedElementIdx);
+            RefreshPageDropdown();
+            RefreshAll(true);
+        }
+
+        private void CreateNewMultiPage()
+        {
+            string? name = PromptForPageName("New Multi-Page CG", $"Multi-Page {_pages.Count + 1}");
+            if (string.IsNullOrWhiteSpace(name)) return;
+            StopTestAnimIfRunning();
+            _timelinePanel?.ClearKeyframeSelection();
+            var page = new CgPage
+            {
+                Name = name.Trim(),
+                PageType = "MultiPage",
+                MultiPageStepCount = 3,
+                ActiveStepIndex = 0,
+                AnimationType = "SlideLeft",
+                AnimationDurationMs = 420,
+                Elements = new List<CgElement>
+                {
+                    new CgElement
+                    {
+                        Name = "Shared Panel BG",
+                        Kind = "Rect",
+                        X = 120, Y = 720, W = 1680, H = 260,
+                        FillHex = "#0F172A", GradientHex = "#1E293B",
+                        BorderHex = "#38BDF8", BorderWidth = 3, CornerRadius = 14, Opacity = 0.94,
+                        StepIndex = -1
+                    },
+                    new CgElement
+                    {
+                        Name = "Shared Header Badge",
+                        Kind = "Badge",
+                        X = 150, Y = 696, W = 320, H = 52,
+                        Text = "KEY HIGHLIGHTS",
+                        FontFamily = "Segoe UI", FontSize = 24, Bold = true, UpperCase = true,
+                        TextColorHex = "#FFFFFF", FillHex = "#0284C7", GradientHex = "#0369A1",
+                        CornerRadius = 26, Opacity = 1.0,
+                        StepIndex = -1
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 1 Title",
+                        Kind = "Text",
+                        X = 170, Y = 775, W = 1580, H = 72,
+                        Text = "1. FIRST TALKING POINT",
+                        FontFamily = "Segoe UI", FontSize = 48, Bold = true,
+                        TextColorHex = "#38BDF8", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideLeft", AnimationOutType = "Fade",
+                        StepIndex = 0
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 1 Body",
+                        Kind = "Text",
+                        X = 170, Y = 855, W = 1580, H = 90,
+                        Text = "Edit Step 1 details here. Click Steps 1, 2, 3 in the toolbar to edit each reveal.",
+                        FontFamily = "Segoe UI", FontSize = 32, Bold = false,
+                        TextColorHex = "#E2E8F0", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideUp", AnimationDelayMs = 120, AnimationOutType = "Fade",
+                        StepIndex = 0
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 2 Title",
+                        Kind = "Text",
+                        X = 170, Y = 775, W = 1580, H = 72,
+                        Text = "2. SECOND TALKING POINT",
+                        FontFamily = "Segoe UI", FontSize = 48, Bold = true,
+                        TextColorHex = "#4ADE80", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideLeft", AnimationOutType = "Fade",
+                        StepIndex = 1
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 2 Body",
+                        Kind = "Text",
+                        X = 170, Y = 855, W = 1580, H = 90,
+                        Text = "Shared background & header stay rock-steady while Step 2 animates in smoothly.",
+                        FontFamily = "Segoe UI", FontSize = 32, Bold = false,
+                        TextColorHex = "#E2E8F0", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideUp", AnimationDelayMs = 120, AnimationOutType = "Fade",
+                        StepIndex = 1
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 3 Title",
+                        Kind = "Text",
+                        X = 170, Y = 775, W = 1580, H = 72,
+                        Text = "3. FINAL SUMMARY & TAKEAWAY",
+                        FontFamily = "Segoe UI", FontSize = 48, Bold = true,
+                        TextColorHex = "#FBBF24", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideLeft", AnimationOutType = "Fade",
+                        StepIndex = 2
+                    },
+                    new CgElement
+                    {
+                        Name = "Step 3 Body",
+                        Kind = "Text",
+                        X = 170, Y = 855, W = 1580, H = 90,
+                        Text = "Jump to any step directly or use Prev / Next on the switcher without taking CG off air.",
+                        FontFamily = "Segoe UI", FontSize = 32, Bold = false,
+                        TextColorHex = "#E2E8F0", FillHex = "", DropShadow = true,
+                        AnimationType = "SlideUp", AnimationDelayMs = 120, AnimationOutType = "Fade",
+                        StepIndex = 2
+                    }
+                }
+            };
+            _pages.Add(page);
+            _pageIndex = _pages.Count - 1;
+            _selectedIndices.Clear();
+            _selectedElementIdx = 2;
             _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);
