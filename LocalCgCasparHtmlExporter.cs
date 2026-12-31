@@ -155,7 +155,7 @@ namespace DecklinkSwitcher
                     borderWidth = Math.Round(el.BorderWidth, 2),
                     cornerRadius = Math.Round(el.CornerRadius, 2),
                     imageSrc = imageDataUri ?? "",
-                    imageFit = "Contain",
+                    imageFit = "Stretch",
                     progressValue = Math.Round(progressPct, 2),
                     progressShowPercent = el.ProgressShowPercent,
                     timerStartSec = el.TimerDurationSec,
@@ -440,8 +440,8 @@ namespace DecklinkSwitcher
   }
 
   function resolveRawTemplateText(el) {
-    const directKey = el.fieldKey && fieldValues[el.fieldKey.toLowerCase()];
-    const nameKey = el.name && fieldValues[el.name.toLowerCase()];
+    const directKey = el.fieldKey ? fieldValues[el.fieldKey.toLowerCase()] : undefined;
+    const nameKey = el.name ? fieldValues[el.name.toLowerCase()] : undefined;
     if (directKey !== undefined) return directKey;
     if (nameKey !== undefined) return nameKey;
 
@@ -469,8 +469,8 @@ namespace DecklinkSwitcher
   }
 
   function resolveProgressValue(el) {
-    const directKey = el.fieldKey && fieldValues[el.fieldKey.toLowerCase()];
-    const nameKey = el.name && fieldValues[el.name.toLowerCase()];
+    const directKey = el.fieldKey ? fieldValues[el.fieldKey.toLowerCase()] : undefined;
+    const nameKey = el.name ? fieldValues[el.name.toLowerCase()] : undefined;
     let raw = directKey !== undefined ? directKey : (nameKey !== undefined ? nameKey : null);
     if (raw === null && el.rawText && el.rawText.indexOf("{{") >= 0) {
       raw = resolveRawTemplateText(el);
@@ -892,10 +892,13 @@ namespace DecklinkSwitcher
         n.lastLoopSlide = -1;
         n.textSpan.textContent = resolveTextValue(n.el);
       } else if (n.imgEl) {
-        const directKey = n.el.fieldKey && fieldValues[n.el.fieldKey.toLowerCase()];
-        const nameKey = n.el.name && fieldValues[n.el.name.toLowerCase()];
+        const directKey = n.el.fieldKey ? fieldValues[n.el.fieldKey.toLowerCase()] : undefined;
+        const nameKey = n.el.name ? fieldValues[n.el.name.toLowerCase()] : undefined;
         const nextSrc = directKey !== undefined ? directKey : nameKey;
-        if (nextSrc) n.imgEl.src = nextSrc;
+        if (nextSrc) {
+          n.imgEl.style.objectFit = "fill";
+          n.imgEl.src = nextSrc;
+        }
       } else if (n.progressFill) {
         const pct = resolveProgressValue(n.el);
         n.progressFill.style.width = pct + "%";
