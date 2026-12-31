@@ -51,6 +51,7 @@ namespace DecklinkSwitcher
         public bool ShrinkToFit { get; set; } = false;
         public double MinFontSize { get; set; } = 16;
         public bool AutoSizeBackground { get; set; } = false;
+        public bool UpperCase { get; set; } = false;
         public double BgPadX { get; set; } = 24;
         public double BgPadY { get; set; } = 10;
 

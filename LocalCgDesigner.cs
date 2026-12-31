@@ -4081,10 +4081,22 @@ namespace DecklinkSwitcher
                 }
                 _inspectorPanel.Children.Add(vAlignRow);
 
-                var chkBold = new CheckBox { Content = "Bold", IsChecked = el.Bold, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 0, 4) };
+                var styleRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
+                var chkBold = new CheckBox { Content = "Bold", IsChecked = el.Bold, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 10, 0) };
                 chkBold.Checked += (_, __) => { el.Bold = true; RefreshAll(true); };
                 chkBold.Unchecked += (_, __) => { el.Bold = false; RefreshAll(true); };
-                _inspectorPanel.Children.Add(chkBold);
+                styleRow.Children.Add(chkBold);
+
+                var chkItalic = new CheckBox { Content = "Italic", IsChecked = el.Italic, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 10, 0) };
+                chkItalic.Checked += (_, __) => { el.Italic = true; RefreshAll(true); };
+                chkItalic.Unchecked += (_, __) => { el.Italic = false; RefreshAll(true); };
+                styleRow.Children.Add(chkItalic);
+
+                var chkUpper = new CheckBox { Content = "ALL CAPS", IsChecked = el.UpperCase, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)), FontSize = 11, ToolTip = "Automatically convert all text (including live data & CasparCG updates) to UPPERCASE" };
+                chkUpper.Checked += (_, __) => { el.UpperCase = true; RefreshAll(true); };
+                chkUpper.Unchecked += (_, __) => { el.UpperCase = false; RefreshAll(true); };
+                styleRow.Children.Add(chkUpper);
+                _inspectorPanel.Children.Add(styleRow);
 
                 var chkShadow = new CheckBox { Content = "Drop Shadow", IsChecked = el.DropShadow, Foreground = System.Windows.Media.Brushes.LightGray, FontSize = 11, Margin = new Thickness(0, 0, 0, 4) };
                 chkShadow.Checked += (_, __) => { el.DropShadow = true; RefreshAll(true); };

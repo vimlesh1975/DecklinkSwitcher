@@ -76,6 +76,8 @@ namespace DecklinkSwitcher
             string content = string.Equals(el.Kind, "Clock", StringComparison.OrdinalIgnoreCase)
                 ? FormatClock(el.ClockFormat)
                 : (resolvedText ?? el.Text ?? "");
+            if (el.UpperCase && !string.IsNullOrEmpty(content))
+                content = content.ToUpperInvariant();
             if (string.IsNullOrWhiteSpace(content))
                 return new RectangleF(baseX, baseY, baseW, baseH);
 
@@ -1268,6 +1270,8 @@ namespace DecklinkSwitcher
                     : string.Equals(el.Kind, "Timer", StringComparison.OrdinalIgnoreCase)
                         ? FormatTimer(el)
                         : (overrideText ?? el.Text ?? "");
+                if (el.UpperCase && !string.IsNullOrEmpty(content))
+                    content = content.ToUpperInvariant();
 
                 // For Badge elements, draw a glowing indicator dot on the left and offset text cleanly
                 if (string.Equals(el.Kind, "Badge", StringComparison.OrdinalIgnoreCase))

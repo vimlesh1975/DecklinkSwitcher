@@ -136,6 +136,7 @@ namespace DecklinkSwitcher
                     fontSize = Math.Round(el.FontSize, 2),
                     bold = el.Bold,
                     italic = el.Italic,
+                    upperCase = el.UpperCase,
                     textAlign = el.TextAlign ?? "Left",
                     verticalAlign = el.VerticalAlign ?? "Middle",
                     textColor = textHex,
@@ -537,6 +538,7 @@ namespace DecklinkSwitcher
         div.style.fontSize = el.fontSize + "px";
         div.style.fontWeight = el.bold ? "700" : "400";
         div.style.fontStyle = el.italic ? "italic" : "normal";
+        if (el.upperCase) div.style.textTransform = "uppercase";
         div.style.color = el.textColor || "#FFFFFF";
         if (el.letterSpacing) div.style.letterSpacing = el.letterSpacing + "px";
         div.style.justifyContent = el.textAlign === "Center" ? "center" : (el.textAlign === "Right" ? "flex-end" : "flex-start");
@@ -666,6 +668,7 @@ namespace DecklinkSwitcher
         div.style.fontSize = el.fontSize + "px";
         div.style.fontWeight = el.bold ? "700" : "400";
         div.style.fontStyle = el.italic ? "italic" : "normal";
+        if (el.upperCase) div.style.textTransform = "uppercase";
         const dotD = Math.max(8, Math.min(24, el.h * 0.34));
         const dotPad = Math.max(12, el.h * 0.28);
         const dotGap = Math.max(8, el.h * 0.18);
