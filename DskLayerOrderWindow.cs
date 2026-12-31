@@ -142,9 +142,9 @@ namespace DecklinkSwitcher
 
             Title = "DSK Layer Order / Priority";
             Width = 520;
-            Height = 640;
+            Height = Math.Min(760, SystemParameters.WorkArea.Height - 40);
             MinWidth = 480;
-            MinHeight = 500;
+            MinHeight = 520;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.CanResizeWithGrip;
             Background = new SolidColorBrush(Color.FromRgb(15, 23, 42));
@@ -286,7 +286,7 @@ namespace DecklinkSwitcher
                 string key = _topToBottom[i];
                 bool live = _isLayerLive(key);
 
-                var row = new DockPanel { Margin = new Thickness(4, 4, 4, 4) };
+                var row = new DockPanel { Margin = new Thickness(4, 2, 4, 2) };
                 var rank = new TextBlock
                 {
                     Text = i == 0 ? "TOP" : (i == _topToBottom.Count - 1 ? "BOT" : $"#{i + 1}"),
