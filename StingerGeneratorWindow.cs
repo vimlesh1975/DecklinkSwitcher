@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -191,14 +192,27 @@ namespace DecklinkSwitcher
             _btnGenerate.IsEnabled = false;
             int style = _cmbStyle.SelectedIndex;
             string title = _txtTitle.Text?.Trim() ?? "";
-            int frames = int.TryParse(_txtFrames.Text?.Trim(), out int f) ? Math.Clamp(f, 12, 48) : 24;
+            int frames = int.TryParse(_txtFrames.Text?.Trim(), out int f) ? Math.Clamp(f, 12, 60) : 24;
             var cPrimary = ColorTranslator.FromHtml(_primaryHex);
             var cAccent = ColorTranslator.FromHtml(_accentHex);
+
+            string styleSlug = style switch
+            {
+                0 => "DiagonalSwish",
+                1 => "DoubleBar",
+                _ => "CenterSplit"
+            };
+            string rawLabel = string.IsNullOrWhiteSpace(title) ? styleSlug : title;
+            string safeLabel = string.Concat(rawLabel.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'));
+            if (string.IsNullOrWhiteSpace(safeLabel)) safeLabel = styleSlug;
+            if (safeLabel.Length > 24) safeLabel = safeLabel.Substring(0, 24);
+            string subFolder = $"{safeLabel}_{DateTime.Now:yyyyMMdd_HHmmss}";
 
             string folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "DecklinkSwitcher",
-                "GeneratedStinger");
+                "GeneratedStingers",
+                subFolder);
 
             _txtStatus.Text = $"Rendering {frames} HD alpha frames...";
 
@@ -207,10 +221,6 @@ namespace DecklinkSwitcher
                 await Task.Run(() =>
                 {
                     Directory.CreateDirectory(folder);
-                    foreach (var old in Directory.EnumerateFiles(folder, "*.png"))
-                    {
-                        try { File.Delete(old); } catch { }
-                    }
 
                     using var font = new Font("Segoe UI", 118f, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
                     using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
