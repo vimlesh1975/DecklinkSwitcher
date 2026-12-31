@@ -967,18 +967,38 @@
                                                             <Image Name="PreviewLogoOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         </Canvas>
                                                         <Grid Name="PreviewLocalCgContainer" Height="270" Width="480" IsHitTestVisible="False" ClipToBounds="True"/>
-                                                        <Canvas Name="PgmWidgetsCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                        <Canvas Name="PgmBreakingCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewBreakingNewsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmTickerCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewTickerOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmClockCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewClockOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmLowerThirdCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewLowerThirdOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmScoreboardCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewScoreboardOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewQrOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewCreditsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewTeleprompterOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                            <Image Name="PreviewCaptionsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmLiveCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewLiveOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmLocationCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
                                                             <Image Name="PreviewLocationOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmCaptionsCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewCaptionsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmQrCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewQrOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmCreditsCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewCreditsOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        </Canvas>
+                                                        <Canvas Name="PgmTeleprompterCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
+                                                            <Image Name="PreviewTeleprompterOverlay" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         </Canvas>
                                                         <Image Name="PreviewTelestratorOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         <Rectangle Name="PgmFtbBlackOverlay" Fill="Black" Opacity="0" IsHitTestVisible="False" Panel.ZIndex="999"/>

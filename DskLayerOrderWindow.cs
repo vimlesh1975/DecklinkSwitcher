@@ -18,6 +18,21 @@ namespace DecklinkSwitcher
     /// </summary>
     public static class DskLayerOrderManager
     {
+        public static readonly string[] WidgetKeys =
+        {
+            "Breaking",
+            "Ticker",
+            "Clock",
+            "LowerThird",
+            "Scoreboard",
+            "Live",
+            "Location",
+            "Captions",
+            "Qr",
+            "Credits",
+            "Teleprompter"
+        };
+
         public static readonly string[] DefaultOrder =
         {
             "PiP",
@@ -28,7 +43,17 @@ namespace DecklinkSwitcher
             "FillKey",
             "Logo",
             "LocalCg",
-            "Widgets",
+            "Breaking",
+            "Ticker",
+            "Clock",
+            "LowerThird",
+            "Scoreboard",
+            "Live",
+            "Location",
+            "Captions",
+            "Qr",
+            "Credits",
+            "Teleprompter",
             "Telestrator"
         };
 
@@ -38,15 +63,25 @@ namespace DecklinkSwitcher
         public static string GetDisplayName(string key) => key switch
         {
             "PiP" => "PiP Overlay",
-            "Visualizer" => "Audio Visualizer",
+            "Visualizer" => "Audio Visualizer (EQ)",
             "NdiCg" => "NDI CG Overlay",
             "OmtCg" => "OMT CG Overlay",
             "HtmlCg" => "HTML CG Overlay",
             "FillKey" => "Fill + Key DSK (DeckLink)",
             "Logo" => "Channel Logo / Bug",
             "LocalCg" => "Local CG Pages",
-            "Widgets" => "DSK Widgets (L3RD / Ticker / Clock / Score / QR)",
-            "Telestrator" => "Live Telestrator",
+            "Breaking" => "Breaking News Banner",
+            "Ticker" => "Scrolling Ticker Bar",
+            "Clock" => "Clock / Timer Pill",
+            "LowerThird" => "Lower Third (L3RD)",
+            "Scoreboard" => "Sports Scoreboard",
+            "Live" => "LIVE Badge",
+            "Location" => "Location Band",
+            "Captions" => "Live Captions (CC)",
+            "Qr" => "QR Code Overlay",
+            "Credits" => "Credits Roll DSK",
+            "Teleprompter" => "Teleprompter (PGM)",
+            "Telestrator" => "Live Telestrator (DRAW)",
             _ => key
         };
 
@@ -59,7 +94,15 @@ namespace DecklinkSwitcher
                 foreach (var item in saved)
                 {
                     if (string.IsNullOrWhiteSpace(item)) continue;
-                    string? canonical = DefaultOrder.FirstOrDefault(k => string.Equals(k, item.Trim(), StringComparison.OrdinalIgnoreCase));
+                    string trimmed = item.Trim();
+                    // Backward compatibility: expand legacy "Widgets" group in-place
+                    if (string.Equals(trimmed, "Widgets", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var wk in WidgetKeys)
+                            if (seen.Add(wk)) result.Add(wk);
+                        continue;
+                    }
+                    string? canonical = DefaultOrder.FirstOrDefault(k => string.Equals(k, trimmed, StringComparison.OrdinalIgnoreCase));
                     if (canonical != null && seen.Add(canonical))
                         result.Add(canonical);
                 }
@@ -99,7 +142,7 @@ namespace DecklinkSwitcher
 
             Title = "DSK Layer Order / Priority";
             Width = 520;
-            Height = 540;
+            Height = 640;
             MinWidth = 480;
             MinHeight = 500;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;

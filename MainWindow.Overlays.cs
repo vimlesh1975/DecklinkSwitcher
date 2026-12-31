@@ -5062,22 +5062,42 @@ namespace DecklinkSwitcher
                     case "LocalCg":
                         if (IsLocalCgActiveOrAnimating()) BlendLocalCgAnimatedUyvy(uyvyBuffer);
                         break;
-                    case "Widgets":
+                    case "Breaking":
                         if (IsBreakingNewsEnabled) BlendBreakingNewsUyvy(uyvyBuffer);
+                        break;
+                    case "Ticker":
                         if (IsTickerOverlayEnabled) BlendTickerUyvy(uyvyBuffer);
+                        break;
+                    case "Clock":
                         if (IsClockOverlayEnabled) BlendClockOverlayUyvy(uyvyBuffer);
+                        break;
+                    case "LowerThird":
                         if (IsLowerThirdOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
+                        break;
+                    case "Scoreboard":
                         if (IsScoreboardOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
+                        break;
+                    case "Live":
                         if (IsLiveOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
+                        break;
+                    case "Location":
                         if (IsLocationOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
+                        break;
+                    case "Captions":
                         if (IsCaptionsOverlayEnabled) BlendPositionedPillUyvy(uyvyBuffer, _currentCaptionsPill, 50.0, CaptionsYPercent);
+                        break;
+                    case "Qr":
                         if (IsQrOverlayEnabled && _currentQrPill != null)
                         {
                             int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
                             int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
                             BlendPreparedRegionUyvy(uyvyBuffer, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
                         }
+                        break;
+                    case "Credits":
                         if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsUyvy(uyvyBuffer);
+                        break;
+                    case "Teleprompter":
                         if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterUyvy(uyvyBuffer);
                         break;
                     case "Telestrator":
@@ -5161,22 +5181,42 @@ namespace DecklinkSwitcher
                     case "LocalCg":
                         if (IsLocalCgActiveOrAnimating()) BlendLocalCgAnimatedBgra(bgraPtr);
                         break;
-                    case "Widgets":
+                    case "Breaking":
                         if (IsBreakingNewsEnabled) BlendBreakingNewsBgra(bgraPtr);
+                        break;
+                    case "Ticker":
                         if (IsTickerOverlayEnabled) BlendTickerBgra(bgraPtr);
+                        break;
+                    case "Clock":
                         if (IsClockOverlayEnabled) BlendClockOverlayBgra(bgraPtr);
+                        break;
+                    case "LowerThird":
                         if (IsLowerThirdOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent, _lowerThirdAnimTicks);
+                        break;
+                    case "Scoreboard":
                         if (IsScoreboardOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent, _scoreboardAnimTicks);
+                        break;
+                    case "Live":
                         if (IsLiveOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent, _liveAnimTicks);
+                        break;
+                    case "Location":
                         if (IsLocationOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent, _locationAnimTicks);
+                        break;
+                    case "Captions":
                         if (IsCaptionsOverlayEnabled) BlendPositionedPillBgra(bgraPtr, _currentCaptionsPill, 50.0, CaptionsYPercent);
+                        break;
+                    case "Qr":
                         if (IsQrOverlayEnabled && _currentQrPill != null)
                         {
                             int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
                             int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
                             ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
                         }
+                        break;
+                    case "Credits":
                         if (IsCreditsOverlayEnabled) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+                        break;
+                    case "Teleprompter":
                         if (TeleprompterState.ShowOnPgm) ProgramCompositor.BlendTeleprompterBgra(bgraPtr);
                         break;
                     case "Telestrator":
@@ -8690,20 +8730,36 @@ namespace DecklinkSwitcher
                                 }
                             }
                             break;
-                        case "Widgets":
+                        case "Breaking":
                             if (StageIn("Breaking")) BlendBreakingNewsBgra(bgraPtr);
+                            break;
+                        case "Ticker":
                             if (StageIn("Ticker")) BlendTickerBgra(bgraPtr);
+                            break;
+                        case "Clock":
                             if (StageIn("Clock")) BlendClockOverlayBgra(bgraPtr);
+                            break;
+                        case "LowerThird":
                             if (StageIn("LowerThird")) BlendPositionedPillBgra(bgraPtr, _currentLowerThirdPill, LowerThirdXPercent, LowerThirdYPercent);
+                            break;
+                        case "Scoreboard":
                             if (StageIn("Scoreboard")) BlendPositionedPillBgra(bgraPtr, _currentScoreboardPill, ScoreboardXPercent, ScoreboardYPercent);
+                            break;
+                        case "Live":
                             if (StageIn("Live")) BlendPositionedPillBgra(bgraPtr, _currentLivePill, LiveXPercent, LiveYPercent);
+                            break;
+                        case "Location":
                             if (StageIn("Location")) BlendPositionedPillBgra(bgraPtr, _currentLocationPill, LocationXPercent, LocationYPercent);
+                            break;
+                        case "Qr":
                             if (StageIn("Qr") && _currentQrPill != null)
                             {
                                 int qx = (int)Math.Round((1920 - _currentQrPill.Width) * (Math.Clamp(QrXPercent, 0.0, 100.0) / 100.0));
                                 int qy = (int)Math.Round((1080 - _currentQrPill.Height) * (Math.Clamp(QrYPercent, 0.0, 100.0) / 100.0));
                                 ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, qx, qy, _currentQrPill.Width, _currentQrPill.Height, _currentQrPill.Y, _currentQrPill.U, _currentQrPill.V, _currentQrPill.A, QrOpacityPercent);
                             }
+                            break;
+                        case "Credits":
                             if (StageIn("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
                             break;
                     }
@@ -8750,10 +8806,17 @@ namespace DecklinkSwitcher
             "FillKey" => FillKeyDskEngine.TargetOn,
             "Logo" => IsLogoOverlayEnabled,
             "LocalCg" => IsLocalCgActiveOrAnimating(),
-            "Widgets" => IsBreakingNewsEnabled || IsTickerOverlayEnabled || IsClockOverlayEnabled ||
-                         IsLowerThirdOverlayEnabled || IsScoreboardOverlayEnabled || IsLiveOverlayEnabled ||
-                         IsLocationOverlayEnabled || IsCaptionsOverlayEnabled || IsQrOverlayEnabled ||
-                         IsCreditsOverlayEnabled || TeleprompterState.ShowOnPgm,
+            "Breaking" => IsBreakingNewsEnabled,
+            "Ticker" => IsTickerOverlayEnabled,
+            "Clock" => IsClockOverlayEnabled,
+            "LowerThird" => IsLowerThirdOverlayEnabled,
+            "Scoreboard" => IsScoreboardOverlayEnabled,
+            "Live" => IsLiveOverlayEnabled,
+            "Location" => IsLocationOverlayEnabled,
+            "Captions" => IsCaptionsOverlayEnabled,
+            "Qr" => IsQrOverlayEnabled,
+            "Credits" => IsCreditsOverlayEnabled,
+            "Teleprompter" => TeleprompterState.ShowOnPgm,
             "Telestrator" => Telestrator.IsEnabled,
             _ => false
         };
@@ -8774,7 +8837,17 @@ namespace DecklinkSwitcher
                     "FillKey" => PreviewFillKeyDskOverlay,
                     "Logo" => PgmLogoCanvas,
                     "LocalCg" => PreviewLocalCgContainer,
-                    "Widgets" => PgmWidgetsCanvas,
+                    "Breaking" => PgmBreakingCanvas,
+                    "Ticker" => PgmTickerCanvas,
+                    "Clock" => PgmClockCanvas,
+                    "LowerThird" => PgmLowerThirdCanvas,
+                    "Scoreboard" => PgmScoreboardCanvas,
+                    "Live" => PgmLiveCanvas,
+                    "Location" => PgmLocationCanvas,
+                    "Captions" => PgmCaptionsCanvas,
+                    "Qr" => PgmQrCanvas,
+                    "Credits" => PgmCreditsCanvas,
+                    "Teleprompter" => PgmTeleprompterCanvas,
                     "Telestrator" => PreviewTelestratorOverlay,
                     _ => null
                 };
