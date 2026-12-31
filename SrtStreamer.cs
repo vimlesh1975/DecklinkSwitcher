@@ -26,8 +26,8 @@ namespace DecklinkSwitcher
         private Task? _feedTask;
 
         private static readonly int[] AbrLadderKbps = { 6800, 4800, 3200, 2000, 1200 };
-        private static readonly int[] ReconnectBackoffSec = { 1, 2, 5, 10 };
-        public const int MaxReconnectAttempts = 10;
+        private static readonly int[] ReconnectBackoffSec = { 1, 2, 5, 10, 15 };
+        public const int MaxReconnectAttempts = 0; // 0 = unlimited reconnect retries until manually stopped
         private int _abrIndex = 0;
         private int _badSamples = 0;
         private int _goodSamples = 0;
@@ -82,7 +82,7 @@ namespace DecklinkSwitcher
         }
 
         private double _exactFps = 25.0;
-        private readonly byte[]?[] _videoRing = new byte[2][];
+        private readonly byte[]?[] _videoRing = new byte[4][];
         private int _videoRingIdx = 0;
         private long _lastAudioPushTicks = 0;
 
@@ -281,7 +281,7 @@ namespace DecklinkSwitcher
         private void ScheduleAutoReconnect(int exitCode)
         {
             var token = _lifecycleCts?.Token ?? CancellationToken.None;
-            if (ReconnectAttempt >= MaxReconnectAttempts)
+            if (MaxReconnectAttempts > 0 && ReconnectAttempt >= MaxReconnectAttempts)
             {
                 IsStreaming = false;
                 ConnectionState = "ERROR";
@@ -301,9 +301,10 @@ namespace DecklinkSwitcher
             }
             int newKbps = TargetBitrateKbps;
             ConnectionState = "RECONNECTING";
-            LastError = $"Retry {ReconnectAttempt}/{MaxReconnectAttempts} in {delaySec}s @ {newKbps}k (code {exitCode})";
+            string attemptLabel = MaxReconnectAttempts > 0 ? $"{ReconnectAttempt}/{MaxReconnectAttempts}" : $"#{ReconnectAttempt}";
+            LastError = $"Retry {attemptLabel} in {delaySec}s @ {newKbps}k (code {exitCode})";
             OnLog?.Invoke($"[{StreamLabel}] {LastError}");
-            AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECT", $"Attempt {ReconnectAttempt}/{MaxReconnectAttempts} in {delaySec}s ({oldKbps}k -> {newKbps}k, exit {exitCode})");
+            AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECT", $"Attempt {attemptLabel} in {delaySec}s ({oldKbps}k -> {newKbps}k, exit {exitCode})");
 
             Task.Run(async () =>
             {
@@ -433,53 +434,25 @@ namespace DecklinkSwitcher
 
         private void EvaluateAdaptiveBitrate()
         {
-            if (!AdaptiveBitrateEnabled || _isRestartingForAbr || _manualStop) return;
-            DateTime now = DateTime.UtcNow;
-            if ((now - _lastAbrChangeUtc).TotalSeconds < 15.0) return;
+            if (_manualStop) return;
 
-            bool congested = (CurrentSpeed > 0 && CurrentSpeed < 0.88)
-                          || _videoQueue.Count >= 12
-                          || (CurrentFps > 0 && CurrentFps < Framerate * 0.85);
-
-            if (congested)
-            {
-                _badSamples++;
-                _goodSamples = 0;
-                _stableSinceUtc = now;
-                if (_badSamples >= 4 && _abrIndex < AbrLadderKbps.Length - 1 && AbrLadderKbps[_abrIndex + 1] >= MinBitrateKbps)
-                {
-                    int oldKbps = TargetBitrateKbps;
-                    _abrIndex++;
-                    TriggerAbrRestart(oldKbps, $"congestion speed={CurrentSpeed:0.00}x q={_videoQueue.Count}");
-                }
-                return;
-            }
-
-            _badSamples = Math.Max(0, _badSamples - 1);
-            if (ReconnectAttempt > 0 && _goodSamples >= 3)
-            {
-                AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECTED", $"Live @ {TargetBitrateKbps}k after {ReconnectAttempt} retry(s)");
-                ReconnectAttempt = 0;
-            }
-
-            bool healthy = CurrentSpeed >= 0.98 && _videoQueue.Count <= 3 && CurrentFps >= Framerate * 0.96;
+            bool healthy = CurrentSpeed >= 0.95 && _videoQueue.Count <= 6 && CurrentFps >= Framerate * 0.90;
             if (healthy)
             {
-                if (_goodSamples == 0) _stableSinceUtc = now;
                 _goodSamples++;
-                // Hysteresis: require >= 25 seconds of continuous healthy link before stepping bitrate back up
-                if (_abrIndex > 0 && AbrLadderKbps[_abrIndex - 1] <= MaxBitrateKbps && _goodSamples >= 20 && (now - _stableSinceUtc).TotalSeconds >= 25.0)
+                if (ReconnectAttempt > 0 && _goodSamples >= 3)
                 {
-                    int oldKbps = TargetBitrateKbps;
-                    _abrIndex--;
-                    TriggerAbrRestart(oldKbps, $"stable 25s speed={CurrentSpeed:0.00}x");
+                    AsRunLogger.RecordEvent("STREAM", StreamLabel, "RECONNECTED", $"Live @ {TargetBitrateKbps}k after {ReconnectAttempt} retry(s)");
+                    ReconnectAttempt = 0;
                 }
             }
             else
             {
                 _goodSamples = 0;
-                _stableSinceUtc = now;
             }
+
+            // Do not kill/restart a live FFmpeg SRT session mid-broadcast for ABR bitrate steps;
+            // bitrate only steps down when an actual disconnect triggers ScheduleAutoReconnect.
         }
 
         public void UpdateDimensions(int width, int height)
@@ -498,7 +471,7 @@ namespace DecklinkSwitcher
 
             if (video != null)
             {
-                int slot = (_videoRingIdx++) & 1;
+                int slot = (_videoRingIdx++) & 3;
                 byte[]? buf = _videoRing[slot];
                 if (buf == null || buf.Length != video.Length)
                 {
@@ -539,6 +512,11 @@ namespace DecklinkSwitcher
             
             OnLog?.Invoke($"SRT CFR pacer started ({fps:0.##} fps).");
 
+            // Dedicated 16-slot ring for queued frames (max 15 in videoQueue + 1 active pipe write)
+            // so PushFrame can never overwrite a buffer that is still queued or mid-write.
+            byte[]?[] queueRing = new byte[16][];
+            int qSlot = 0;
+
             double ticksPerFrame = (double)Stopwatch.Frequency / fps;
             double nextTick = Stopwatch.GetTimestamp();
 
@@ -553,7 +531,17 @@ namespace DecklinkSwitcher
                 byte[] vFrame = _latestVideoFrame ?? blackFrame;
                 if (videoQueue.Count < 15)
                 {
-                    try { videoQueue.TryAdd(vFrame, 0); } catch { }
+                    byte[]? qBuf = queueRing[qSlot];
+                    if (qBuf == null || qBuf.Length != vFrame.Length)
+                    {
+                        qBuf = new byte[vFrame.Length];
+                        queueRing[qSlot] = qBuf;
+                    }
+                    Buffer.BlockCopy(vFrame, 0, qBuf, 0, vFrame.Length);
+                    if (videoQueue.TryAdd(qBuf, 0))
+                    {
+                        qSlot = (qSlot + 1) & 15;
+                    }
                 }
 
                 long lastAud = Interlocked.Read(ref _lastAudioPushTicks);

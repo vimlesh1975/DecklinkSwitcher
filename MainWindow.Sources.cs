@@ -7118,6 +7118,10 @@ namespace DecklinkSwitcher
                 audioL = _webRemoteServer?.AudioLevelL ?? 0,
                 audioR = _webRemoteServer?.AudioLevelR ?? 0,
                 pcVoiceOn = _voiceController?.IsListening == true,
+                ftb = ProgramCompositor.IsFtbActive,
+                pvwMode = _isPvwModeEnabled,
+                transitionType = ActiveTransitionType.ToString(),
+                transitionDurationMs = (int)Math.Round(MixDurationSeconds * 1000.0),
                 sources = sourcesList,
                 overlays = new
                 {
@@ -7186,6 +7190,89 @@ namespace DecklinkSwitcher
                         finally { _bypassPvwCue = prevBypass; }
                     }),
                     MoveSourceByNumbers = (from, to) => Dispatcher.Invoke(() => MoveSourceByNumber(from, to)),
+                    TriggerTake = () => Dispatcher.Invoke(() =>
+                    {
+                        BtnPvwTake_Click(this, new RoutedEventArgs());
+                        return true;
+                    }),
+                    TriggerAuto = (trType, durMs) => Dispatcher.Invoke(() =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(trType) && Enum.TryParse<TransitionType>(trType, true, out var parsedType))
+                        {
+                            ActiveTransitionType = parsedType;
+                            IsMixEnabled = parsedType != TransitionType.Cut;
+                            if (CmbTransitionType != null)
+                            {
+                                foreach (var item in CmbTransitionType.Items.OfType<System.Windows.Controls.ComboBoxItem>())
+                                {
+                                    if (string.Equals(item.Tag?.ToString(), parsedType.ToString(), StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        CmbTransitionType.SelectedItem = item;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (durMs.HasValue && durMs.Value > 0)
+                        {
+                            MixDurationSeconds = Math.Clamp(durMs.Value / 1000.0, 0.1, 10.0);
+                            if (TxtMixDuration != null) TxtMixDuration.Text = MixDurationSeconds.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                        BtnPvwAuto_Click(this, new RoutedEventArgs());
+                        return true;
+                    }),
+                    ToggleFtb = state => Dispatcher.Invoke(() =>
+                    {
+                        bool cur = ProgramCompositor.IsFtbActive;
+                        bool want = state == "on" ? true : (state == "off" ? false : !cur);
+                        if (want != cur) BtnFtb_Click(this, new RoutedEventArgs());
+                        return ProgramCompositor.IsFtbActive;
+                    }),
+                    HandleTransitionCommand = (trType, durMs, pvw) => Dispatcher.Invoke(() =>
+                    {
+                        bool changed = false;
+                        if (!string.IsNullOrWhiteSpace(trType) && Enum.TryParse<TransitionType>(trType, true, out var parsedType))
+                        {
+                            ActiveTransitionType = parsedType;
+                            IsMixEnabled = parsedType != TransitionType.Cut;
+                            if (CmbTransitionType != null)
+                            {
+                                foreach (var item in CmbTransitionType.Items.OfType<System.Windows.Controls.ComboBoxItem>())
+                                {
+                                    if (string.Equals(item.Tag?.ToString(), parsedType.ToString(), StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        CmbTransitionType.SelectedItem = item;
+                                        break;
+                                    }
+                                }
+                            }
+                            changed = true;
+                        }
+                        if (durMs.HasValue && durMs.Value > 0)
+                        {
+                            MixDurationSeconds = Math.Clamp(durMs.Value / 1000.0, 0.1, 10.0);
+                            if (TxtMixDuration != null) TxtMixDuration.Text = MixDurationSeconds.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
+                            changed = true;
+                        }
+                        if (!string.IsNullOrWhiteSpace(pvw) && ChkPvwMode != null)
+                        {
+                            bool wantPvw = pvw == "on" ? true : (pvw == "off" ? false : !_isPvwModeEnabled);
+                            if (ChkPvwMode.IsChecked != wantPvw)
+                            {
+                                ChkPvwMode.IsChecked = wantPvw;
+                                changed = true;
+                            }
+                        }
+                        if (changed) SaveCurrentSettings();
+                        return System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            type = ActiveTransitionType.ToString(),
+                            durationMs = (int)Math.Round(MixDurationSeconds * 1000.0),
+                            pvwMode = _isPvwModeEnabled,
+                            ftb = ProgramCompositor.IsFtbActive
+                        });
+                    }),
                     CaptureCompositePgm480 = () => Dispatcher.Invoke(CaptureCompositePgmPreviewBgra480),
                     ToggleOverlay = target => Dispatcher.Invoke(() =>
                     {

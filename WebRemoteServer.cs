@@ -37,6 +37,10 @@ namespace DecklinkSwitcher
         public Func<string>? GetStateJson { get; set; }
         public Func<int, bool>? SwitchSourceByNumber { get; set; }
         public Func<int, int, bool>? MoveSourceByNumbers { get; set; }
+        public Func<bool>? TriggerTake { get; set; }
+        public Func<string?, int?, bool>? TriggerAuto { get; set; }
+        public Func<string?, bool>? ToggleFtb { get; set; }
+        public Func<string?, int?, string?, string>? HandleTransitionCommand { get; set; }
         public Action<string>? ToggleOverlay { get; set; }
         public Action<string>? ToggleOutput { get; set; }
         public Func<string, bool>? TogglePcVoice { get; set; }
@@ -521,35 +525,39 @@ namespace DecklinkSwitcher
                         ProgramCompositor.SetSpotlightTarget(sMode, x, y, pressed);
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), ct).ConfigureAwait(false);
                     }
-                    else if (path == "/api/teleprompter")
+                    else if (path == "/api/take" && (method == "POST" || method == "GET"))
                     {
-                        if (method == "POST")
-                        {
-                            string act = ParseQueryString(query, "act").ToLowerInvariant();
-                            if (act == "toggle") TeleprompterState.IsPlaying = !TeleprompterState.IsPlaying;
-                            else if (act == "play") TeleprompterState.IsPlaying = true;
-                            else if (act == "pause") TeleprompterState.IsPlaying = false;
-                            else if (act == "top") TeleprompterState.TriggerResetToTop();
-                            else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
-                            else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
-                            else if (act == "align")
-                            {
-                                string v = ParseQueryString(query, "val");
-                                if (!string.IsNullOrWhiteSpace(v)) TeleprompterState.TextAlignment = v;
-                                else TeleprompterState.TextAlignment = TeleprompterState.TextAlignment == "Center" ? "Left" : (TeleprompterState.TextAlignment == "Left" ? "Right" : "Center");
-                            }
-                            else if (act == "speed")
-                            {
-                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
-                                TeleprompterState.SpeedPx += delta;
-                            }
-                            else if (act == "font")
-                            {
-                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
-                                TeleprompterState.FontSizePx += delta;
-                            }
-                        }
-                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(TeleprompterState.ToJson()), ct).ConfigureAwait(false);
+                        bool ok = TriggerTake?.Invoke() ?? false;
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(ok ? "{\"ok\":true}" : "{\"ok\":false}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/auto" && (method == "POST" || method == "GET"))
+                    {
+                        string trType = ParseQueryString(query, "type");
+                        int durMs = ParseQueryInt(query, "durationMs", -1);
+                        if (durMs < 0 && double.TryParse(ParseQueryString(query, "duration"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double dSec) && dSec > 0)
+                            durMs = (int)Math.Round(dSec * 1000.0);
+                        bool ok = TriggerAuto?.Invoke(string.IsNullOrWhiteSpace(trType) ? null : trType, durMs > 0 ? durMs : null) ?? false;
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(ok ? "{\"ok\":true}" : "{\"ok\":false}"), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/ftb" && (method == "POST" || method == "GET"))
+                    {
+                        string st = ParseQueryString(query, "state").ToLowerInvariant();
+                        bool ftbOn = ToggleFtb?.Invoke(string.IsNullOrWhiteSpace(st) ? "toggle" : st) ?? ProgramCompositor.IsFtbActive;
+                        string resp = $"{{\"ok\":true,\"ftb\":{(ftbOn ? "true" : "false")}}}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
+                    }
+                    else if (path == "/api/transition" && (method == "POST" || method == "GET"))
+                    {
+                        string trType = ParseQueryString(query, "type");
+                        int durMs = ParseQueryInt(query, "durationMs", -1);
+                        if (durMs < 0 && double.TryParse(ParseQueryString(query, "duration"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double dSec) && dSec > 0)
+                            durMs = (int)Math.Round(dSec * 1000.0);
+                        string pvw = ParseQueryString(query, "pvw").ToLowerInvariant();
+                        string resp = HandleTransitionCommand?.Invoke(
+                            string.IsNullOrWhiteSpace(trType) ? null : trType,
+                            durMs > 0 ? durMs : null,
+                            string.IsNullOrWhiteSpace(pvw) ? null : pvw) ?? "{\"ok\":false}";
+                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
                     else
                     {
@@ -804,6 +812,23 @@ namespace DecklinkSwitcher
       <img id=""pgmImg"" alt=""PGM Preview"">
     </div>
 
+    <div class=""overlays"" id=""transBar"">
+      <button class=""ov-btn"" style=""background:#b91c1c;border-color:#f87171;color:#fff;"" onclick=""apiPost('/api/take')"">✂ CUT</button>
+      <button class=""ov-btn"" style=""background:#1d4ed8;border-color:#60a5fa;color:#fff;"" onclick=""apiPost('/api/auto')"">▶ AUTO</button>
+      <button class=""ov-btn"" id=""btnFtb"" onclick=""apiPost('/api/ftb')"">■ FTB: OFF</button>
+      <select id=""selTransType"" onchange=""setTransType(this.value)"" style=""flex:1;min-width:120px;"">
+        <option value=""Cut"">Cut</option>
+        <option value=""Mix"">Mix / Dissolve</option>
+        <option value=""WipeLR"">Wipe L→R</option>
+        <option value=""WipeRL"">Wipe R→L</option>
+        <option value=""WipeTB"">Wipe T→B</option>
+        <option value=""WipeBT"">Wipe B→T</option>
+        <option value=""BoxOut"">Box Out</option>
+        <option value=""Stinger"">Stinger</option>
+        <option value=""Merge"">Merge (Fly)</option>
+      </select>
+    </div>
+
     <div class=""overlays"" id=""overlayBar"">
       <button class=""ov-btn"" id=""ov_html"" onclick=""toggleOverlay('html')"">HTML CG: OFF</button>
       <button class=""ov-btn"" id=""ov_ndi"" onclick=""toggleOverlay('ndi')"">NDI CG: OFF</button>
@@ -1055,6 +1080,20 @@ async function moveSource(fromNum, toNum, ev) {
   } catch (e) {}
 }
 
+async function apiPost(url) {
+  try {
+    await fetch(url, { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
+async function setTransType(t) {
+  try {
+    await fetch('/api/transition?type=' + encodeURIComponent(t), { method: 'POST' });
+    await pollState();
+  } catch (e) {}
+}
+
 async function switchSource(num) {
   if (rearrangeMode) return;
   try {
@@ -1245,6 +1284,18 @@ function render() {
     const txt = (on ? '■ ' : '') + lbl;
     if (el.textContent !== txt) el.textContent = txt;
     el.title = on ? ('Click to Stop ' + lbl) : ('Click to Start ' + lbl);
+  }
+
+  const bFtb = document.getElementById('btnFtb');
+  if (bFtb) {
+    const fOn = !!lastState.ftb;
+    bFtb.classList.toggle('on', fOn);
+    bFtb.style.background = fOn ? '#dc2626' : '';
+    bFtb.textContent = fOn ? '● FTB: ON' : '■ FTB: OFF';
+  }
+  const selTr = document.getElementById('selTransType');
+  if (selTr && lastState.transitionType && document.activeElement !== selTr) {
+    selTr.value = lastState.transitionType;
   }
 
   const ov = lastState.overlays || {};
