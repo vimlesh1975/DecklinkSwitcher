@@ -22,7 +22,7 @@ namespace DecklinkSwitcher
         private object? _reusableFillKeyFrame;
         private readonly object _fillKeyLock = new object();
         private bool _isCapturing = false;
-        private bool _isPlaying = false;
+        private volatile bool _isPlaying = false;
         private int _frameCount = 0;
         private long _lastValidFrameTick = 0;
         public bool HasValidSignal
@@ -38,7 +38,7 @@ namespace DecklinkSwitcher
         public float AudioLevel { get; set; } = 1.0f;
 
         public System.Windows.Media.Imaging.WriteableBitmap PreviewBitmap;
-        private int _lastPreviewTicks = 0;
+        private long _lastPreviewTicks = 0;
         private int _lastAudioMeterTicks = 0;
         private byte[] _previewBuffer = new byte[480 * 270 * 4];
         private byte[] _previewBufferAlt = new byte[480 * 270 * 4];
@@ -291,13 +291,16 @@ namespace DecklinkSwitcher
             try { _systemAudioQueue.CompleteAdding(); } catch { }
             try { _deckLinkAudioTask?.Wait(250); } catch { }
             try { _systemAudioTask?.Wait(250); } catch { }
-            try { _deckLinkKeyer?.Disable(); } catch { }
-            _fillKeyHwActive = false;
+            lock (_fillKeyLock)
+            {
+                try { _deckLinkKeyer?.Disable(); } catch { }
+                _fillKeyHwActive = false;
+                _reusableFillKeyFrame = null;
+            }
             try { _deckLinkOutput?.DisableVideoOutput(); } catch { }
             try { _deckLinkOutput?.DisableAudioOutput(); } catch { }
             _reusableOutputFrame = null;
             _reusableScaledOutputFrame = null;
-            _reusableFillKeyFrame = null;
         }
 
         private void QueueAudioOutput(IntPtr audioBuffer, uint sampleCount)
@@ -351,25 +354,28 @@ namespace DecklinkSwitcher
 
         private void DisplayActiveDeckLinkFrame()
         {
-            if (_deckLinkOutput == null) return;
-            if (_fillKeyMode && _fillKeyHwActive && _reusableFillKeyFrame != null)
+            if (!_isPlaying || _deckLinkOutput == null) return;
+            lock (_fillKeyLock)
             {
-                try
+                if (_fillKeyMode && _fillKeyHwActive && _reusableFillKeyFrame != null)
                 {
-                    DeckLinkFrameCompat.StartAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
                     try
                     {
-                        DeckLinkFrameCompat.GetBytes(_reusableFillKeyFrame, out IntPtr bgraPtr);
-                        MainWindow.RenderOverlaysBgra1080(bgraPtr);
+                        DeckLinkFrameCompat.StartAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                        try
+                        {
+                            DeckLinkFrameCompat.GetBytes(_reusableFillKeyFrame, out IntPtr bgraPtr);
+                            MainWindow.RenderOverlaysBgra1080(bgraPtr);
+                        }
+                        finally
+                        {
+                            DeckLinkFrameCompat.EndAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
+                        }
+                        _deckLinkOutput.DisplayVideoFrameSync(_reusableFillKeyFrame);
+                        return;
                     }
-                    finally
-                    {
-                        DeckLinkFrameCompat.EndAccess(_reusableFillKeyFrame, _BMDBufferAccessFlags.bmdBufferAccessWrite);
-                    }
-                    _deckLinkOutput.DisplayVideoFrameSync(_reusableFillKeyFrame);
-                    return;
+                    catch { }
                 }
-                catch { }
             }
             if (_reusableOutputFrame != null)
             {
@@ -492,11 +498,15 @@ namespace DecklinkSwitcher
             while (!ct.IsCancellationRequested)
             {
                 if (!_displaySignal.WaitOne(100)) continue;
-                if (ct.IsCancellationRequested) break;
+                if (ct.IsCancellationRequested)
+                {
+                    IntPtr leftover = Interlocked.Exchange(ref _pendingDisplayAudioPtr, IntPtr.Zero);
+                    if (leftover != IntPtr.Zero) System.Runtime.InteropServices.Marshal.FreeCoTaskMem(leftover);
+                    break;
+                }
 
-                IntPtr audioPtr = _pendingDisplayAudioPtr;
+                IntPtr audioPtr = Interlocked.Exchange(ref _pendingDisplayAudioPtr, IntPtr.Zero);
                 uint sampleCount = _pendingDisplayAudioSamples;
-                _pendingDisplayAudioPtr = IntPtr.Zero;
                 _pendingDisplayAudioSamples = 0;
 
                 try
@@ -551,6 +561,7 @@ namespace DecklinkSwitcher
 
         public void ScheduleFrame(object inputFrame, IDeckLinkAudioInputPacket audioPacket, float inputVolume = 1.0f)
         {
+            if (!_isPlaying || _deckLinkOutput == null) return;
             // Acquire processing slot BEFORE mixing or queuing audio so video + audio stay 1:1 atomic
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
             {
@@ -624,6 +635,7 @@ namespace DecklinkSwitcher
         
         public void ScheduleCustomFrame(IntPtr inputBuffer, int width, int height, int rowBytes, IntPtr audioBuffer, uint audioSampleCount, float inputVolume = 1.0f)
         {
+            if (!_isPlaying || _deckLinkOutput == null) return;
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
             {
                 Interlocked.Increment(ref _droppedOutputFrames);
@@ -691,6 +703,7 @@ namespace DecklinkSwitcher
 
         public void ScheduleSyntheticFrame(int sourceType)
         {
+            if (!_isPlaying || _deckLinkOutput == null) return;
             // Phase-lock synthetic loop to DeckLink hardware VSync instead of dropping 40ms audio+video chunks
             // when the PC timer fires a few milliseconds before DisplayVideoFrameSync finishes.
             if (Interlocked.CompareExchange(ref _isDisplaying, 1, 0) == 1)
@@ -727,6 +740,7 @@ namespace DecklinkSwitcher
                 unsafe
                 {
                     byte* ptr = (byte*)outputBuffer.ToPointer();
+                    bool frameWritten = false;
                     if (sourceType == 2) // Matte
                     {
                         // Matte Color (UYVY)
@@ -737,6 +751,7 @@ namespace DecklinkSwitcher
                             ptr[i + 2] = MainWindow.MatteV; // V
                             ptr[i + 3] = MainWindow.MatteY; // Y
                         }
+                        frameWritten = true;
                     }
                     else if (sourceType == 1) // Color Bars
                     {
@@ -765,6 +780,7 @@ namespace DecklinkSwitcher
                                 rowPtr[offset + 3] = colors[barIndex, 3];
                             }
                         }
+                        frameWritten = true;
                     }
                     else if (sourceType == 6) // YouTube direct 1080p UYVY
                     {
@@ -773,6 +789,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestYouTubeUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestYouTubeUyvy, 0, outputBuffer, MainWindow.LatestYouTubeUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -783,6 +800,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestSrtUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestSrtUyvy, 0, outputBuffer, MainWindow.LatestSrtUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -793,6 +811,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestReplayUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestReplayUyvy, 0, outputBuffer, MainWindow.LatestReplayUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -803,6 +822,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestSpout2Uyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestSpout2Uyvy, 0, outputBuffer, MainWindow.LatestSpout2Uyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -813,6 +833,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestOmtUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestOmtUyvy, 0, outputBuffer, MainWindow.LatestOmtUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -823,6 +844,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestNdiUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestNdiUyvy, 0, outputBuffer, MainWindow.LatestNdiUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -833,6 +855,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestHtmlSourceUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestHtmlSourceUyvy, 0, outputBuffer, MainWindow.LatestHtmlSourceUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -843,6 +866,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestCompositeUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestCompositeUyvy, 0, outputBuffer, MainWindow.LatestCompositeUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -853,6 +877,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestExtraSourceUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestExtraSourceUyvy, 0, outputBuffer, MainWindow.LatestExtraSourceUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -863,6 +888,7 @@ namespace DecklinkSwitcher
                             if (MainWindow.LatestMediaCompositeUyvy != null)
                             {
                                 System.Runtime.InteropServices.Marshal.Copy(MainWindow.LatestMediaCompositeUyvy, 0, outputBuffer, MainWindow.LatestMediaCompositeUyvy.Length);
+                                frameWritten = true;
                             }
                         }
                     }
@@ -882,7 +908,13 @@ namespace DecklinkSwitcher
                         if (deskUyvy != null)
                         {
                             System.Runtime.InteropServices.Marshal.Copy(deskUyvy, 0, outputBuffer, deskUyvy.Length);
+                            frameWritten = true;
                         }
+                    }
+
+                    if (!frameWritten)
+                    {
+                        ProgramCompositor.FillUyvySpan(ptr, width * height, 0x10801080u);
                     }
 
                     MainWindow.ApplyLogoOverlayUyvy(ptr);
@@ -966,11 +998,11 @@ namespace DecklinkSwitcher
                     bool shouldUpdatePreview = false;
                     bool captureForComposite = IsCompositeInput || MainWindow.ReplayEngine.IsBuffering;
                     if (IsProgramSource || captureForComposite) shouldUpdatePreview = true;
-                    else if (PreviewBitmap != null && Environment.TickCount - _lastPreviewTicks > 200) shouldUpdatePreview = true;
+                    else if (PreviewBitmap != null && Environment.TickCount64 - _lastPreviewTicks > 200) shouldUpdatePreview = true;
 
                     if (shouldUpdatePreview)
                     {
-                        _lastPreviewTicks = Environment.TickCount;
+                        _lastPreviewTicks = Environment.TickCount64;
                         
                         int width = DeckLinkFrameCompat.GetWidth(videoFrame);
                         int height = DeckLinkFrameCompat.GetHeight(videoFrame);

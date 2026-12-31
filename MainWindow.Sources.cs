@@ -351,8 +351,8 @@ namespace DecklinkSwitcher
                 else if (string.Equals(targetName, "Multi-Box", StringComparison.OrdinalIgnoreCase)) BtnComposite_Click(this, new RoutedEventArgs());
                 else if (string.Equals(targetName, "YouTube", StringComparison.OrdinalIgnoreCase)) BtnYouTube_Click(this, new RoutedEventArgs());
                 else if (string.Equals(targetName, "HTML", StringComparison.OrdinalIgnoreCase)) BtnHtmlSource_Click(this, new RoutedEventArgs());
-                else if (string.Equals(targetName, "NDI", StringComparison.OrdinalIgnoreCase)) BtnNdi_Click(this, new RoutedEventArgs());
-                else if (string.Equals(targetName, "SRT", StringComparison.OrdinalIgnoreCase)) BtnSrt_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "NDI", StringComparison.OrdinalIgnoreCase)) BtnNdiSource_Click(this, new RoutedEventArgs());
+                else if (string.Equals(targetName, "SRT", StringComparison.OrdinalIgnoreCase)) BtnSrtSource_Click(this, new RoutedEventArgs());
                 else if (string.Equals(targetName, "Spout2", StringComparison.OrdinalIgnoreCase)) BtnSpout2Source_Click(this, new RoutedEventArgs());
                 else if (string.Equals(targetName, "OMT", StringComparison.OrdinalIgnoreCase)) BtnOmtSource_Click(this, new RoutedEventArgs());
             }
@@ -550,12 +550,16 @@ namespace DecklinkSwitcher
         }
         private void PreviewMatte_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnMatte_Click(null, null);
 
+        [ThreadStatic]
+        private static Dictionary<string, byte[]>? _tlsCompositeScratchPerSource;
+
         private byte[]? GetCompositeScratchBuffer(string key)
         {
-            if (!_compositeScratchPerSource.TryGetValue(key, out var buf) || buf.Length != 1920 * 1080 * 2)
+            var dict = _tlsCompositeScratchPerSource ??= new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            if (!dict.TryGetValue(key, out var buf) || buf.Length != 1920 * 1080 * 2)
             {
                 buf = new byte[1920 * 1080 * 2];
-                _compositeScratchPerSource[key] = buf;
+                dict[key] = buf;
             }
             return buf;
         }
@@ -2263,21 +2267,30 @@ namespace DecklinkSwitcher
 
                 btnStart.Click += async (_, __) =>
                 {
-                    if (!extra.IsRunning)
+                    try
                     {
-                        cfg.Url = urlBox.Text.Trim();
-                        if (string.IsNullOrWhiteSpace(cfg.Url)) return;
-                        extra.IsRunning = true;
-                        btnStart.Content = "Stop";
-                        SaveCurrentSettings();
-                        await htmlSrc.StartAsync(cfg.Url);
-                        UpdateHtmlSourceMuteState();
+                        if (!extra.IsRunning)
+                        {
+                            cfg.Url = urlBox.Text.Trim();
+                            if (string.IsNullOrWhiteSpace(cfg.Url)) return;
+                            extra.IsRunning = true;
+                            btnStart.Content = "Stop";
+                            SaveCurrentSettings();
+                            await htmlSrc.StartAsync(cfg.Url);
+                            UpdateHtmlSourceMuteState();
+                        }
+                        else
+                        {
+                            extra.IsRunning = false;
+                            btnStart.Content = "Load";
+                            htmlSrc.Stop();
+                        }
                     }
-                    else
+                    catch (Exception ex)
                     {
                         extra.IsRunning = false;
                         btnStart.Content = "Load";
-                        htmlSrc.Stop();
+                        Log($"Extra HTML '{cfg.Name}' error: {ex.Message}");
                     }
                 };
 
@@ -2703,7 +2716,11 @@ namespace DecklinkSwitcher
                     else if (srtSrc != null) await srtSrc.StartAsync(cfg.Url);
                 }
 
-                btnConnect.Click += async (_, __) => await ConnectStreamAsync();
+                btnConnect.Click += async (_, __) =>
+                {
+                    try { await ConnectStreamAsync(); }
+                    catch (Exception ex) { Log($"Extra stream '{cfg.Name}' connect error: {ex.Message}"); }
+                };
                 btnStop.Click += (_, __) =>
                 {
                     extra.IsRunning = false;
@@ -5046,18 +5063,25 @@ namespace DecklinkSwitcher
 
                 btnLoadPdf.Click += async (_, __) =>
                 {
-                    var dlg = new Microsoft.Win32.OpenFileDialog
+                    try
                     {
-                        Title = "Select PowerPoint (.pptx/.ppt), PDF, or Slide Image",
-                        Filter = "Presentations & Images (*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PowerPoint (*.pptx;*.ppt;*.ppsx)|*.pptx;*.ppt;*.ppsx|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
-                    };
-                    if (dlg.ShowDialog(this) == true)
+                        var dlg = new Microsoft.Win32.OpenFileDialog
+                        {
+                            Title = "Select PowerPoint (.pptx/.ppt), PDF, or Slide Image",
+                            Filter = "Presentations & Images (*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pptx;*.ppt;*.ppsx;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PowerPoint (*.pptx;*.ppt;*.ppsx)|*.pptx;*.ppt;*.ppsx|PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
+                        };
+                        if (dlg.ShowDialog(this) == true)
+                        {
+                            bool ok = await deck.LoadPathAsync(dlg.FileName, 0);
+                            if (!ok && !string.IsNullOrWhiteSpace(deck.LastError))
+                                System.Windows.MessageBox.Show(this, deck.LastError, "Slides Source", MessageBoxButton.OK, MessageBoxImage.Warning);
+                            else
+                                syncDeckCfg(true);
+                        }
+                    }
+                    catch (Exception ex)
                     {
-                        bool ok = await deck.LoadPathAsync(dlg.FileName, 0);
-                        if (!ok && !string.IsNullOrWhiteSpace(deck.LastError))
-                            System.Windows.MessageBox.Show(this, deck.LastError, "Slides Source", MessageBoxButton.OK, MessageBoxImage.Warning);
-                        else
-                            syncDeckCfg(true);
+                        Log($"SlideDeck load error: {ex.Message}");
                     }
                 };
 
@@ -5251,6 +5275,12 @@ namespace DecklinkSwitcher
             {
                 _activeExtraSource = null;
                 BtnColorBars_Click(null, null);
+            }
+            if (_pvwSourceType == 10 && _pvwExtraSource == extra)
+            {
+                _pvwExtraSource = null;
+                _pvwSourceType = -1;
+                if (PreviewPvw != null) PreviewPvw.Source = null;
             }
             lock (_extraSourcesLock) _extraSources.Remove(extra);
             SwitcherPanel.Children.Remove(extra.TileBorder);
@@ -5521,7 +5551,11 @@ namespace DecklinkSwitcher
         }
         private void PreviewNdi_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnNdiSource_Click(null, null);
 
-        private async void BtnRefreshNdi_Click(object sender, RoutedEventArgs e) => await RefreshNdiSourcesAsync();
+        private async void BtnRefreshNdi_Click(object sender, RoutedEventArgs e)
+        {
+            try { await RefreshNdiSourcesAsync(); }
+            catch (Exception ex) { Log("NDI refresh click error: " + ex.Message); }
+        }
 
         private async Task RefreshNdiSourcesAsync()
         {
@@ -5644,7 +5678,11 @@ namespace DecklinkSwitcher
 
         private void PreviewSpout2_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnSpout2Source_Click(null, null);
 
-        private async void BtnRefreshSpout2_Click(object sender, RoutedEventArgs e) => await RefreshSpout2SourcesAsync();
+        private async void BtnRefreshSpout2_Click(object sender, RoutedEventArgs e)
+        {
+            try { await RefreshSpout2SourcesAsync(); }
+            catch (Exception ex) { Log("[Spout2 Input] Refresh click error: " + ex.Message); }
+        }
 
         private async Task RefreshSpout2SourcesAsync()
         {
@@ -5788,7 +5826,11 @@ namespace DecklinkSwitcher
 
         private void PreviewOmt_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => BtnOmtSource_Click(null, null);
 
-        private async void BtnRefreshOmt_Click(object sender, RoutedEventArgs e) => await RefreshOmtSourcesAsync();
+        private async void BtnRefreshOmt_Click(object sender, RoutedEventArgs e)
+        {
+            try { await RefreshOmtSourcesAsync(); }
+            catch (Exception ex) { Log("[OMT Input] Refresh click error: " + ex.Message); }
+        }
 
         private async Task RefreshOmtSourcesAsync()
         {
@@ -5859,15 +5901,29 @@ namespace DecklinkSwitcher
 
         private async void BtnConnectYouTube_Click(object sender, RoutedEventArgs e)
         {
-            string url = TxtYouTubeUrl.Text.Trim();
-            SaveCurrentSettings();
-            BtnConnectYouTube.IsEnabled = false;
-            BtnDisconnectYouTube.IsEnabled = true;
-            await _youtubeSource.StartAsync(url);
-            if (!_youtubeSource.IsStreaming)
+            try
+            {
+                if (_youtubeSource == null)
+                {
+                    Log("YouTube source is not initialized.");
+                    return;
+                }
+                string url = TxtYouTubeUrl.Text.Trim();
+                SaveCurrentSettings();
+                BtnConnectYouTube.IsEnabled = false;
+                BtnDisconnectYouTube.IsEnabled = true;
+                await _youtubeSource.StartAsync(url);
+                if (!_youtubeSource.IsStreaming)
+                {
+                    BtnConnectYouTube.IsEnabled = true;
+                    BtnDisconnectYouTube.IsEnabled = false;
+                }
+            }
+            catch (Exception ex)
             {
                 BtnConnectYouTube.IsEnabled = true;
                 BtnDisconnectYouTube.IsEnabled = false;
+                Log($"YouTube connect error: {ex.Message}");
             }
         }
 
@@ -5930,11 +5986,25 @@ namespace DecklinkSwitcher
 
         private async void BtnConnectSrt_Click(object sender, RoutedEventArgs e)
         {
-            string url = TxtSrtSourceUrl.Text.Trim();
-            SaveCurrentSettings();
-            BtnConnectSrt.IsEnabled = false;
-            BtnDisconnectSrt.IsEnabled = true;
-            await _srtSource.StartAsync(url);
+            try
+            {
+                if (_srtSource == null)
+                {
+                    Log("SRT source is not initialized.");
+                    return;
+                }
+                string url = TxtSrtSourceUrl.Text.Trim();
+                SaveCurrentSettings();
+                BtnConnectSrt.IsEnabled = false;
+                BtnDisconnectSrt.IsEnabled = true;
+                await _srtSource.StartAsync(url);
+            }
+            catch (Exception ex)
+            {
+                BtnConnectSrt.IsEnabled = true;
+                BtnDisconnectSrt.IsEnabled = false;
+                Log($"SRT source connect error: {ex.Message}");
+            }
         }
 
         private void BtnDisconnectSrt_Click(object sender, RoutedEventArgs e)
@@ -6009,11 +6079,23 @@ namespace DecklinkSwitcher
 
         private async void BtnConnectHtmlSource_Click(object sender, RoutedEventArgs e)
         {
-            string url = TxtHtmlSourceUrl.Text.Trim();
-            SaveCurrentSettings();
-            BtnDisconnectHtmlSource.IsEnabled = true;
-            await _htmlSource.StartAsync(url);
-            UpdateHtmlSourceMuteState();
+            try
+            {
+                if (_htmlSource == null)
+                {
+                    Log("HTML source is not initialized.");
+                    return;
+                }
+                string url = TxtHtmlSourceUrl.Text.Trim();
+                SaveCurrentSettings();
+                BtnDisconnectHtmlSource.IsEnabled = true;
+                await _htmlSource.StartAsync(url);
+                UpdateHtmlSourceMuteState();
+            }
+            catch (Exception ex)
+            {
+                Log($"HTML source connect error: {ex.Message}");
+            }
         }
 
         private void BtnReloadHtmlSource_Click(object sender, RoutedEventArgs e)
@@ -7347,20 +7429,19 @@ namespace DecklinkSwitcher
         {
             int? num = GetActiveSourceNumber();
             if (!num.HasValue || SwitcherPanel == null) return "";
+            var visibleTiles = SwitcherPanel.Children.OfType<FrameworkElement>().Where(fe => fe.Visibility == Visibility.Visible).ToList();
             int idx = num.Value - 1;
-            if (idx < 0 || idx >= SwitcherPanel.Children.Count) return "";
-            if (SwitcherPanel.Children[idx] is FrameworkElement fe)
-                return GetTileIdentifier(fe);
-            return "";
+            if (idx < 0 || idx >= visibleTiles.Count) return "";
+            return GetTileIdentifier(visibleTiles[idx]);
         }
 
         internal bool SwitchToSourceByIdentifier(string sourceId)
         {
             if (string.IsNullOrWhiteSpace(sourceId) || SwitcherPanel == null || !SwitcherPanel.IsEnabled) return false;
-            for (int i = 0; i < SwitcherPanel.Children.Count; i++)
+            var visibleTiles = SwitcherPanel.Children.OfType<FrameworkElement>().Where(fe => fe.Visibility == Visibility.Visible).ToList();
+            for (int i = 0; i < visibleTiles.Count; i++)
             {
-                if (SwitcherPanel.Children[i] is FrameworkElement fe &&
-                    string.Equals(GetTileIdentifier(fe), sourceId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(GetTileIdentifier(visibleTiles[i]), sourceId, StringComparison.OrdinalIgnoreCase))
                 {
                     return SwitchToSourceByNumber(i + 1);
                 }
@@ -7466,10 +7547,10 @@ namespace DecklinkSwitcher
             if (fe == TileMatte) { BtnMatte_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileYouTube) { BtnYouTube_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileHtmlSource) { BtnHtmlSource_Click(this, new RoutedEventArgs()); return true; }
-            if (fe == TileNdi) { BtnNdi_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileNdi) { BtnNdiSource_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileSpout2) { BtnSpout2Source_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileOmt) { BtnOmtSource_Click(this, new RoutedEventArgs()); return true; }
-            if (fe == TileSrt) { BtnSrt_Click(this, new RoutedEventArgs()); return true; }
+            if (fe == TileSrt) { BtnSrtSource_Click(this, new RoutedEventArgs()); return true; }
             if (fe == TileComposite) { BtnComposite_Click(this, new RoutedEventArgs()); return true; }
 
             if (fe.Tag is string tagId && !string.IsNullOrEmpty(tagId))
@@ -7570,6 +7651,8 @@ namespace DecklinkSwitcher
                     return _extraCompositeScenes.FirstOrDefault(s => s.Config.Id == compositeSceneId)?.PreviewBmp;
                 case 10: return extraSource?.PreviewBitmap;
                 case 11: return PreviewSrt?.Source;
+                case 13: return PreviewSpout2?.Source;
+                case 14: return PreviewOmt?.Source;
                 default: return null;
             }
         }

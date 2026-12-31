@@ -110,10 +110,13 @@ namespace DecklinkSwitcher
         public bool IsGateOpen => _gateOpen;
         public float GainReductionDb => _lastCompGrDb;
 
+        private bool _delayRingDirty;
+
         public void Reset()
         {
             if (_delayRing != null) Array.Clear(_delayRing, 0, _delayRing.Length);
             _delayWriteFrame = 0;
+            _delayRingDirty = false;
             _gateGain = 1.0f;
             _gateHoldSamples = 0;
             _gateOpen = true;
@@ -127,6 +130,13 @@ namespace DecklinkSwitcher
             bool gateOn = cfg.GateEnabled;
             bool compOn = cfg.CompEnabled;
 
+            if (delayMs == 0 && _delayRingDirty && _delayRing != null)
+            {
+                Array.Clear(_delayRing, 0, _delayRing.Length);
+                _delayWriteFrame = 0;
+                _delayRingDirty = false;
+            }
+
             if (delayMs == 0 && !gateOn && !compOn)
             {
                 _gateOpen = true;
@@ -139,6 +149,7 @@ namespace DecklinkSwitcher
             if (delayMs > 0)
             {
                 _delayRing ??= new float[MaxDelayFrames * 2];
+                _delayRingDirty = true;
                 delayFrames = Math.Clamp((int)(delayMs * (SampleRate / 1000.0)), 1, MaxDelayFrames - 1);
             }
 

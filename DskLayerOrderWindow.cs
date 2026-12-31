@@ -232,7 +232,7 @@ namespace DecklinkSwitcher
             RebuildList(0);
 
             _tallyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-            _tallyTimer.Tick += (_, __) => RebuildList(_listBox.SelectedIndex);
+            _tallyTimer.Tick += (_, __) => RefreshTalliesInPlace();
             _tallyTimer.Start();
             Closed += (_, __) => _tallyTimer.Stop();
         }
@@ -278,9 +278,27 @@ namespace DecklinkSwitcher
             RebuildList(selectIdx >= 0 ? selectIdx : _listBox.SelectedIndex);
         }
 
+        private readonly List<(string Key, TextBlock Tally, TextBlock Label)> _rowRefs = new();
+        private bool _isDragging;
+
+        private void RefreshTalliesInPlace()
+        {
+            if (_isDragging) return;
+            for (int i = 0; i < _rowRefs.Count; i++)
+            {
+                var (key, tally, label) = _rowRefs[i];
+                bool live = _isLayerLive(key);
+                string wantText = live ? "● ON AIR" : "";
+                if (tally.Text != wantText) tally.Text = wantText;
+                var wantWeight = live ? FontWeights.Bold : FontWeights.SemiBold;
+                if (label.FontWeight != wantWeight) label.FontWeight = wantWeight;
+            }
+        }
+
         private void RebuildList(int keepSelIdx)
         {
             _listBox.Items.Clear();
+            _rowRefs.Clear();
             for (int i = 0; i < _topToBottom.Count; i++)
             {
                 string key = _topToBottom[i];
@@ -311,7 +329,7 @@ namespace DecklinkSwitcher
                 DockPanel.SetDock(tally, Dock.Right);
                 row.Children.Add(tally);
 
-                row.Children.Add(new TextBlock
+                var label = new TextBlock
                 {
                     Text = "☰  " + DskLayerOrderManager.GetDisplayName(key),
                     FontSize = 11.5,
@@ -319,7 +337,9 @@ namespace DecklinkSwitcher
                     Foreground = Brushes.White,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
-                });
+                };
+                row.Children.Add(label);
+                _rowRefs.Add((key, tally, label));
 
                 _listBox.Items.Add(new ListBoxItem { Content = row, Tag = key, Cursor = Cursors.SizeNS });
             }
@@ -340,8 +360,16 @@ namespace DecklinkSwitcher
             Point cur = e.GetPosition(_listBox);
             if (Math.Abs(cur.Y - _dragStartPt.Y) > 6)
             {
-                DragDrop.DoDragDrop(_listBox, _dragSrcIdx, DragDropEffects.Move);
-                _dragSrcIdx = -1;
+                _isDragging = true;
+                try
+                {
+                    DragDrop.DoDragDrop(_listBox, _dragSrcIdx, DragDropEffects.Move);
+                }
+                finally
+                {
+                    _isDragging = false;
+                    _dragSrcIdx = -1;
+                }
             }
         }
 

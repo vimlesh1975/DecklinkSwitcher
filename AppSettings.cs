@@ -371,15 +371,27 @@ namespace DecklinkSwitcher
             return new AppSettings();
         }
 
+        private static readonly object _saveLock = new object();
+
         public void Save()
         {
-            try
+            lock (_saveLock)
             {
-                string path = GetSettingsPath();
-                string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(path, json);
+                try
+                {
+                    if (!double.IsFinite(WindowWidth) || WindowWidth <= 0) WindowWidth = 1280;
+                    if (!double.IsFinite(WindowHeight) || WindowHeight <= 0) WindowHeight = 800;
+                    if (!double.IsFinite(WindowLeft)) WindowLeft = 0;
+                    if (!double.IsFinite(WindowTop)) WindowTop = 0;
+
+                    string path = GetSettingsPath();
+                    string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+                    string tmp = path + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, path, overwrite: true);
+                }
+                catch { }
             }
-            catch { }
         }
     }
 

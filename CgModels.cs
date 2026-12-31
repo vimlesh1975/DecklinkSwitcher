@@ -301,6 +301,7 @@ namespace DecklinkSwitcher
         public Bitmap[] Frames { get; init; } = Array.Empty<Bitmap>();
         public int[] DelaysMs { get; init; } = Array.Empty<int>();
         public int TotalDurationMs { get; init; }
+        public bool IsDisposed { get; set; }
     }
 
     public static class LocalCgGifDecoder
@@ -364,6 +365,8 @@ namespace DecklinkSwitcher
                 byte[]? bytes = isUrl
                     ? LocalCgDataBinder.GetOrFetchImageBytes(resolvedPathOrUrl)
                     : File.ReadAllBytes(resolvedPathOrUrl);
+                // Remote URL download still in flight: do not cache null permanently
+                if (isUrl && bytes == null) return null;
                 if (bytes != null && bytes.Length > 6 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F')
                 {
                     using var ms = new MemoryStream(bytes);
@@ -440,11 +443,21 @@ namespace DecklinkSwitcher
                 decoded = null;
             }
 
+            static void DisposeGifSafely(DecodedGif gif)
+            {
+                lock (gif)
+                {
+                    if (gif.IsDisposed) return;
+                    gif.IsDisposed = true;
+                    foreach (var f in gif.Frames) { try { f.Dispose(); } catch { } }
+                }
+            }
+
             lock (_lock)
             {
                 if (_cache.TryGetValue(resolvedPathOrUrl, out var old) && old.Gif != null)
                 {
-                    foreach (var f in old.Gif.Frames) { try { f.Dispose(); } catch { } }
+                    DisposeGifSafely(old.Gif);
                 }
                 else
                 {
@@ -454,7 +467,7 @@ namespace DecklinkSwitcher
                         string evict = _order.Dequeue();
                         if (_cache.TryGetValue(evict, out var ev) && ev.Gif != null)
                         {
-                            foreach (var f in ev.Gif.Frames) { try { f.Dispose(); } catch { } }
+                            DisposeGifSafely(ev.Gif);
                         }
                         _cache.Remove(evict);
                     }

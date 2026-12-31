@@ -24,19 +24,31 @@ namespace DecklinkSwitcher
 
         public static volatile bool IsFtbActive = false;
         public static volatile bool IsFtbFading = false;
+        private static readonly object _ftbLock = new object();
         private static long _ftbStartTicks = 0;
         private static double _ftbStartLevel = 0.0;
 
         public static void ToggleFtb()
         {
-            double current = GetFtbLevel();
-            _ftbStartLevel = current;
-            _ftbStartTicks = Stopwatch.GetTimestamp();
-            IsFtbActive = !IsFtbActive;
-            IsFtbFading = true;
+            lock (_ftbLock)
+            {
+                double current = GetFtbLevelLocked();
+                _ftbStartLevel = current;
+                _ftbStartTicks = Stopwatch.GetTimestamp();
+                IsFtbActive = !IsFtbActive;
+                IsFtbFading = true;
+            }
         }
 
         public static double GetFtbLevel()
+        {
+            lock (_ftbLock)
+            {
+                return GetFtbLevelLocked();
+            }
+        }
+
+        private static double GetFtbLevelLocked()
         {
             double target = IsFtbActive ? 1.0 : 0.0;
             if (!IsFtbFading) return target;
@@ -104,19 +116,36 @@ namespace DecklinkSwitcher
             startX &= ~1;
             if (startX < 0) startX = 0;
             if (startY < 0) startY = 0;
-            if (startX + boxW > 1920) startX = (1920 - boxW) & ~1;
-            if (startY + boxH > 1080) startY = 1080 - boxH;
+            if (boxW > 1920)
+            {
+                startX = 0;
+            }
+            else if (startX + boxW > 1920)
+            {
+                startX = Math.Max(0, (1920 - boxW) & ~1);
+            }
+            if (boxH > 1080)
+            {
+                startY = 0;
+            }
+            else if (startY + boxH > 1080)
+            {
+                startY = Math.Max(0, 1080 - boxH);
+            }
+            int copyW = Math.Min(boxW, 1920 - startX);
+            int copyH = Math.Min(boxH, 1080 - startY);
+            if (copyW <= 1 || copyH <= 0) return;
 
             fixed (byte* pY = yArr)
             fixed (byte* pU = uArr)
             fixed (byte* pV = vArr)
             fixed (byte* pA = aArr)
             {
-                for (int ly = 0; ly < boxH; ly++)
+                for (int ly = 0; ly < copyH; ly++)
                 {
                     byte* dstRow = uyvyBuffer + ((startY + ly) * 1920 + startX) * 2;
                     int rowIdx = ly * boxW;
-                    for (int lx = 0; lx + 1 < boxW; lx += 2)
+                    for (int lx = 0; lx + 1 < copyW; lx += 2)
                     {
                         int idx0 = rowIdx + lx;
                         int idx1 = idx0 + 1;
@@ -214,16 +243,33 @@ namespace DecklinkSwitcher
             startX &= ~1;
             if (startX < 0) startX = 0;
             if (startY < 0) startY = 0;
-            if (startX + boxW > 1920) startX = (1920 - boxW) & ~1;
-            if (startY + boxH > 1080) startY = 1080 - boxH;
+            if (boxW > 1920)
+            {
+                startX = 0;
+            }
+            else if (startX + boxW > 1920)
+            {
+                startX = Math.Max(0, (1920 - boxW) & ~1);
+            }
+            if (boxH > 1080)
+            {
+                startY = 0;
+            }
+            else if (startY + boxH > 1080)
+            {
+                startY = Math.Max(0, 1080 - boxH);
+            }
+            int copyW = Math.Min(boxW, 1920 - startX);
+            int copyH = Math.Min(boxH, 1080 - startY);
+            if (copyW <= 0 || copyH <= 0) return;
 
             fixed (byte* pY = yArr, pU = uArr, pV = vArr, pA = aArr)
             {
-                for (int ly = 0; ly < boxH; ly++)
+                for (int ly = 0; ly < copyH; ly++)
                 {
                     byte* dstRow = bgraBuffer + ((startY + ly) * 1920 + startX) * 4;
                     int rowIdx = ly * boxW;
-                    for (int lx = 0; lx < boxW; lx++)
+                    for (int lx = 0; lx < copyW; lx++)
                     {
                         int idx = rowIdx + lx;
                         int a = (pA[idx] * opacityScale + 127) / 255;
@@ -236,30 +282,51 @@ namespace DecklinkSwitcher
             }
         }
 
-        public static void RenderOverlaysBgra1080(IntPtr destBgra)
+        public static unsafe void RenderOverlaysBgra1080(IntPtr destBgra)
         {
             if (destBgra == IntPtr.Zero) return;
-            byte[] buf = RenderOverlaysBgra1080();
-            Marshal.Copy(buf, 0, destBgra, buf.Length);
+            lock (_fillKeyRenderLock)
+            {
+                byte[] buf = RenderOverlaysBgra1080Locked();
+                Marshal.Copy(buf, 0, destBgra, buf.Length);
+            }
+        }
+
+        public static unsafe void RenderOverlaysBgra1080Copy(byte[] destBgra)
+        {
+            if (destBgra == null || destBgra.Length < 1920 * 1080 * 4) return;
+            lock (_fillKeyRenderLock)
+            {
+                byte[] buf = RenderOverlaysBgra1080Locked();
+                Buffer.BlockCopy(buf, 0, destBgra, 0, buf.Length);
+            }
         }
 
         public static unsafe byte[] RenderOverlaysBgra1080()
         {
             lock (_fillKeyRenderLock)
             {
-                const int byteCount = 1920 * 1080 * 4;
-                if (_fillKeyBgraBuffer == null || _fillKeyBgraBuffer.Length != byteCount)
-                    _fillKeyBgraBuffer = new byte[byteCount];
-                else
-                    Array.Clear(_fillKeyBgraBuffer, 0, byteCount);
-
-                fixed (byte* bgraPtr = _fillKeyBgraBuffer)
-                {
-                    MainWindow.CompositeActiveOverlaysOntoBgra(bgraPtr);
-                }
-
-                return _fillKeyBgraBuffer;
+                byte[] buf = RenderOverlaysBgra1080Locked();
+                byte[] copy = new byte[buf.Length];
+                Buffer.BlockCopy(buf, 0, copy, 0, buf.Length);
+                return copy;
             }
+        }
+
+        private static unsafe byte[] RenderOverlaysBgra1080Locked()
+        {
+            const int byteCount = 1920 * 1080 * 4;
+            if (_fillKeyBgraBuffer == null || _fillKeyBgraBuffer.Length != byteCount)
+                _fillKeyBgraBuffer = new byte[byteCount];
+            else
+                Array.Clear(_fillKeyBgraBuffer, 0, byteCount);
+
+            fixed (byte* bgraPtr = _fillKeyBgraBuffer)
+            {
+                MainWindow.CompositeActiveOverlaysOntoBgra(bgraPtr);
+            }
+
+            return _fillKeyBgraBuffer;
         }
 
         public static unsafe void ApplyUyvyTransition1080(byte* pFrom, byte* uyvyBuffer, double progress, TransitionType type)
@@ -934,6 +1001,8 @@ namespace DecklinkSwitcher
             }
         }
 
+        private static readonly object _zoomBgraLock = new object();
+
         public static unsafe byte[] ApplySpotlightZoomBgra480(byte[] bgra480)
         {
             SnapshotSpotlightState(out var mode, out double eased, out float nx, out float ny, out float maxZoom, out float radNorm);
@@ -942,15 +1011,18 @@ namespace DecklinkSwitcher
             const int width = 480;
             const int height = 270;
             const int len = width * height * 4;
-            if (_zoomScratchBgra480 == null || _zoomScratchBgra480.Length != len)
-                _zoomScratchBgra480 = new byte[len];
-            Buffer.BlockCopy(bgra480, 0, _zoomScratchBgra480, 0, len);
-
-            int cx = (int)Math.Round(nx * width);
-            int cy = (int)Math.Round(ny * height);
-
-            fixed (byte* srcBase = bgra480, dstBase = _zoomScratchBgra480)
+            byte[] result = new byte[len];
+            lock (_zoomBgraLock)
             {
+                if (_zoomScratchBgra480 == null || _zoomScratchBgra480.Length != len)
+                    _zoomScratchBgra480 = new byte[len];
+                Buffer.BlockCopy(bgra480, 0, _zoomScratchBgra480, 0, len);
+
+                int cx = (int)Math.Round(nx * width);
+                int cy = (int)Math.Round(ny * height);
+
+                fixed (byte* srcBase = bgra480, dstBase = _zoomScratchBgra480)
+                {
                 if (mode == SpotlightZoomMode.Spotlight)
                 {
                     float radius = radNorm * height;
@@ -1041,8 +1113,10 @@ namespace DecklinkSwitcher
                         }
                     }
                 }
+                }
+                Buffer.BlockCopy(_zoomScratchBgra480, 0, result, 0, len);
             }
-            return _zoomScratchBgra480;
+            return result;
         }
 
         public static unsafe void BlendCreditsUyvy(byte* uyvyBuffer)

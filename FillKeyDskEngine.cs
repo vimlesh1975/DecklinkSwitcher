@@ -217,21 +217,32 @@ namespace DecklinkSwitcher
                             int fgR = Math.Clamp(c0 + rChroma, 0, 255);
                             int fgG = Math.Clamp(c0 - gChroma, 0, 255);
                             int fgB = Math.Clamp(c0 + bChroma, 0, 255);
-                            int invA = 255 - a0;
-                            if (premul)
+                            if (premul && rawA0 > 0 && rawA0 < 255)
                             {
-                                dstBgra[di] = (byte)Math.Clamp(((dstBgra[di] * invA + fgB * opScale) >> 8), 0, 255);
-                                dstBgra[di + 1] = (byte)Math.Clamp(((dstBgra[di + 1] * invA + fgG * opScale) >> 8), 0, 255);
-                                dstBgra[di + 2] = (byte)Math.Clamp(((dstBgra[di + 2] * invA + fgR * opScale) >> 8), 0, 255);
+                                fgR = Math.Min(255, (fgR * 255) / rawA0);
+                                fgG = Math.Min(255, (fgG * 255) / rawA0);
+                                fgB = Math.Min(255, (fgB * 255) / rawA0);
+                            }
+                            int dstA0 = dstBgra[di + 3];
+                            if (dstA0 == 0 || a0 == 255)
+                            {
+                                dstBgra[di] = (byte)fgB;
+                                dstBgra[di + 1] = (byte)fgG;
+                                dstBgra[di + 2] = (byte)fgR;
+                                dstBgra[di + 3] = (byte)a0;
                             }
                             else
                             {
-                                dstBgra[di] = (byte)((dstBgra[di] * invA + fgB * a0) / 255);
-                                dstBgra[di + 1] = (byte)((dstBgra[di + 1] * invA + fgG * a0) / 255);
-                                dstBgra[di + 2] = (byte)((dstBgra[di + 2] * invA + fgR * a0) / 255);
+                                int invA = 255 - a0;
+                                int outA = a0 + ((dstA0 * invA + 127) / 255);
+                                if (outA > 0)
+                                {
+                                    dstBgra[di] = (byte)((fgB * a0 * 255 + dstBgra[di] * dstA0 * invA) / (outA * 255));
+                                    dstBgra[di + 1] = (byte)((fgG * a0 * 255 + dstBgra[di + 1] * dstA0 * invA) / (outA * 255));
+                                    dstBgra[di + 2] = (byte)((fgR * a0 * 255 + dstBgra[di + 2] * dstA0 * invA) / (outA * 255));
+                                    dstBgra[di + 3] = (byte)outA;
+                                }
                             }
-                            int dstA0 = dstBgra[di + 3];
-                            dstBgra[di + 3] = (byte)(dstA0 == 255 ? 255 : Math.Min(255, dstA0 + (((255 - dstA0) * a0 + 127) / 255)));
                         }
                     }
 
@@ -244,21 +255,32 @@ namespace DecklinkSwitcher
                             int fgR = Math.Clamp(c1 + rChroma, 0, 255);
                             int fgG = Math.Clamp(c1 - gChroma, 0, 255);
                             int fgB = Math.Clamp(c1 + bChroma, 0, 255);
-                            int invA = 255 - a1;
-                            if (premul)
+                            if (premul && rawA1 > 0 && rawA1 < 255)
                             {
-                                dstBgra[di + 4] = (byte)Math.Clamp(((dstBgra[di + 4] * invA + fgB * opScale) >> 8), 0, 255);
-                                dstBgra[di + 5] = (byte)Math.Clamp(((dstBgra[di + 5] * invA + fgG * opScale) >> 8), 0, 255);
-                                dstBgra[di + 6] = (byte)Math.Clamp(((dstBgra[di + 6] * invA + fgR * opScale) >> 8), 0, 255);
+                                fgR = Math.Min(255, (fgR * 255) / rawA1);
+                                fgG = Math.Min(255, (fgG * 255) / rawA1);
+                                fgB = Math.Min(255, (fgB * 255) / rawA1);
+                            }
+                            int dstA1 = dstBgra[di + 7];
+                            if (dstA1 == 0 || a1 == 255)
+                            {
+                                dstBgra[di + 4] = (byte)fgB;
+                                dstBgra[di + 5] = (byte)fgG;
+                                dstBgra[di + 6] = (byte)fgR;
+                                dstBgra[di + 7] = (byte)a1;
                             }
                             else
                             {
-                                dstBgra[di + 4] = (byte)((dstBgra[di + 4] * invA + fgB * a1) / 255);
-                                dstBgra[di + 5] = (byte)((dstBgra[di + 5] * invA + fgG * a1) / 255);
-                                dstBgra[di + 6] = (byte)((dstBgra[di + 6] * invA + fgR * a1) / 255);
+                                int invA = 255 - a1;
+                                int outA = a1 + ((dstA1 * invA + 127) / 255);
+                                if (outA > 0)
+                                {
+                                    dstBgra[di + 4] = (byte)((fgB * a1 * 255 + dstBgra[di + 4] * dstA1 * invA) / (outA * 255));
+                                    dstBgra[di + 5] = (byte)((fgG * a1 * 255 + dstBgra[di + 5] * dstA1 * invA) / (outA * 255));
+                                    dstBgra[di + 6] = (byte)((fgR * a1 * 255 + dstBgra[di + 6] * dstA1 * invA) / (outA * 255));
+                                    dstBgra[di + 7] = (byte)outA;
+                                }
                             }
-                            int dstA1 = dstBgra[di + 7];
-                            dstBgra[di + 7] = (byte)(dstA1 == 255 ? 255 : Math.Min(255, dstA1 + (((255 - dstA1) * a1 + 127) / 255)));
                         }
                     }
                 }
@@ -364,18 +386,18 @@ namespace DecklinkSwitcher
                         }
                         else
                         {
-                            // WPF Bgra32 expects premultiplied RGB
-                            if (premul)
+                            // PixelFormats.Bgra32 expects straight (non-premultiplied) RGB
+                            if (premul && rawA > 0 && rawA < 255)
                             {
-                                pDst[dOff] = (byte)((b * opScale) >> 8);
-                                pDst[dOff + 1] = (byte)((g * opScale) >> 8);
-                                pDst[dOff + 2] = (byte)((r * opScale) >> 8);
+                                pDst[dOff] = (byte)Math.Min(255, (b * 255) / rawA);
+                                pDst[dOff + 1] = (byte)Math.Min(255, (g * 255) / rawA);
+                                pDst[dOff + 2] = (byte)Math.Min(255, (r * 255) / rawA);
                             }
                             else
                             {
-                                pDst[dOff] = (byte)((b * a) / 255);
-                                pDst[dOff + 1] = (byte)((g * a) / 255);
-                                pDst[dOff + 2] = (byte)((r * a) / 255);
+                                pDst[dOff] = (byte)b;
+                                pDst[dOff + 1] = (byte)g;
+                                pDst[dOff + 2] = (byte)r;
                             }
                             pDst[dOff + 3] = (byte)a;
                         }

@@ -227,7 +227,7 @@ namespace DecklinkSwitcher
             el.Keyframes ??= new List<CgKeyframe>();
             int snapped = Math.Max(0, (int)Math.Round(timeMs / 25.0) * 25);
 
-            var nearKfs = el.Keyframes.Where(k => Math.Abs(k.TimeMs - snapped) <= 25).ToList();
+            var nearKfs = el.Keyframes.Where(k => k.TimeMs == snapped).ToList();
             CgKeyframe? fullExisting = nearKfs.FirstOrDefault(k => string.IsNullOrWhiteSpace(k.Props));
 
             // Update any existing keyframes (full or detached per-prop) at this timestamp
@@ -275,7 +275,7 @@ namespace DecklinkSwitcher
             int snapped = Math.Max(0, (int)Math.Round(timeMs / 25.0) * 25);
             var pose = EvaluatePose(el, snapped);
 
-            var existing = el.Keyframes.FirstOrDefault(k => Math.Abs(k.TimeMs - snapped) <= 25 && k.AffectsProp(prop));
+            var existing = el.Keyframes.FirstOrDefault(k => k.TimeMs == snapped && k.AffectsProp(prop));
             if (existing != null)
             {
                 if (!string.IsNullOrWhiteSpace(easing)) existing.Easing = easing;

@@ -219,6 +219,8 @@ namespace DecklinkSwitcher
             _cmbPages.SelectionChanged += (_, __) =>
             {
                 if (_updatingUi || _cmbPages.SelectedIndex < 0) return;
+                StopTestAnimIfRunning();
+                _timelinePanel?.ClearKeyframeSelection();
                 _pageIndex = _cmbPages.SelectedIndex;
                 _selectedElementIdx = CurrentPage.Elements.Count > 0 ? 0 : -1;
                 _selectedIndices.Clear();
@@ -1228,6 +1230,24 @@ namespace DecklinkSwitcher
             if (_pnlRollerHeightBox != null) _pnlRollerHeightBox.Visibility = CurrentPage.IsRoller ? Visibility.Visible : Visibility.Collapsed;
             if (_pnlCrawlWidthBox != null) _pnlCrawlWidthBox.Visibility = CurrentPage.IsCrawl ? Visibility.Visible : Visibility.Collapsed;
             UpdateCanvasDimensions();
+        }
+
+        private void StopTestAnimIfRunning()
+        {
+            if (_testAnimTimer != null && _testAnimTimer.IsEnabled)
+            {
+                _testAnimTimer.Stop();
+                _imgRender.Opacity = 1.0;
+                _imgRender.RenderTransform = Transform.Identity;
+                _imgRender.Clip = null;
+                _imgRender.Width = CanvasW;
+                _imgRender.Height = CanvasH;
+                _imgRender.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+                _imgRender.VerticalAlignment = VerticalAlignment.Stretch;
+                _imgRollerTestBack.Visibility = Visibility.Collapsed;
+                _imgRollerTestFront.Visibility = Visibility.Collapsed;
+                UpdateCanvasDimensions(force16x9Test: false);
+            }
         }
 
         private void RunTestAnimation()
@@ -2581,7 +2601,19 @@ namespace DecklinkSwitcher
             _overlayCanvas.ReleaseMouseCapture();
             if (moved)
             {
-                _timelinePanel?.RecordAutoKeyIfEnabled(SelectedElement);
+                if (_timelinePanel != null)
+                {
+                    var movedIndices = GetEffectiveSelectionIndices();
+                    if (movedIndices.Count > 0)
+                    {
+                        foreach (int idx in movedIndices)
+                            _timelinePanel.RecordAutoKeyIfEnabled(CurrentPage.Elements[idx]);
+                    }
+                    else
+                    {
+                        _timelinePanel.RecordAutoKeyIfEnabled(SelectedElement);
+                    }
+                }
                 RefreshAll(true);
             }
             else
@@ -3572,7 +3604,7 @@ namespace DecklinkSwitcher
                 if (_inspW != null && !_inspW.IsKeyboardFocused) _inspW.Text = Math.Round(w).ToString();
                 if (_inspH != null && !_inspH.IsKeyboardFocused) _inspH.Text = Math.Round(h).ToString();
                 if (_inspRot != null && !_inspRot.IsKeyboardFocused) _inspRot.Text = Math.Round(rot).ToString();
-                if (_inspOpacity != null) _inspOpacity.Value = Math.Clamp(op, 0.05, 1.0);
+                if (_inspOpacity != null) _inspOpacity.Value = Math.Clamp(op, 0.0, 1.0);
                 if (_inspOpacityLabel != null) _inspOpacityLabel.Text = $"Opacity ({Math.Round(op * 100)}%):";
             }
             finally { _updatingUi = false; }
@@ -4089,7 +4121,7 @@ namespace DecklinkSwitcher
             AddNumericRow("Radius px:", el.CornerRadius, 0, 80, 2, d => el.CornerRadius = d, "Corner rounding radius in pixels (0 = sharp square corners)");
 
             var txtOpLabel = new TextBlock { Text = $"Opacity ({Math.Round(el.Opacity * 100)}%):", FontSize = 10.5, Foreground = System.Windows.Media.Brushes.LightGray };
-            var sldOp = new Slider { Minimum = 0.05, Maximum = 1.0, Value = el.Opacity, IsMoveToPointEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
+            var sldOp = new Slider { Minimum = 0.0, Maximum = 1.0, Value = el.Opacity, IsMoveToPointEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
             _inspOpacityLabel = txtOpLabel;
             _inspOpacity = sldOp;
             sldOp.ValueChanged += (_, e) =>
@@ -4663,6 +4695,8 @@ namespace DecklinkSwitcher
             };
             CurrentPage.Elements.Add(el);
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(_selectedElementIdx);
             RefreshAll(true);
         }
 
@@ -4675,6 +4709,8 @@ namespace DecklinkSwitcher
             CurrentPage.Elements.RemoveAt(idx);
             CurrentPage.Elements.Insert(next, item);
             _selectedElementIdx = next;
+            _selectedIndices.Clear();
+            _selectedIndices.Add(_selectedElementIdx);
             RefreshAll(true);
         }
 
@@ -5068,11 +5104,15 @@ namespace DecklinkSwitcher
 
         private void DuplicatePage()
         {
+            StopTestAnimIfRunning();
+            _timelinePanel?.ClearKeyframeSelection();
             string uniqueName = MakeUniqueCopyName(CurrentPage.Name, _pages.Select(p => p.Name));
             var copy = CurrentPage.Clone(uniqueName);
             _pages.Add(copy);
             _pageIndex = _pages.Count - 1;
             _selectedElementIdx = copy.Elements.Count - 1;
+            _selectedIndices.Clear();
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);
         }
@@ -5080,9 +5120,13 @@ namespace DecklinkSwitcher
         private void DeletePage()
         {
             if (_pages.Count <= 1) return;
+            StopTestAnimIfRunning();
+            _timelinePanel?.ClearKeyframeSelection();
             _pages.RemoveAt(_pageIndex);
             _pageIndex = Math.Clamp(_pageIndex, 0, _pages.Count - 1);
             _selectedElementIdx = CurrentPage.Elements.Count - 1;
+            _selectedIndices.Clear();
+            if (_selectedElementIdx >= 0) _selectedIndices.Add(_selectedElementIdx);
             RefreshPageDropdown();
             RefreshAll(true);
         }
@@ -5121,8 +5165,15 @@ namespace DecklinkSwitcher
         {
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "PNG Image (*.png)|*.png", FileName = $"{CurrentPage.Name}.png" };
             if (dlg.ShowDialog(this) != true) return;
-            using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
-            bmp.Save(dlg.FileName, ImageFormat.Png);
+            try
+            {
+                using var bmp = LocalCgRenderer.RenderPage1080(CurrentPage);
+                bmp.Save(dlg.FileName, ImageFormat.Png);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not export PNG:\n{ex.Message}", "Export PNG", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void ExportCasparHtml()
@@ -5174,6 +5225,8 @@ namespace DecklinkSwitcher
                 MessageBoxImage.Question);
             if (confirm != MessageBoxResult.Yes) return;
 
+            StopTestAnimIfRunning();
+            _timelinePanel?.ClearKeyframeSelection();
             _currentShowFilePath = null;
             _pages.Clear();
             _pages.Add(new CgPage { Name = "CG Page 1", AnimationType = "SlideLeft", AnimationDurationMs = 450 });
@@ -5221,11 +5274,18 @@ namespace DecklinkSwitcher
                 if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
             }
             if (dlg.ShowDialog(this) != true) return;
-            _currentShowFilePath = dlg.FileName;
-            File.WriteAllText(_currentShowFilePath, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
-            LocalCgStore.SavePages(_pages);
-            UpdateDesignerTitle();
-            MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{_currentShowFilePath}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+            try
+            {
+                _currentShowFilePath = dlg.FileName;
+                File.WriteAllText(_currentShowFilePath, JsonSerializer.Serialize(_pages, new JsonSerializerOptions { WriteIndented = true }));
+                LocalCgStore.SavePages(_pages);
+                UpdateDesignerTitle();
+                MessageBox.Show(this, $"Saved all {_pages.Count} CG page(s) to:\n{_currentShowFilePath}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Failed to save file:\n{ex.Message}", "Local CG Designer", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         private void ImportJson()

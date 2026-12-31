@@ -128,14 +128,13 @@ namespace DecklinkSwitcher
                     {
                         if (MainWindow.NdiOut.FillKeyAlphaMode)
                         {
-                            byte[] srcBgra = ProgramCompositor.RenderOverlaysBgra1080();
                             if (_ndiBgraRing == null)
                             {
                                 _ndiBgraRing = new byte[4][];
                                 for (int r = 0; r < 4; r++) _ndiBgraRing[r] = new byte[1920 * 1080 * 4];
                             }
                             int idx = (_ndiBgraRingIdx++) & 3;
-                            Buffer.BlockCopy(srcBgra, 0, _ndiBgraRing[idx], 0, srcBgra.Length);
+                            ProgramCompositor.RenderOverlaysBgra1080Copy(_ndiBgraRing[idx]);
                             MainWindow.NdiOut.PushFrame(audBytes, _ndiBgraRing[idx]);
                         }
                         else
@@ -148,14 +147,13 @@ namespace DecklinkSwitcher
                     {
                         if (MainWindow.OmtOut.FillKeyAlphaMode)
                         {
-                            byte[] srcBgra = ProgramCompositor.RenderOverlaysBgra1080();
                             if (_omtBgraRing == null)
                             {
                                 _omtBgraRing = new byte[4][];
                                 for (int r = 0; r < 4; r++) _omtBgraRing[r] = new byte[1920 * 1080 * 4];
                             }
                             int idx = (_omtBgraRingIdx++) & 3;
-                            Buffer.BlockCopy(srcBgra, 0, _omtBgraRing[idx], 0, srcBgra.Length);
+                            ProgramCompositor.RenderOverlaysBgra1080Copy(_omtBgraRing[idx]);
                             MainWindow.OmtOut.PushFrame(audBytes, _omtBgraRing[idx]);
                         }
                         else

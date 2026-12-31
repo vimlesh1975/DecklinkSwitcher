@@ -680,18 +680,25 @@ namespace DecklinkSwitcher
                 {
                     if (this.WindowState == System.Windows.WindowState.Maximized)
                     {
-                        settings.WindowWidth = this.RestoreBounds.Width;
-                        settings.WindowHeight = this.RestoreBounds.Height;
-                        settings.WindowLeft = this.RestoreBounds.Left;
-                        settings.WindowTop = this.RestoreBounds.Top;
+                        var rb = this.RestoreBounds;
+                        if (!rb.IsEmpty && double.IsFinite(rb.Width) && double.IsFinite(rb.Height) && rb.Width > 0 && rb.Height > 0)
+                        {
+                            settings.WindowWidth = rb.Width;
+                            settings.WindowHeight = rb.Height;
+                        }
+                        if (!rb.IsEmpty && double.IsFinite(rb.Left) && double.IsFinite(rb.Top))
+                        {
+                            settings.WindowLeft = rb.Left;
+                            settings.WindowTop = rb.Top;
+                        }
                         settings.WindowMaximized = true;
                     }
                     else
                     {
-                        settings.WindowWidth = this.Width;
-                        settings.WindowHeight = this.Height;
-                        settings.WindowLeft = this.Left;
-                        settings.WindowTop = this.Top;
+                        if (double.IsFinite(this.Width) && this.Width > 0) settings.WindowWidth = this.Width;
+                        if (double.IsFinite(this.Height) && this.Height > 0) settings.WindowHeight = this.Height;
+                        if (double.IsFinite(this.Left)) settings.WindowLeft = this.Left;
+                        if (double.IsFinite(this.Top)) settings.WindowTop = this.Top;
                         settings.WindowMaximized = false;
                     }
                     if (CmbOutput.SelectedItem is DeckLinkDeviceInfo dout) settings.OutputDevice = dout.DisplayName;
@@ -1024,8 +1031,10 @@ namespace DecklinkSwitcher
                     settings.LowerThirdScalePercent = LowerThirdScalePercent;
                     settings.LowerThirdOpacityPercent = LowerThirdOpacityPercent;
                     settings.LowerThirdAutoHideSeconds = LowerThirdAutoHideSeconds;
+                    settings.AutoLowerThirdOnCut = AutoLowerThirdOnCut;
+                    settings.ActiveSpeakerGlowEnabled = CompositeSceneCompositor.ActiveSpeakerGlowEnabled;
                     settings.LowerThirdPresets = LowerThirdPresets
-                        .Select(p => new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" })
+                        .Select(p => new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "", LinkedSource = p.LinkedSource ?? "" })
                         .ToList();
                     settings.LowerThirdSinglePresets = new System.Collections.Generic.List<string>(LowerThirdSinglePresets);
 
@@ -1236,10 +1245,10 @@ namespace DecklinkSwitcher
                     ExecuteWithVoiceTransition(verb, () => BtnYouTube_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:ndi":
-                    ExecuteWithVoiceTransition(verb, () => BtnNdi_Click(this, new RoutedEventArgs()));
+                    ExecuteWithVoiceTransition(verb, () => BtnNdiSource_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:srt":
-                    ExecuteWithVoiceTransition(verb, () => BtnSrt_Click(this, new RoutedEventArgs()));
+                    ExecuteWithVoiceTransition(verb, () => BtnSrtSource_Click(this, new RoutedEventArgs()));
                     break;
                 case "source:spout2":
                     ExecuteWithVoiceTransition(verb, () => BtnSpout2Source_Click(this, new RoutedEventArgs()));
@@ -1814,6 +1823,16 @@ namespace DecklinkSwitcher
                 string? initSysDevId = (CmbSystemAudioDevice.SelectedItem as RenderDeviceInfo)?.DeviceId;
                 _systemAudioSource.Start(initSysDevId);
                 
+                // Populate hidden source keys BEFORE webcam initialization so hidden webcams don't auto-start hardware
+                _hiddenSourceKeys.Clear();
+                if (settings.HiddenSourceKeys != null)
+                {
+                    foreach (var k in settings.HiddenSourceKeys)
+                    {
+                        if (!string.IsNullOrWhiteSpace(k)) _hiddenSourceKeys.Add(k);
+                    }
+                }
+
                 // Dynamic Webcams
                 DynamicWebcams.Clear();
                 var linkedMicDeviceIds = new System.Collections.Generic.HashSet<string>();
@@ -2409,11 +2428,12 @@ namespace DecklinkSwitcher
                     LowerThirdScalePercent = Math.Clamp(settings.LowerThirdScalePercent > 0 ? settings.LowerThirdScalePercent : 100.0, 60.0, 150.0);
                     LowerThirdOpacityPercent = Math.Clamp(settings.LowerThirdOpacityPercent > 0 ? settings.LowerThirdOpacityPercent : 92.0, 20.0, 100.0);
                     LowerThirdAutoHideSeconds = Math.Clamp(settings.LowerThirdAutoHideSeconds, 0.0, 30.0);
+                    AutoLowerThirdOnCut = settings.AutoLowerThirdOnCut;
                     LowerThirdPresets.Clear();
                     if (settings.LowerThirdPresets != null)
                     {
                         foreach (var p in settings.LowerThirdPresets)
-                            LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "" });
+                            LowerThirdPresets.Add(new LowerThirdPresetConfig { Title = p.Title ?? "", Subtitle = p.Subtitle ?? "", LinkedSource = p.LinkedSource ?? "" });
                     }
                     if (settings.LowerThirdSinglePresets != null && settings.LowerThirdSinglePresets.Count > 0)
                     {

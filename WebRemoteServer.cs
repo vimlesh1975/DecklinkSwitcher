@@ -421,36 +421,6 @@ namespace DecklinkSwitcher
                         else
                             await SendResponseAsync(stream, "404 Not Found", "text/plain", Encoding.UTF8.GetBytes("No slide image"), ct).ConfigureAwait(false);
                     }
-                    else if (path == "/api/teleprompter")
-                    {
-                        if (method == "POST")
-                        {
-                            string act = ParseQueryString(query, "act").ToLowerInvariant();
-                            if (act == "toggle") TeleprompterState.IsPlaying = !TeleprompterState.IsPlaying;
-                            else if (act == "play") TeleprompterState.IsPlaying = true;
-                            else if (act == "pause") TeleprompterState.IsPlaying = false;
-                            else if (act == "top") TeleprompterState.TriggerResetToTop();
-                            else if (act == "mirror") TeleprompterState.MirrorHorizontal = !TeleprompterState.MirrorHorizontal;
-                            else if (act == "pgm") TeleprompterState.ShowOnPgm = !TeleprompterState.ShowOnPgm;
-                            else if (act == "align")
-                            {
-                                string v = ParseQueryString(query, "val");
-                                if (!string.IsNullOrWhiteSpace(v)) TeleprompterState.TextAlignment = v;
-                                else TeleprompterState.TextAlignment = TeleprompterState.TextAlignment == "Center" ? "Left" : (TeleprompterState.TextAlignment == "Left" ? "Right" : "Center");
-                            }
-                            else if (act == "speed")
-                            {
-                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
-                                TeleprompterState.SpeedPx += delta;
-                            }
-                            else if (act == "font")
-                            {
-                                double delta = double.TryParse(ParseQueryString(query, "delta"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 0;
-                                TeleprompterState.FontSizePx += delta;
-                            }
-                        }
-                        await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(TeleprompterState.ToJson()), ct).ConfigureAwait(false);
-                    }
                     else if (path == "/api/voice" && (method == "POST" || method == "GET"))
                     {
                         string action = ParseQueryString(query, "action").ToLowerInvariant();
@@ -526,17 +496,19 @@ namespace DecklinkSwitcher
                     else if (path == "/api/telestrator/action" && (method == "POST" || method == "GET"))
                     {
                         string act = ParseQueryString(query, "act").ToLowerInvariant();
+                        bool resultOn = MainWindow.Telestrator.IsEnabled;
                         if (act == "undo") MainWindow.Telestrator.Undo();
                         else if (act == "clear") MainWindow.Telestrator.Clear();
                         else if (act == "toggle" || act == "on" || act == "off")
                         {
-                            bool next = act == "on" ? true : (act == "off" ? false : !MainWindow.Telestrator.IsEnabled);
+                            resultOn = act == "on" ? true : (act == "off" ? false : !MainWindow.Telestrator.IsEnabled);
+                            bool next = resultOn;
                             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                             {
                                 (System.Windows.Application.Current?.MainWindow as MainWindow)?.SetTelestratorActiveState(next);
                             });
                         }
-                        string resp = $"{{\"ok\":true,\"on\":{(MainWindow.Telestrator.IsEnabled ? "true" : "false")}}}";
+                        string resp = $"{{\"ok\":true,\"on\":{(resultOn ? "true" : "false")}}}";
                         await SendResponseAsync(stream, "200 OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(resp), ct).ConfigureAwait(false);
                     }
                     else if (path == "/api/telestrator/spotlight" && (method == "POST" || method == "GET"))

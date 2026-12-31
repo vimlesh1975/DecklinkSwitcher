@@ -672,6 +672,14 @@ namespace DecklinkSwitcher
             Refresh();
         }
 
+        public void ClearKeyframeSelection()
+        {
+            _selectedKf = null;
+            _selectedKfElement = null;
+            _selectedPropTrack = null;
+            StopPlayback();
+        }
+
         private void ClearAllKeyframesOnPage()
         {
             var page = _getPage();

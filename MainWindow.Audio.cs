@@ -561,7 +561,7 @@ namespace DecklinkSwitcher
                     var input = new LocalAudioInput(deviceId, "MainMic");
                     input.OnAudioLevelArrived = (l, r) =>
                     {
-                        Application.Current.Dispatcher.BeginInvoke(() =>
+                        Application.Current?.Dispatcher?.BeginInvoke(() =>
                         {
                             float gain = DynamicMicLevels.TryGetValue("MainMic", out var g) ? g : 1.0f;
                             if (AudioBarMicL != null) AudioBarMicL.Value = Math.Min(100, l * gain);
@@ -964,7 +964,9 @@ namespace DecklinkSwitcher
                 }
             }
 
-            foreach (var input in DynamicInputs)
+            DeckLinkInputViewModel[] inputsSnapshot;
+            try { inputsSnapshot = DynamicInputs.ToArray(); } catch { inputsSnapshot = Array.Empty<DeckLinkInputViewModel>(); }
+            foreach (var input in inputsSnapshot)
             {
                 mixSource(input.DisplayName, (float)input.AudioLevel, input.State,
                     (activeSourceType == 0 && activeInputName == input.DisplayName) || MatchesChromaAudio(activeChromaCfg, input.DisplayName),
@@ -988,7 +990,9 @@ namespace DecklinkSwitcher
             mixSource("Color Bars", ColorBarsAudioLevel, StateColorBars,
                 activeSourceType == 1 || MatchesChromaAudio(activeChromaCfg, "Color Bars"),
                 (audioMixRunning && prevType == 1) || MatchesChromaAudio(prevChromaCfg, "Color Bars"));
-            foreach (var cam in DynamicWebcams)
+            WebcamInputViewModel[] webcamsSnapshot;
+            try { webcamsSnapshot = DynamicWebcams.ToArray(); } catch { webcamsSnapshot = Array.Empty<WebcamInputViewModel>(); }
+            foreach (var cam in webcamsSnapshot)
             {
                 mixSource(cam.DisplayName, (float)cam.AudioLevel, cam.State,
                     (activeSourceType == 5 && activeInputName == cam.DisplayName) || MatchesChromaAudio(activeChromaCfg, cam.DisplayName),
@@ -1009,11 +1013,16 @@ namespace DecklinkSwitcher
                         bool shouldMixCall = extra.AudioState == AudioState.ON ||
                             (extra.AudioState == AudioState.AFV && (extraActive || extraPrev));
                         bool isCallPfl = pflMixed != null && ActivePflChannels.ContainsKey(extra.Config.Id);
-                        if ((shouldMixCall || isCallPfl) && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
+                        bool wantCallReturn = wantedReturnAudioKeys != null && wantedReturnAudioKeys.Contains(extra.Config.Id);
+                        if ((shouldMixCall || isCallPfl || wantCallReturn) && AudioFifos.TryGetValue(extra.Config.Id, out var callFifo))
                         {
                             int[] rawCall = new int[totalSamples];
                             callFifo.MixInto(rawCall, totalSamples, 1.0f);
                             AudioDspManager.ProcessChannelInPlace(extra.Config.Id, rawCall, totalSamples);
+                            if (wantCallReturn)
+                            {
+                                returnAudioBuffers![extra.Config.Id] = rawCall;
+                            }
                             if (shouldMixCall)
                             {
                                 float afvGain = extra.AudioState == AudioState.ON
@@ -1216,13 +1225,8 @@ namespace DecklinkSwitcher
                 wr.PushPgmAudio(outBuffer, totalSamples, volL, volR);
             }
             
-            if (activeSourceType == 1 || activeSourceType == 3)
-            {
-                MainWindow.Log($"MixAudio ({activeInputName}) MaxL: {maxL}, MaxR: {maxR}, VolL: {volL}, PgmLevel: {PgmAudioLevel}");
-            }
-            
-            Application.Current.Dispatcher.BeginInvoke(() => {
-                if (Application.Current.MainWindow is MainWindow mw)
+            Application.Current?.Dispatcher?.BeginInvoke(() => {
+                if (Application.Current?.MainWindow is MainWindow mw)
                 {
                     mw.AudioOutputL.Value = volL;
                     mw.AudioOutputR.Value = volR;

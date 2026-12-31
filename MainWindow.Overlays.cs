@@ -5129,6 +5129,79 @@ namespace DecklinkSwitcher
         private static unsafe void BlendPositionedPillBgra(byte* bgraBuffer, PreparedClockPill? pill, double xPct, double yPct, long shownTicks = 0)
             => ProgramCompositor.BlendPositionedPillBgra(bgraBuffer, pill, xPct, yPct, shownTicks);
 
+        private static unsafe void BlendPipOverlayBgra(byte* bgraPtr)
+        {
+            if (string.IsNullOrWhiteSpace(PipSource)) return;
+            byte[]? srcUyvy = CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(PipSource);
+            if (srcUyvy == null || srcUyvy.Length < 1920 * 1080 * 2) return;
+
+            double sizePct = Math.Clamp(PipSizePercent, 12.0, 50.0) / 100.0;
+            int cropL = (int)Math.Round(1920 * Math.Clamp(PipCropLeft, 0.0, 45.0) / 100.0) & ~1;
+            int cropR = (int)Math.Round(1920 * Math.Clamp(PipCropRight, 0.0, 45.0) / 100.0) & ~1;
+            int cropT = (int)Math.Round(1080 * Math.Clamp(PipCropTop, 0.0, 45.0) / 100.0);
+            int cropB = (int)Math.Round(1080 * Math.Clamp(PipCropBottom, 0.0, 45.0) / 100.0);
+            int srcW = Math.Max(32, 1920 - cropL - cropR) & ~1;
+            int srcH = Math.Max(32, 1080 - cropT - cropB);
+
+            int pw = Math.Clamp((int)Math.Round(1080 * sizePct * (srcW / (double)srcH)) & ~1, 64, 1920);
+            int ph = Math.Clamp((int)Math.Round(1080 * sizePct), 36, 1080);
+            int startX = Math.Clamp((int)Math.Round((1920 - pw) * (Math.Clamp(PipXPercent, 0.0, 100.0) / 100.0)) & ~1, 0, 1920 - pw);
+            int startY = Math.Clamp((int)Math.Round((1080 - ph) * (Math.Clamp(PipYPercent, 0.0, 100.0) / 100.0)), 0, 1080 - ph);
+            int border = (int)Math.Round(Math.Clamp(PipBorderPx, 0.0, 20.0));
+            var bCol = ParseMediaColor(PipBorderColorHex, System.Windows.Media.Colors.White);
+            int opAlpha = Math.Clamp((int)Math.Round(255.0 * Math.Clamp(PipOpacityPercent, 20.0, 100.0) / 100.0), 40, 255);
+
+            fixed (byte* srcPtr = srcUyvy)
+            {
+                for (int y = 0; y < ph; y++)
+                {
+                    bool vBorder = border > 0 && (y < border || y >= ph - border);
+                    int sy = cropT + (y * srcH) / ph;
+                    byte* sRow = srcPtr + sy * 3840;
+                    byte* dRow = bgraPtr + ((startY + y) * 1920 + startX) * 4;
+                    for (int x = 0; x < pw; x++)
+                    {
+                        byte* dstPx = dRow + x * 4;
+                        byte sb, sg, sr;
+                        if (vBorder || (border > 0 && (x < border || x >= pw - border)))
+                        {
+                            sb = bCol.B; sg = bCol.G; sr = bCol.R;
+                        }
+                        else
+                        {
+                            int sx = cropL + (x * srcW) / pw;
+                            int pairOff = (sx & ~1) * 2;
+                            int u = sRow[pairOff] - 128;
+                            int yv = ((sx & 1) == 0 ? sRow[pairOff + 1] : sRow[pairOff + 3]) - 16;
+                            int v = sRow[pairOff + 2] - 128;
+                            int c = (298 * yv) >> 8;
+                            sb = (byte)Math.Clamp(c + ((516 * u) >> 8), 0, 255);
+                            sg = (byte)Math.Clamp(c - ((100 * u + 208 * v) >> 8), 0, 255);
+                            sr = (byte)Math.Clamp(c + ((409 * v) >> 8), 0, 255);
+                        }
+
+                        byte dstA = dstPx[3];
+                        if (dstA == 0 || opAlpha == 255)
+                        {
+                            dstPx[0] = sb; dstPx[1] = sg; dstPx[2] = sr; dstPx[3] = (byte)opAlpha;
+                        }
+                        else
+                        {
+                            int invA = 255 - opAlpha;
+                            int outA = opAlpha + ((dstA * invA + 127) / 255);
+                            if (outA > 0)
+                            {
+                                dstPx[0] = (byte)((sb * opAlpha * 255 + dstPx[0] * dstA * invA) / (outA * 255));
+                                dstPx[1] = (byte)((sg * opAlpha * 255 + dstPx[1] * dstA * invA) / (outA * 255));
+                                dstPx[2] = (byte)((sr * opAlpha * 255 + dstPx[2] * dstA * invA) / (outA * 255));
+                                dstPx[3] = (byte)outA;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         internal static unsafe void CompositeActiveOverlaysOntoBgra(byte* bgraPtr)
         {
             var layerOrder = DskLayerOrderManager.CurrentOrder;
@@ -5136,6 +5209,9 @@ namespace DecklinkSwitcher
             {
                 switch (layerOrder[li])
                 {
+                    case "PiP":
+                        if (IsPipOverlayEnabled) BlendPipOverlayBgra(bgraPtr);
+                        break;
                     case "Visualizer":
                         if (VisualizerEngine.IsEnabled) VisualizerEngine.BlendOntoBgra1080(bgraPtr);
                         break;
@@ -5254,16 +5330,28 @@ namespace DecklinkSwitcher
 
         private async void BtnConnectHtmlOverlay_Click(object sender, RoutedEventArgs e)
         {
-            string url = TxtHtmlOverlayUrl.Text.Trim();
-            if (string.IsNullOrEmpty(url))
+            try
             {
-                BtnBrowseHtmlOverlay_Click(sender, e);
-                url = TxtHtmlOverlayUrl.Text.Trim();
-                if (string.IsNullOrEmpty(url)) return;
+                if (_htmlOverlaySource == null)
+                {
+                    Log("HTML Overlay source is not initialized.");
+                    return;
+                }
+                string url = TxtHtmlOverlayUrl.Text.Trim();
+                if (string.IsNullOrEmpty(url))
+                {
+                    BtnBrowseHtmlOverlay_Click(sender, e);
+                    url = TxtHtmlOverlayUrl.Text.Trim();
+                    if (string.IsNullOrEmpty(url)) return;
+                }
+                SaveCurrentSettings();
+                await _htmlOverlaySource.StartAsync(url);
+                SaveCurrentSettings();
             }
-            SaveCurrentSettings();
-            await _htmlOverlaySource.StartAsync(url);
-            SaveCurrentSettings();
+            catch (Exception ex)
+            {
+                Log($"HTML Overlay connect error: {ex.Message}");
+            }
         }
 
         private void BtnReloadHtmlOverlay_Click(object sender, RoutedEventArgs e)
@@ -5280,26 +5368,38 @@ namespace DecklinkSwitcher
 
         private async void BtnToggleHtmlOverlay_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsHtmlOverlayEnabled && (_htmlOverlaySource == null || !_htmlOverlaySource.IsRunning))
+            try
             {
-                string url = TxtHtmlOverlayUrl.Text.Trim();
-                if (!string.IsNullOrEmpty(url))
+                if (!IsHtmlOverlayEnabled && (_htmlOverlaySource == null || !_htmlOverlaySource.IsRunning))
                 {
-                    await _htmlOverlaySource!.StartAsync(url);
+                    if (_htmlOverlaySource == null)
+                    {
+                        Log("HTML Overlay source is not initialized.");
+                        return;
+                    }
+                    string url = TxtHtmlOverlayUrl.Text.Trim();
+                    if (!string.IsNullOrEmpty(url))
+                    {
+                        await _htmlOverlaySource.StartAsync(url);
+                    }
+                    else
+                    {
+                        BtnConnectHtmlOverlay_Click(sender, e);
+                        return;
+                    }
                 }
-                else
+                if (_isDskPvwMode)
                 {
-                    BtnConnectHtmlOverlay_Click(sender, e);
+                    TogglePvwStagedDsk("Html");
                     return;
                 }
+                SetHtmlOverlayActiveState(!IsHtmlOverlayEnabled);
+                SaveCurrentSettings();
             }
-            if (_isDskPvwMode)
+            catch (Exception ex)
             {
-                TogglePvwStagedDsk("Html");
-                return;
+                Log($"HTML Overlay toggle error: {ex.Message}");
             }
-            SetHtmlOverlayActiveState(!IsHtmlOverlayEnabled);
-            SaveCurrentSettings();
         }
 
         private void SetHtmlOverlayActiveState(bool enabled)
@@ -5355,14 +5455,14 @@ namespace DecklinkSwitcher
                 CurrentNdiOverlay = frame;
             };
             _ndiOverlaySource.OnPreviewBufferUpdated = (buf) => {
-                Application.Current.Dispatcher.BeginInvoke(() => {
+                Application.Current?.Dispatcher?.BeginInvoke(() => {
                     _bmpNdiOverlay.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
                     if (TxtNdiOverlayPreviewPlaceholder != null && TxtNdiOverlayPreviewPlaceholder.Visibility != Visibility.Collapsed)
                         TxtNdiOverlayPreviewPlaceholder.Visibility = Visibility.Collapsed;
                 });
             };
             _ndiOverlaySource.OnStatusChanged = (status, isLive, isError) => {
-                Application.Current.Dispatcher.BeginInvoke(() => {
+                Application.Current?.Dispatcher?.BeginInvoke(() => {
                     if (TxtNdiOverlayStatus != null)
                     {
                         TxtNdiOverlayStatus.Text = "Status: " + status;
@@ -5510,14 +5610,14 @@ namespace DecklinkSwitcher
                 CurrentOmtOverlay = frame;
             };
             _omtOverlaySource.OnPreviewBufferUpdated = (buf) => {
-                Application.Current.Dispatcher.BeginInvoke(() => {
+                Application.Current?.Dispatcher?.BeginInvoke(() => {
                     _bmpOmtOverlay.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
                     if (TxtOmtOverlayPreviewPlaceholder != null && TxtOmtOverlayPreviewPlaceholder.Visibility != Visibility.Collapsed)
                         TxtOmtOverlayPreviewPlaceholder.Visibility = Visibility.Collapsed;
                 });
             };
             _omtOverlaySource.OnStatusChanged = (status, isLive, isError) => {
-                Application.Current.Dispatcher.BeginInvoke(() => {
+                Application.Current?.Dispatcher?.BeginInvoke(() => {
                     if (TxtOmtOverlayStatus != null)
                     {
                         TxtOmtOverlayStatus.Text = "Status: " + status;
@@ -7064,6 +7164,11 @@ namespace DecklinkSwitcher
 
         private void BtnToggleVisualizer_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Visualizer");
+                return;
+            }
             SetVisualizerOverlayActiveState(!VisualizerEngine.IsEnabled);
             SaveCurrentSettings();
         }
@@ -7131,6 +7236,11 @@ namespace DecklinkSwitcher
 
         private void BtnToggleTelestrator_Click(object sender, RoutedEventArgs e)
         {
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Telestrator");
+                return;
+            }
             SetTelestratorActiveState(!Telestrator.IsEnabled);
         }
 
@@ -7781,12 +7891,15 @@ namespace DecklinkSwitcher
 
         private const string DeckLinkPortPrefix = "DeckLink: ";
 
+        private static volatile bool _fillKeyHwShuttingDown = false;
+
         private static byte[]? ResolveFillKeyBuffer(string sourceName, bool isKey)
         {
             if (string.IsNullOrWhiteSpace(sourceName)) return null;
             if (sourceName.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                var dev = isKey ? _dedicatedKeyDevice : _dedicatedFillDevice;
+                bool sameAsFill = isKey && string.Equals(sourceName, FillKeyDskEngine.FillSource, StringComparison.OrdinalIgnoreCase);
+                var dev = (isKey && !sameAsFill) ? _dedicatedKeyDevice : _dedicatedFillDevice;
                 return dev?.GetLatestCompositeUyvy1080();
             }
             return CallReturnBridge.ResolveCustomReturnUyvy1080?.Invoke(sourceName);
@@ -7814,6 +7927,7 @@ namespace DecklinkSwitcher
 
         internal static void StopFillKeyDskDedicatedDevices()
         {
+            _fillKeyHwShuttingDown = true;
             lock (_fillKeyHwLock)
             {
                 try { _dedicatedFillDevice?.StopCapture(); } catch { }
@@ -7847,21 +7961,25 @@ namespace DecklinkSwitcher
 
         internal void SyncFillKeyDskDedicatedHardware()
         {
-            string wantFill = FillKeyDskEngine.FillSource ?? "";
-            string wantKey = FillKeyDskEngine.IsLumaKeyMode ? "" : (FillKeyDskEngine.KeySource ?? "");
+            if (_fillKeyHwShuttingDown) return;
 
-            bool needFillHw = wantFill.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase);
-            bool needKeyHw = wantKey.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase) &&
-                             !string.Equals(wantKey, wantFill, StringComparison.OrdinalIgnoreCase);
-
-            string targetFillPort = needFillHw ? wantFill.Substring(DeckLinkPortPrefix.Length).Trim() : "";
-            string targetKeyPort = needKeyHw ? wantKey.Substring(DeckLinkPortPrefix.Length).Trim() : "";
-
-            // Run COM DeckLink enumeration/open on MTA background thread
+            // Run COM DeckLink enumeration/open on MTA background thread, reading latest desired ports inside lock
             System.Threading.Tasks.Task.Run(() =>
             {
                 lock (_fillKeyHwLock)
                 {
+                    if (_fillKeyHwShuttingDown) return;
+
+                    string wantFill = FillKeyDskEngine.FillSource ?? "";
+                    string wantKey = FillKeyDskEngine.IsLumaKeyMode ? "" : (FillKeyDskEngine.KeySource ?? "");
+
+                    bool needFillHw = wantFill.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase);
+                    bool needKeyHw = wantKey.StartsWith(DeckLinkPortPrefix, StringComparison.OrdinalIgnoreCase) &&
+                                     !string.Equals(wantKey, wantFill, StringComparison.OrdinalIgnoreCase);
+
+                    string targetFillPort = needFillHw ? wantFill.Substring(DeckLinkPortPrefix.Length).Trim() : "";
+                    string targetKeyPort = needKeyHw ? wantKey.Substring(DeckLinkPortPrefix.Length).Trim() : "";
+
                     if (!string.Equals(_dedicatedFillPortName, targetFillPort, StringComparison.OrdinalIgnoreCase))
                     {
                         try { _dedicatedFillDevice?.StopCapture(); } catch { }
@@ -8383,6 +8501,11 @@ namespace DecklinkSwitcher
                 var list = BuildCompositeSourceList();
                 if (list.Count > 0) PipSource = list[0];
             }
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("Pip");
+                return;
+            }
             SetPipOverlayActiveState(!IsPipOverlayEnabled);
             SaveCurrentSettings();
         }
@@ -8532,6 +8655,9 @@ namespace DecklinkSwitcher
                     case "Live": SetLiveOverlayActiveState(!IsLiveOverlayEnabled); break;
                     case "Location": SetLocationOverlayActiveState(!IsLocationOverlayEnabled); break;
                     case "Credits": SetCreditsOverlayActiveState(!IsCreditsOverlayEnabled); break;
+                    case "Pip": SetPipOverlayActiveState(!IsPipOverlayEnabled); break;
+                    case "Visualizer": SetVisualizerOverlayActiveState(!VisualizerEngine.IsEnabled); break;
+                    case "Telestrator": SetTelestratorActiveState(!Telestrator.IsEnabled); break;
                     case "FillKey":
                         CallReturnBridge.ResolveCustomReturnUyvy1080 = ResolveCompositeSourceUyvy1080;
                         if (_fillKeyPvwUseAuto) FillKeyDskEngine.TriggerAutoFade(!FillKeyDskEngine.TargetOn);
@@ -8618,6 +8744,9 @@ namespace DecklinkSwitcher
             StyleBtn(BtnToggleLive, "Live", IsLiveOverlayEnabled, "LIVE: ON", "LIVE: OFF", "LIVE");
             StyleBtn(BtnToggleLocation, "Location", IsLocationOverlayEnabled, "LOC: ON", "LOC: OFF", "LOC");
             StyleBtn(BtnToggleCredits, "Credits", IsCreditsOverlayEnabled, "CREDITS: ON", "CREDITS: OFF", "CRED");
+            StyleBtn(BtnTogglePip, "Pip", IsPipOverlayEnabled, "PiP: ON", "PiP: OFF", "PiP");
+            StyleBtn(BtnToggleVisualizer, "Visualizer", VisualizerEngine.IsEnabled, "EQ: ON", "EQ: OFF", "EQ");
+            StyleBtn(BtnToggleTelestrator, "Telestrator", Telestrator.IsEnabled, "DRAW: ON", "DRAW: OFF", "DRAW");
             if (BtnFillKeyDskCut != null)
             {
                 if (_pvwStagedDsks.Contains("FillKey"))
@@ -8670,6 +8799,12 @@ namespace DecklinkSwitcher
                 {
                     switch (layerOrder[li])
                     {
+                        case "PiP":
+                            if (StageIn("Pip")) BlendPipOverlayBgra(bgraPtr);
+                            break;
+                        case "Visualizer":
+                            if (StageIn("Visualizer")) VisualizerEngine.BlendOntoBgra1080(bgraPtr);
+                            break;
                         case "NdiCg":
                             if (StageIn("Ndi") && CurrentNdiOverlay != null)
                             {
@@ -8761,6 +8896,9 @@ namespace DecklinkSwitcher
                             break;
                         case "Credits":
                             if (StageIn("Credits")) ProgramCompositor.BlendCreditsBgra(bgraPtr);
+                            break;
+                        case "Telestrator":
+                            if (StageIn("Telestrator")) Telestrator.BlendOntoBgra1080(bgraPtr);
                             break;
                     }
                 }
@@ -8894,6 +9032,7 @@ namespace DecklinkSwitcher
             "Credits" => IsCreditsOverlayEnabled,
             "FillKey" => FillKeyDskEngine.TargetOn,
             "Pip" => IsPipOverlayEnabled,
+            "Telestrator" => Telestrator.IsEnabled,
             _ => false
         };
 

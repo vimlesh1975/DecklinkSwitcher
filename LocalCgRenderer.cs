@@ -1199,43 +1199,47 @@ namespace DecklinkSwitcher
                             int fi = gifFrameIndex >= 0
                                 ? (gifFrameIndex % animGif.Frames.Length)
                                 : LocalCgGifDecoder.GetFrameIndexAtTime(animGif, System.Diagnostics.Stopwatch.GetTimestamp());
-                            var frameBmp = animGif.Frames[fi];
                             using var attrs = new ImageAttributes();
                             var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
                             attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
                             lock (animGif)
                             {
-                                g.DrawImage(frameBmp,
-                                    new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
-                                    0, 0, frameBmp.Width, frameBmp.Height,
-                                    GraphicsUnit.Pixel, attrs);
+                                if (!animGif.IsDisposed && fi >= 0 && fi < animGif.Frames.Length)
+                                {
+                                    var frameBmp = animGif.Frames[fi];
+                                    g.DrawImage(frameBmp,
+                                        new System.Drawing.Rectangle((int)x, (int)y, (int)w, (int)h),
+                                        0, 0, frameBmp.Width, frameBmp.Height,
+                                        GraphicsUnit.Pixel, attrs);
+                                }
                             }
                         }
                         else
                         {
+                            MemoryStream? imgStream = null;
                             Bitmap? img = null;
-                            if (resolvedImg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                                resolvedImg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                            try
                             {
-                                byte[]? bytes = LocalCgDataBinder.GetOrFetchImageBytes(resolvedImg);
-                                if (bytes != null && bytes.Length > 0)
+                                if (resolvedImg.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                    resolvedImg.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    using var ms = new MemoryStream(bytes);
-                                    img = new Bitmap(ms);
+                                    byte[]? bytes = LocalCgDataBinder.GetOrFetchImageBytes(resolvedImg);
+                                    if (bytes != null && bytes.Length > 0)
+                                    {
+                                        imgStream = new MemoryStream(bytes);
+                                        img = new Bitmap(imgStream);
+                                    }
                                 }
-                            }
-                            else if (File.Exists(resolvedImg))
-                            {
-                                byte[] bytes = File.ReadAllBytes(resolvedImg);
-                                using var ms = new MemoryStream(bytes);
-                                img = new Bitmap(ms);
-                            }
-
-                            if (img != null)
-                            {
-                                using (img)
-                                using (var attrs = new ImageAttributes())
+                                else if (File.Exists(resolvedImg))
                                 {
+                                    byte[] bytes = File.ReadAllBytes(resolvedImg);
+                                    imgStream = new MemoryStream(bytes);
+                                    img = new Bitmap(imgStream);
+                                }
+
+                                if (img != null)
+                                {
+                                    using var attrs = new ImageAttributes();
                                     var cm = new ColorMatrix { Matrix33 = (float)Math.Clamp(el.Opacity, 0.0, 1.0) };
                                     attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
                                     g.DrawImage(img,
@@ -1243,6 +1247,11 @@ namespace DecklinkSwitcher
                                         0, 0, img.Width, img.Height,
                                         GraphicsUnit.Pixel, attrs);
                                 }
+                            }
+                            finally
+                            {
+                                img?.Dispose();
+                                imgStream?.Dispose();
                             }
                         }
                     }
@@ -1340,9 +1349,8 @@ namespace DecklinkSwitcher
                     }
                     else if (el.OutlineWidth > 0.2)
                     {
-                        using var ff = new System.Drawing.FontFamily(fam);
                         using var path = new GraphicsPath();
-                        path.AddString(content, ff, (int)style, fontSize, rect, sf);
+                        path.AddString(content, font.FontFamily, (int)style, fontSize, rect, sf);
                         if (el.DropShadow)
                         {
                             int passes = shBlur > 0.5f ? 4 : 1;
@@ -1376,15 +1384,15 @@ namespace DecklinkSwitcher
                                 int shAlpha = Math.Max(12, alpha / 6);
                                 using var sh = new SolidBrush(System.Drawing.Color.FromArgb(shAlpha, 0, 0, 0));
                                 float rBlur = shBlur * 0.6f;
-                                g.DrawString(content, font, sh, new RectangleF(x + shOx - rBlur, y + shOy, w, h), sf);
-                                g.DrawString(content, font, sh, new RectangleF(x + shOx + rBlur, y + shOy, w, h), sf);
-                                g.DrawString(content, font, sh, new RectangleF(x + shOx, y + shOy - rBlur, w, h), sf);
-                                g.DrawString(content, font, sh, new RectangleF(x + shOx, y + shOy + rBlur, w, h), sf);
+                                g.DrawString(content, font, sh, new RectangleF(rect.X + shOx - rBlur, rect.Y + shOy, rect.Width, rect.Height), sf);
+                                g.DrawString(content, font, sh, new RectangleF(rect.X + shOx + rBlur, rect.Y + shOy, rect.Width, rect.Height), sf);
+                                g.DrawString(content, font, sh, new RectangleF(rect.X + shOx, rect.Y + shOy - rBlur, rect.Width, rect.Height), sf);
+                                g.DrawString(content, font, sh, new RectangleF(rect.X + shOx, rect.Y + shOy + rBlur, rect.Width, rect.Height), sf);
                             }
                             else
                             {
                                 using var sh = new SolidBrush(System.Drawing.Color.FromArgb(alpha * 2 / 3, 0, 0, 0));
-                                g.DrawString(content, font, sh, new RectangleF(x + shOx, y + shOy, w, h), sf);
+                                g.DrawString(content, font, sh, new RectangleF(rect.X + shOx, rect.Y + shOy, rect.Width, rect.Height), sf);
                             }
                         }
 

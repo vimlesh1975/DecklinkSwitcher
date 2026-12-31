@@ -81,16 +81,31 @@ namespace DecklinkSwitcher
             return "ffmpeg.exe";
         }
 
+        private double _exactFps = 25.0;
+        private readonly byte[]?[] _videoRing = new byte[2][];
+        private int _videoRingIdx = 0;
+        private long _lastAudioPushTicks = 0;
+
+        private static string FormatFfmpegFps(double fps)
+        {
+            if (Math.Abs(fps - 29.97) < 0.02) return "30000/1001";
+            if (Math.Abs(fps - 59.94) < 0.03) return "60000/1001";
+            if (Math.Abs(fps - 23.976) < 0.02) return "24000/1001";
+            return fps.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
         public void Start(string srtUrl, int width, int height, double fps)
         {
             if (IsStreaming) return;
 
             Width = width;
             Height = height;
-            Framerate = (int)Math.Round(fps);
+            _exactFps = (fps > 1.0 && fps <= 120.0) ? fps : 25.0;
+            Framerate = (int)Math.Round(_exactFps);
             if (Framerate <= 0) Framerate = 25;
             _lastSrtUrl = srtUrl ?? "";
             _latestVideoFrame = null;
+            _lastAudioPushTicks = 0;
             _manualStop = false;
             _isRestartingForAbr = false;
             _forceCpuFallback = false;
@@ -100,7 +115,8 @@ namespace DecklinkSwitcher
             ReconnectAttempt = 0;
             _lastAbrChangeUtc = DateTime.UtcNow;
 
-            _lifecycleCts?.Cancel();
+            try { _lifecycleCts?.Cancel(); } catch { }
+            try { _lifecycleCts?.Dispose(); } catch { }
             _lifecycleCts = new CancellationTokenSource();
             IsStreaming = true;
             ConnectionState = "CONNECTING";
@@ -149,8 +165,9 @@ namespace DecklinkSwitcher
                 var lease = HardwareEncoderManager.AcquireForStream(StreamLabel, _forceCpuFallback);
                 _encoderLease = lease;
                 string encArgs = HardwareEncoderManager.BuildStreamingH264Args(targetKbps, bufKbps, Framerate * 2, highProfile: true, cpuPreset: "ultrafast", encoderOverride: lease.Encoder);
+                string fpsArg = FormatFfmpegFps(_exactFps);
                 string args = $"-y " +
-                              $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {Framerate} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
+                              $"-f rawvideo -vcodec rawvideo -pix_fmt uyvy422 -s {Width}x{Height} -r {fpsArg} -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{videoPipePath}\" " +
                               $"-f s16le -ac 2 -ar 48000 -thread_queue_size 1024 -probesize 32 -analyzeduration 0 -i \"{audioPipePath}\" " +
                               encArgs +
                               $"-c:a aac -b:a 192k -ar 48000 -ac 2 " +
@@ -180,7 +197,12 @@ namespace DecklinkSwitcher
                     int code = -1;
                     try { code = currentProcess.ExitCode; } catch { }
                     OnLog?.Invoke($"FFmpeg SRT process exited with code {code}");
-                    if (_ffmpegProcess != currentProcess) return;
+                    bool shouldHandle;
+                    lock (_sessionLock)
+                    {
+                        shouldHandle = (_ffmpegProcess == currentProcess) && !_manualStop && !_isRestartingForAbr;
+                    }
+                    if (!shouldHandle) return;
 
                     bool earlyHwFail = code != 0 && lease.IsHardware && !_forceCpuFallback &&
                                        (_hwErrorSeen || (DateTime.UtcNow - _sessionStartUtc).TotalSeconds < 6.0 && CurrentFps <= 0);
@@ -188,7 +210,7 @@ namespace DecklinkSwitcher
                     {
                         HardwareEncoderManager.NotifyHardwareEncoderFailure(StreamLabel, lease.Encoder, _hwErrorSeen ? "NVENC/HW encoder error" : $"early exit code {code}");
                     }
-                    lease.Dispose();
+                    try { lease.Dispose(); } catch { }
 
                     CurrentFps = 0;
                     CurrentBitrateKbps = 0;
@@ -229,6 +251,7 @@ namespace DecklinkSwitcher
                 {
                     OnLog?.Invoke("Failed to start FFmpeg for SRT: " + ex.Message);
                     LastError = ex.Message;
+                    CleanupFfmpegOnlyLocked();
                     if (AutoReconnectEnabled && !_manualStop)
                     {
                         ScheduleAutoReconnect(-1);
@@ -243,9 +266,13 @@ namespace DecklinkSwitcher
                 }
 
                 var ct = _cts.Token;
-                _videoTask = Task.Run(() => VideoPipeWorker(ct));
-                _audioTask = Task.Run(() => AudioPipeWorker(ct));
-                _feedTask = Task.Run(() => PacerWorker(ct));
+                var sessionVideoPipe = _videoPipe!;
+                var sessionAudioPipe = _audioPipe!;
+                var sessionVideoQueue = _videoQueue;
+                var sessionAudioQueue = _audioQueue;
+                _videoTask = Task.Run(() => VideoPipeWorker(sessionVideoPipe, sessionVideoQueue, ct));
+                _audioTask = Task.Run(() => AudioPipeWorker(sessionAudioPipe, sessionAudioQueue, ct));
+                _feedTask = Task.Run(() => PacerWorker(sessionVideoQueue, sessionAudioQueue, ct));
 
                 OnLog?.Invoke($"SRT streaming started ({targetKbps} kbps). {Width}x{Height} @ {Framerate}fps -> {_lastSrtUrl}");
             }
@@ -329,6 +356,7 @@ namespace DecklinkSwitcher
                 }
             }
             catch { }
+            try { _ffmpegProcess?.Dispose(); } catch { }
             _ffmpegProcess = null;
             try { _encoderLease?.Dispose(); } catch { }
             _encoderLease = null;
@@ -336,6 +364,8 @@ namespace DecklinkSwitcher
             try { _audioPipe?.Dispose(); } catch { }
             _videoPipe = null;
             _audioPipe = null;
+            try { _cts?.Dispose(); } catch { }
+            _cts = null;
         }
 
         public void Stop()
@@ -344,6 +374,8 @@ namespace DecklinkSwitcher
             _manualStop = true;
             _isRestartingForAbr = false;
             try { _lifecycleCts?.Cancel(); } catch { }
+            try { _lifecycleCts?.Dispose(); } catch { }
+            _lifecycleCts = null;
 
             lock (_sessionLock)
             {
@@ -466,20 +498,30 @@ namespace DecklinkSwitcher
 
             if (video != null)
             {
-                _latestVideoFrame = video;
+                int slot = (_videoRingIdx++) & 1;
+                byte[]? buf = _videoRing[slot];
+                if (buf == null || buf.Length != video.Length)
+                {
+                    buf = new byte[video.Length];
+                    _videoRing[slot] = buf;
+                }
+                Buffer.BlockCopy(video, 0, buf, 0, video.Length);
+                _latestVideoFrame = buf;
             }
 
             if (audio != null && _audioQueue.Count < _audioQueue.BoundedCapacity - 4)
             {
+                Interlocked.Exchange(ref _lastAudioPushTicks, Stopwatch.GetTimestamp());
                 try { _audioQueue.TryAdd(audio, 0); } catch { }
             }
         }
 
         // Generates steady CFR video (repeating the latest valid frame or black) and fills
         // audio gaps with silence so FFmpeg always receives exact real-time framerate.
-        private void PacerWorker(CancellationToken token)
+        private void PacerWorker(BlockingCollection<byte[]> videoQueue, BlockingCollection<byte[]> audioQueue, CancellationToken token)
         {
-            int audioSamplesPerFrame = 48000 / Math.Max(1, Framerate);
+            double fps = _exactFps > 1.0 ? _exactFps : Math.Max(1, Framerate);
+            int audioSamplesPerFrame = (int)Math.Round(48000.0 / fps);
             int frameSize = Width * Height * 2; // UYVY is 2 bytes per pixel
             
             // Black UYVY frame: U=128, Y=16, V=128, Y=16
@@ -495,9 +537,9 @@ namespace DecklinkSwitcher
             // Silent audio
             byte[] silentAudio = new byte[audioSamplesPerFrame * 4]; // 2ch, 16-bit
             
-            OnLog?.Invoke($"SRT CFR pacer started ({Framerate} fps).");
+            OnLog?.Invoke($"SRT CFR pacer started ({fps:0.##} fps).");
 
-            double ticksPerFrame = (double)Stopwatch.Frequency / Math.Max(1, Framerate);
+            double ticksPerFrame = (double)Stopwatch.Frequency / fps;
             double nextTick = Stopwatch.GetTimestamp();
 
             while (!token.IsCancellationRequested && IsStreaming)
@@ -509,14 +551,16 @@ namespace DecklinkSwitcher
                 }
 
                 byte[] vFrame = _latestVideoFrame ?? blackFrame;
-                if (_videoQueue.Count < 15)
+                if (videoQueue.Count < 15)
                 {
-                    try { _videoQueue.TryAdd(vFrame, 0); } catch { }
+                    try { videoQueue.TryAdd(vFrame, 0); } catch { }
                 }
 
-                if (_audioQueue.Count == 0)
+                long lastAud = Interlocked.Read(ref _lastAudioPushTicks);
+                bool audioStarved = lastAud == 0 || (now - lastAud) > (long)(ticksPerFrame * 2.5);
+                if (audioQueue.Count == 0 && audioStarved)
                 {
-                    try { _audioQueue.TryAdd(silentAudio, 0); } catch { }
+                    try { audioQueue.TryAdd(silentAudio, 0); } catch { }
                 }
 
                 nextTick += ticksPerFrame;
@@ -524,35 +568,35 @@ namespace DecklinkSwitcher
             }
         }
 
-        private async Task VideoPipeWorker(CancellationToken token)
+        private async Task VideoPipeWorker(NamedPipeServerStream videoPipe, BlockingCollection<byte[]> videoQueue, CancellationToken token)
         {
             try
             {
                 OnLog?.Invoke("SRT Video pipe: waiting for FFmpeg...");
-                await _videoPipe!.WaitForConnectionAsync(token);
+                await videoPipe.WaitForConnectionAsync(token);
                 OnLog?.Invoke("SRT Video pipe: connected.");
-                while (_videoQueue.TryTake(out _)) { }
+                while (videoQueue.TryTake(out _)) { }
                 while (!token.IsCancellationRequested)
                 {
-                    byte[] frame = _videoQueue.Take(token);
-                    await _videoPipe.WriteAsync(frame, 0, frame.Length, token);
+                    byte[] frame = videoQueue.Take(token);
+                    await videoPipe.WriteAsync(frame, 0, frame.Length, token);
                 }
             }
             catch { }
         }
 
-        private async Task AudioPipeWorker(CancellationToken token)
+        private async Task AudioPipeWorker(NamedPipeServerStream audioPipe, BlockingCollection<byte[]> audioQueue, CancellationToken token)
         {
             try
             {
                 OnLog?.Invoke("SRT Audio pipe: waiting for FFmpeg...");
-                await _audioPipe!.WaitForConnectionAsync(token);
+                await audioPipe.WaitForConnectionAsync(token);
                 OnLog?.Invoke("SRT Audio pipe: connected.");
-                while (_audioQueue.TryTake(out _)) { }
+                while (audioQueue.TryTake(out _)) { }
                 while (!token.IsCancellationRequested)
                 {
-                    byte[] frame = _audioQueue.Take(token);
-                    await _audioPipe.WriteAsync(frame, 0, frame.Length, token);
+                    byte[] frame = audioQueue.Take(token);
+                    await audioPipe.WriteAsync(frame, 0, frame.Length, token);
                 }
             }
             catch { }

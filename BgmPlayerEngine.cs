@@ -606,7 +606,19 @@ namespace DecklinkSwitcher
                 : System.Windows.Media.Color.FromRgb(22, 163, 74));
 
             var tracks = _bgm.Tracks;
-            if (_lstTracks.Items.Count != tracks.Count)
+            bool listChanged = _lstTracks.Items.Count != tracks.Count;
+            if (!listChanged)
+            {
+                for (int i = 0; i < tracks.Count; i++)
+                {
+                    if (!string.Equals(_lstTracks.Items[i] as string, $"{i + 1}. {Path.GetFileName(tracks[i])}", StringComparison.Ordinal))
+                    {
+                        listChanged = true;
+                        break;
+                    }
+                }
+            }
+            if (listChanged)
             {
                 _lstTracks.Items.Clear();
                 for (int i = 0; i < tracks.Count; i++)
