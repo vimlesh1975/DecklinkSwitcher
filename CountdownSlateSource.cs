@@ -37,6 +37,7 @@ namespace DecklinkSwitcher
 
         public bool IsRunning { get; private set; } = true;
         private double _remainingSeconds = 300;
+        private DateTime? _targetDateTime;
         private long _lastTickMs;
         private bool _zeroTriggered;
         private System.Threading.Timer? _timer;
@@ -65,6 +66,9 @@ namespace DecklinkSwitcher
         {
             lock (_renderLock)
             {
+                bool targetChanged = UseTargetClock != useTargetClock ||
+                                     !string.Equals(TargetClockHHmm, string.IsNullOrWhiteSpace(targetClockHHmm) ? "19:00" : targetClockHHmm.Trim(), StringComparison.OrdinalIgnoreCase);
+
                 Heading = string.IsNullOrWhiteSpace(heading) ? "STARTING SOON" : heading.Trim();
                 Subtitle = subtitle?.Trim() ?? "";
                 UseTargetClock = useTargetClock;
@@ -75,10 +79,11 @@ namespace DecklinkSwitcher
                 LogoPath = logoPath ?? "";
                 AutoTakeSource = string.IsNullOrWhiteSpace(autoTakeSource) ? "(None)" : autoTakeSource;
 
-                if (resetTimer)
+                if (resetTimer || targetChanged)
                 {
                     _remainingSeconds = DurationSeconds;
                     _zeroTriggered = false;
+                    _targetDateTime = UseTargetClock ? ComputeNextTargetDateTime() : null;
                 }
                 _lastTickMs = Environment.TickCount64;
             }
@@ -106,6 +111,7 @@ namespace DecklinkSwitcher
             {
                 _remainingSeconds = DurationSeconds;
                 _zeroTriggered = false;
+                _targetDateTime = UseTargetClock ? ComputeNextTargetDateTime() : null;
                 _lastTickMs = Environment.TickCount64;
             }
             RenderNow();
@@ -125,13 +131,25 @@ namespace DecklinkSwitcher
 
                 if (UseTargetClock)
                 {
-                    var rem = ComputeTargetClockRemaining();
-                    _remainingSeconds = rem;
-                    if (rem <= 0.05 && !_zeroTriggered)
+                    if (_zeroTriggered)
                     {
-                        _zeroTriggered = true;
-                        fireZero = true;
-                        autoTarget = AutoTakeSource;
+                        // Hold at 00:00 until the operator clicks Reset or reconfigures target time
+                        _remainingSeconds = 0.0;
+                    }
+                    else
+                    {
+                        _targetDateTime ??= ComputeNextTargetDateTime();
+                        double rem = _targetDateTime.HasValue
+                            ? Math.Max(0.0, (_targetDateTime.Value - DateTime.Now).TotalSeconds)
+                            : 0.0;
+                        _remainingSeconds = rem;
+                        if (rem <= 0.05)
+                        {
+                            _remainingSeconds = 0.0;
+                            _zeroTriggered = true;
+                            fireZero = true;
+                            autoTarget = AutoTakeSource;
+                        }
                     }
                 }
                 else if (IsRunning)
@@ -155,17 +173,17 @@ namespace DecklinkSwitcher
             }
         }
 
-        private double ComputeTargetClockRemaining()
+        private DateTime? ComputeNextTargetDateTime()
         {
             if (TimeSpan.TryParse(TargetClockHHmm, out var ts))
             {
                 var now = DateTime.Now;
                 var target = now.Date + ts;
-                if (target < now.AddSeconds(-2))
+                if (target <= now)
                     target = target.AddDays(1);
-                return Math.Max(0.0, (target - now).TotalSeconds);
+                return target;
             }
-            return 0.0;
+            return null;
         }
 
         private Bitmap? GetLogoBitmap()
@@ -206,7 +224,9 @@ namespace DecklinkSwitcher
                 logo = GetLogoBitmap();
 
                 int secs = (int)Math.Ceiling(_remainingSeconds);
-                if (secs >= 3600)
+                if (_zeroTriggered && secs <= 0)
+                    timeText = "00:00";
+                else if (secs >= 3600)
                     timeText = $"{secs / 3600:D2}:{(secs % 3600) / 60:D2}:{secs % 60:D2}";
                 else
                     timeText = $"{secs / 60:D2}:{secs % 60:D2}";
