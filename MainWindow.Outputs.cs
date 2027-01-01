@@ -90,6 +90,42 @@ namespace DecklinkSwitcher
             if (save) SaveCurrentSettings();
         }
 
+        private SystemHealthWindow? _systemHealthWindow;
+
+        private void BtnSystemHealth_Click(object sender, RoutedEventArgs e)
+        {
+            if (_systemHealthWindow != null && _systemHealthWindow.IsLoaded)
+            {
+                BringWindowToFront(_systemHealthWindow);
+                return;
+            }
+            _systemHealthWindow = new SystemHealthWindow(() =>
+            {
+                double cpu = 0;
+                try { if (_cpuCounter != null) cpu = _cpuCounter.NextValue(); } catch { }
+                int activeInputs = DynamicInputs.Count(d => d.Device != null && d.Device.HasValidSignal);
+                int activeDsks = DskLayerOrderManager.DefaultOrder.Count(IsDskLayerGroupLive);
+                return new HealthSnapshot
+                {
+                    CpuPercent = cpu,
+                    ActivePgmSource = TxtPgmActiveSource?.Text ?? ActiveInputName ?? "Idle",
+                    OutputFormatLabel = CmbOutputFormat?.SelectedItem?.ToString() ?? $"1080p{OutputVideoTiming.Current.RoundedFps}",
+                    AudioLevelL = AudioOutputL?.Value ?? 0,
+                    AudioLevelR = AudioOutputR?.Value ?? 0,
+                    RecordDirectory = TxtRecordingDirectory?.Text?.Trim() ?? "",
+                    ActiveInputsCount = activeInputs,
+                    TotalInputsCount = DynamicInputs.Count,
+                    ActiveDskCount = activeDsks,
+                    WebRemoteRunning = _webRemoteServer?.IsRunning == true,
+                    WebRemotePort = _webRemoteServer?.Port ?? 25000,
+                    DeckLinkOutActive = CmbOutput?.SelectedItem is DeckLinkDeviceInfo d && !string.IsNullOrWhiteSpace(d.DisplayName) && !d.DisplayName.StartsWith("None", StringComparison.OrdinalIgnoreCase)
+                };
+            });
+            _systemHealthWindow.Owner = this;
+            _systemHealthWindow.Closed += (_, __) => _systemHealthWindow = null;
+            _systemHealthWindow.Show();
+        }
+
         private void BtnToggleToolsToolbar_Click(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
