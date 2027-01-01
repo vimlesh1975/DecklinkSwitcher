@@ -5822,6 +5822,11 @@ namespace DecklinkSwitcher
         {
             if (!IsFsOverlayEnabled && !_fsOverlaySource.IsRunning)
                 BtnConnectFsOverlay_Click(sender, e);
+            if (_isDskPvwMode)
+            {
+                TogglePvwStagedDsk("R3CG");
+                return;
+            }
             SetFsOverlayActiveState(!IsFsOverlayEnabled);
         }
 
@@ -8903,6 +8908,7 @@ namespace DecklinkSwitcher
                     case "Html": SetHtmlOverlayActiveState(!IsHtmlOverlayEnabled); break;
                     case "Ndi": SetNdiOverlayActiveState(!IsNdiOverlayEnabled); break;
                     case "Omt": SetOmtOverlayActiveState(!IsOmtOverlayEnabled); break;
+                    case "R3CG": SetFsOverlayActiveState(!IsFsOverlayEnabled); break;
                     case "Ticker": SetTickerOverlayActiveState(!IsTickerOverlayEnabled); break;
                     case "Breaking": SetBreakingNewsActiveState(!IsBreakingNewsEnabled); break;
                     case "Clock": SetClockOverlayActiveState(!IsClockOverlayEnabled); break;
@@ -8992,6 +8998,7 @@ namespace DecklinkSwitcher
             StyleBtn(BtnToggleHtmlOverlay, "Html", IsHtmlOverlayEnabled, "CG: ON", "CG: OFF", "HTML");
             StyleBtn(BtnToggleNdiOverlay, "Ndi", IsNdiOverlayEnabled, "CG: ON", "CG: OFF", "NDI");
             StyleBtn(BtnToggleOmtOverlay, "Omt", IsOmtOverlayEnabled, "CG: ON", "CG: OFF", "OMT");
+            StyleBtn(BtnToggleFsOverlay, "R3CG", IsFsOverlayEnabled, "CG: ON", "CG: OFF", "R3");
             StyleBtn(BtnToggleTicker, "Ticker", IsTickerOverlayEnabled, "TICKER: ON", "TICKER: OFF", "TICKER");
             StyleBtn(BtnToggleBreaking, "Breaking", IsBreakingNewsEnabled, "BREAKING: ON", "BREAKING: OFF", "BRK");
             StyleBtn(BtnToggleClock, "Clock", IsClockOverlayEnabled, "CLOCK: ON", "CLOCK: OFF", "CLOCK");
@@ -9074,6 +9081,13 @@ namespace DecklinkSwitcher
                             {
                                 var o = CurrentOmtOverlay;
                                 ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, OmtOverlayOpacityPercent);
+                            }
+                            break;
+                        case "FsCg":
+                            if (StageIn("R3CG") && CurrentFsOverlay != null)
+                            {
+                                var o = CurrentFsOverlay;
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, o.StartX, o.StartY, o.Width, o.Height, o.Y, o.U, o.V, o.A, FsOverlayOpacityPercent);
                             }
                             break;
                         case "HtmlCg":
@@ -9280,6 +9294,7 @@ namespace DecklinkSwitcher
             "Html" => IsHtmlOverlayEnabled,
             "Ndi" => IsNdiOverlayEnabled,
             "Omt" => IsOmtOverlayEnabled,
+            "R3CG" => IsFsOverlayEnabled,
             "Ticker" => IsTickerOverlayEnabled,
             "Breaking" => IsBreakingNewsEnabled,
             "Clock" => IsClockOverlayEnabled,
