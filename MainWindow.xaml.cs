@@ -78,6 +78,7 @@ namespace DecklinkSwitcher
         private System.Windows.Media.Imaging.WriteableBitmap _bmpHtmlOverlay;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpNdiOverlay;
         private System.Windows.Media.Imaging.WriteableBitmap _bmpOmtOverlay;
+        private System.Windows.Media.Imaging.WriteableBitmap _bmpFsOverlay;
         internal System.Windows.Media.Imaging.WriteableBitmap _bmpComposite;
         private NdiOverlaySource _ndiOverlaySource = new NdiOverlaySource();
         public static volatile bool IsNdiOverlayEnabled = false;
@@ -87,6 +88,10 @@ namespace DecklinkSwitcher
         public static volatile bool IsOmtOverlayEnabled = false;
         internal static volatile PreparedHtmlOverlayFrame? CurrentOmtOverlay = null;
         public static double OmtOverlayOpacityPercent = 100.0;
+        private FrameServerOverlaySource _fsOverlaySource = new FrameServerOverlaySource();
+        public static volatile bool IsFsOverlayEnabled = false;
+        internal static volatile PreparedHtmlOverlayFrame? CurrentFsOverlay = null;
+        public static double FsOverlayOpacityPercent = 100.0;
         private ScreenInputViewModel? _activeScreen;
         private WebcamInputViewModel? _activeWebcam;
         private SystemAudioSource _systemAudioSource = new();
@@ -130,6 +135,7 @@ namespace DecklinkSwitcher
         public static VirtualCamSender VirtualCamOut => OutputManager.VirtualCamOut;
         public static Spout2Sender SpoutOut => OutputManager.SpoutOut;
         public static OmtSender OmtOut => OutputManager.OmtOut;
+        public static FrameServerSender FrameServerOut => OutputManager.FrameServerOut;
         public static UdpMulticastStreamer UdpOut => OutputManager.UdpOut;
         public static HlsBrowserStreamer HlsOut => OutputManager.HlsOut;
         public static InstantReplayEngine ReplayEngine => OutputManager.ReplayEngine;
@@ -239,6 +245,7 @@ namespace DecklinkSwitcher
             _bmpHtmlOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpNdiOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpOmtOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+            _bmpFsOverlay = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             _bmpComposite = new System.Windows.Media.Imaging.WriteableBitmap(480, 270, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
             PreviewColorBars.Source = _bmpColorBars;
             PreviewMatte.Source = _bmpMatte;
@@ -265,6 +272,9 @@ namespace DecklinkSwitcher
             if (PreviewOmtOverlay != null) PreviewOmtOverlay.Source = _bmpOmtOverlay;
             if (PreviewOmtOverlayDedicated != null) PreviewOmtOverlayDedicated.Source = _bmpOmtOverlay;
             SetupOmtOverlaySource();
+            if (PreviewFsOverlay != null) PreviewFsOverlay.Source = _bmpFsOverlay;
+            if (PreviewFsOverlayDedicated != null) PreviewFsOverlayDedicated.Source = _bmpFsOverlay;
+            SetupFsOverlaySource();
             
             try
             {
@@ -1355,7 +1365,7 @@ namespace DecklinkSwitcher
                     Task.Run(() => { try { _srtSource?.Dispose(); } catch { } }),
                     Task.Run(() => { try { _ndiSource?.Dispose(); } catch { } try { _ndiOverlaySource?.Dispose(); } catch { } }),
                     Task.Run(() => { try { _spout2Source?.Dispose(); } catch { } }),
-                    Task.Run(() => { try { _omtSource?.Dispose(); } catch { } try { _omtOverlaySource?.Dispose(); } catch { } }),
+                    Task.Run(() => { try { _omtSource?.Dispose(); } catch { } try { _omtOverlaySource?.Dispose(); } catch { } try { _fsOverlaySource?.Dispose(); } catch { } }),
                     Task.Run(() => { try { _htmlSource?.Dispose(); } catch { } try { _htmlOverlaySource?.Dispose(); } catch { } try { HtmlBrowserSource.ShutdownCef(); } catch { } }),
                     Task.Run(() => { try { DisposeExtraSources(); } catch { } }),
                     Task.Run(() => { try { _webRemoteServer?.Dispose(); } catch { } try { _recordingsBrowserServer?.Dispose(); } catch { } }),

@@ -459,6 +459,53 @@
                             </Border>
                         </TabItem>
 
+                        <TabItem Header="R3 CG">
+                            <Border Background="{DynamicResource OverlayCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False">
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="wTVision R3 FRAMESERVER CG" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8" FontWeight="Black"/>
+                                        <Border BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="2" Background="{DynamicResource ImageBg}" Margin="0,0,0,8" HorizontalAlignment="Center">
+                                            <Grid Width="216" Height="121" ClipToBounds="True">
+                                                <Border Background="#1a1a24"/>
+                                                <Image Name="PreviewFsOverlayDedicated" Stretch="Uniform" Width="216" Height="121"/>
+                                                <TextBlock Name="TxtFsOverlayPreviewPlaceholder" Text="R3 FRAMESERVER PREVIEW" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="FrameServer Channel (BGRA Alpha):" Foreground="{DynamicResource TextDim}" FontSize="11" Margin="0,0,0,4"/>
+                                        <ComboBox Name="CmbFsOverlayChannels" IsEditable="True" Height="26" FontSize="11" Margin="0,0,0,6" ToolTip="Select or type wTVision R3 FrameServer channel name">
+                                            <ComboBoxItem Content="FrameServer R3 output (1)"/>
+                                            <ComboBoxItem Content="FrameServer R3 output (2)" IsSelected="True"/>
+                                            <ComboBoxItem Content="FrameServer R3 output (3)"/>
+                                            <ComboBoxItem Content="FrameServer R3 output (4)"/>
+                                        </ComboBox>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="4"/>
+                                                <ColumnDefinition Width="74"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Name="BtnConnectFsOverlay" Grid.Column="0" Content="Connect" Height="28" FontSize="11" FontWeight="Bold" Background="#2e7d32" Foreground="White" Click="BtnConnectFsOverlay_Click" Cursor="Hand"/>
+                                            <Button Name="BtnDisconnectFsOverlay" Grid.Column="2" Content="Stop" Height="28" FontSize="11" FontWeight="Bold" Background="#c62828" Foreground="White" IsEnabled="False" Click="BtnDisconnectFsOverlay_Click" Cursor="Hand"/>
+                                            <Button Name="BtnToggleFsOverlay" Grid.Column="4" Content="CG: OFF" Height="28" FontSize="11" FontWeight="Bold" Background="#424242" Foreground="White" Click="BtnToggleFsOverlay_Click" Cursor="Hand"/>
+                                        </Grid>
+                                        <TextBlock Name="TxtFsOverlayStatus" Text="Status: OFFLINE" FontSize="10" Foreground="{DynamicResource TextDim}" Margin="0,0,0,6"/>
+                                        <Grid Margin="0,2,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="52"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="38"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Opacity:" FontSize="11" Foreground="{DynamicResource TextDim}" VerticalAlignment="Center"/>
+                                            <Slider Name="SldFsOverlayOpacity" Grid.Column="1" Minimum="10" Maximum="100" Value="100" SmallChange="5" LargeChange="10" VerticalAlignment="Center" ValueChanged="SldFsOverlayOpacity_ValueChanged"/>
+                                            <TextBlock Name="TxtFsOverlayOpacityVal" Grid.Column="2" Text="100%" FontSize="10" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </TabItem>
+
                         <TabItem Header="HTML CG" FontSize="11" FontWeight="Bold">
                         <Border Background="{DynamicResource OverlayCardHtmlBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="8" VerticalAlignment="Top">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Width="242" MaxHeight="282" VerticalAlignment="Top" Focusable="False"><StackPanel Margin="0,0,6,0">
@@ -981,6 +1028,7 @@
                                                         <Image Name="PreviewVisualizerOverlay" Width="480" Height="270" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                                                         <Image Name="PreviewNdiOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewOmtOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                                        <Image Name="PreviewFsOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewHtmlOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Image Name="PreviewFillKeyDskOverlay" Stretch="Fill" Height="270" Width="480" Visibility="Collapsed" IsHitTestVisible="False"/>
                                                         <Canvas Name="PgmLogoCanvas" Width="480" Height="270" IsHitTestVisible="False" ClipToBounds="True">
@@ -1402,6 +1450,7 @@
                                     <MenuItem Header="📞  Remote Call (WebRTC)" Click="MenuAddCall_Click"/>
                                     <MenuItem Header="🎬  Media / Video File" Click="MenuAddMedia_Click"/>
                                     <MenuItem Header="📑  Slide Deck (PDF / Images)" Click="MenuAddSlideDeck_Click"/>
+                                    <MenuItem Header="📡  FrameServer (wTVision R3)" Click="MenuAddFrameServer_Click"/>
                                     <MenuItem Header="⏳  Countdown Slate (Starting Soon)" Click="MenuAddCountdownSlate_Click"/>
                                     <MenuItem Header="🟩  Chroma Key (Green Screen)" Click="MenuAddChromaKey_Click"/>
                                     <Separator/>
@@ -2495,6 +2544,23 @@
                             <CheckBox Name="ChkOmtFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,4" Checked="ChkOmtFillKeyAlpha_Changed" Unchecked="ChkOmtFillKeyAlpha_Changed" ToolTip="Send transparent BGRA DSK overlays with Alpha channel over OMT."/>
                             <CheckBox Name="ChkOmtCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkOmtCleanFeed_Changed" Unchecked="ChkOmtCleanFeed_Changed" ToolTip="Send switched PGM video over OMT without DSK overlays."/>
                             <Button Name="BtnOmtOut" Content="START OMT" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnOmtOut_Click" FontWeight="Black" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- wTVision R3 FRAMESERVER OUTPUT -->
+                    <Border Background="{DynamicResource OutputCardNdiBg}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,6,0,6">
+                        <StackPanel>
+                            <TextBlock Text="FRAMESERVER OUTPUT (wTVision R3)" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" FontWeight="Black" Margin="0,0,0,6"/>
+                            <TextBlock Text="Zero-latency local shared-memory BGRA output for wTVision R3 / Studio CG." Foreground="{DynamicResource TextDim}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <ComboBox Name="CmbFsOutChannel" IsEditable="True" Height="26" FontSize="11" Margin="0,0,0,6" ToolTip="Select or type FrameServer output channel name">
+                                <ComboBoxItem Content="FrameServer R3 output (1)"/>
+                                <ComboBoxItem Content="FrameServer R3 output (2)" IsSelected="True"/>
+                                <ComboBoxItem Content="FrameServer R3 output (3)"/>
+                                <ComboBoxItem Content="FrameServer R3 output (4)"/>
+                            </ComboBox>
+                            <CheckBox Name="ChkFsOutFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,4" Checked="ChkFsOutFillKeyAlpha_Changed" Unchecked="ChkFsOutFillKeyAlpha_Changed" ToolTip="Publish transparent BGRA DSK/CG overlays with full Alpha channel to wTVision FrameServer."/>
+                            <CheckBox Name="ChkFsOutCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkFsOutCleanFeed_Changed" Unchecked="ChkFsOutCleanFeed_Changed" ToolTip="Publish switched PGM video without DSK overlays."/>
+                            <Button Name="BtnFsOut" Content="START FRAMESERVER" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnFsOut_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>
 

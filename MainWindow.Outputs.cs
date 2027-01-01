@@ -1524,6 +1524,63 @@ namespace DecklinkSwitcher
             }
         }
 
+        private void ChkFsOutFillKeyAlpha_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkFsOutFillKeyAlpha?.IsChecked == true;
+            FrameServerOut.FillKeyAlphaMode = enabled;
+            if (enabled && ChkFsOutCleanFeed?.IsChecked == true)
+            {
+                ChkFsOutCleanFeed.IsChecked = false;
+                OutputManager.FrameServerCleanFeed = false;
+            }
+            TxtStatus.Text = enabled
+                ? "FrameServer Output: Fill + Key (BGRA Alpha CG Only)"
+                : "FrameServer Output: Program Video";
+        }
+
+        private void ChkFsOutCleanFeed_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool enabled = ChkFsOutCleanFeed?.IsChecked == true;
+            OutputManager.FrameServerCleanFeed = enabled;
+            if (enabled && ChkFsOutFillKeyAlpha?.IsChecked == true)
+            {
+                ChkFsOutFillKeyAlpha.IsChecked = false;
+                FrameServerOut.FillKeyAlphaMode = false;
+            }
+            TxtStatus.Text = enabled
+                ? "FrameServer Output: Clean Feed (PGM without DSK overlays)"
+                : "FrameServer Output: Program (with DSK overlays)";
+        }
+
+        private void BtnFsOut_Click(object sender, RoutedEventArgs e)
+        {
+            if (FrameServerOut.IsRunning)
+            {
+                FrameServerOut.Stop();
+                ApplyOutputButtonStyle(BtnFsOut, false, "STOP FRAMESERVER", "START FRAMESERVER");
+                if (CmbFsOutChannel != null) CmbFsOutChannel.IsEnabled = true;
+                TxtStatus.Text = "FrameServer output stopped.";
+                return;
+            }
+            UpdatePgmPreviewSynthetic();
+            FrameServerOut.OnLog = Log;
+            FrameServerOut.FillKeyAlphaMode = ChkFsOutFillKeyAlpha?.IsChecked == true;
+            OutputManager.FrameServerCleanFeed = ChkFsOutCleanFeed?.IsChecked == true;
+            string ch = CmbFsOutChannel?.Text?.Trim() ?? FrameServerChannels.Defaults[1];
+            if (FrameServerOut.Start(ch, (short)Math.Clamp(OutputVideoTiming.Current.RoundedFps, 25, 60)))
+            {
+                ApplyOutputButtonStyle(BtnFsOut, true, "■ STOP FRAMESERVER", "START FRAMESERVER");
+                if (CmbFsOutChannel != null) CmbFsOutChannel.IsEnabled = false;
+                TxtStatus.Text = $"FrameServer output started on '{FrameServerOut.ChannelName}'.";
+            }
+            else
+            {
+                System.Windows.MessageBox.Show("Failed to start FrameServer output.\n\n" + FrameServerOut.LastError, "FrameServer Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void BtnUdp_Click(object sender, RoutedEventArgs e)
         {
             if (UdpOut.IsStreaming)

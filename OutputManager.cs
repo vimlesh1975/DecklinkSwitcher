@@ -20,6 +20,7 @@ namespace DecklinkSwitcher
         public static readonly VirtualCamSender VirtualCamOut = new VirtualCamSender();
         public static readonly Spout2Sender SpoutOut = new Spout2Sender();
         public static readonly OmtSender OmtOut = new OmtSender();
+        public static readonly FrameServerSender FrameServerOut = new FrameServerSender();
         public static readonly UdpMulticastStreamer UdpOut = new UdpMulticastStreamer();
         public static readonly HlsBrowserStreamer HlsOut = new HlsBrowserStreamer();
         public static readonly InstantReplayEngine ReplayEngine = new InstantReplayEngine();
@@ -29,6 +30,7 @@ namespace DecklinkSwitcher
         public static volatile bool RecordCleanFeed = false;
         public static volatile bool NdiCleanFeed = false;
         public static volatile bool OmtCleanFeed = false;
+        public static volatile bool FrameServerCleanFeed = false;
         private static byte[]? _cleanFeedUyvy;
         public static volatile byte[]? LatestCleanFeedUyvy;
 
@@ -36,6 +38,7 @@ namespace DecklinkSwitcher
         private static int _ndiBgraRingIdx = 0;
         private static byte[][]? _omtBgraRing;
         private static int _omtBgraRingIdx = 0;
+        private static byte[]? _fsBgraScratch;
         private static byte[]? _fullscreenUyvyScratch;
 
         public static bool NeedsCleanFeedSnapshot()
@@ -43,6 +46,7 @@ namespace DecklinkSwitcher
             return (MainWindow.LclRecorder.IsRecording && RecordCleanFeed)
                 || (MainWindow.NdiOut.IsRunning && !MainWindow.NdiOut.FillKeyAlphaMode && NdiCleanFeed)
                 || (MainWindow.OmtOut.IsRunning && !MainWindow.OmtOut.FillKeyAlphaMode && OmtCleanFeed)
+                || (FrameServerOut.IsRunning && !FrameServerOut.FillKeyAlphaMode && FrameServerCleanFeed)
                 || (MainWindow.IsoRecorder.IsRecording && string.Equals(MainWindow.IsoRecordingSourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
                 || (MainWindow.YtStreamer2.IsStreaming && string.Equals(MainWindow.Yt2SourceKey, CleanFeedSourceKey, StringComparison.OrdinalIgnoreCase))
                 || DeckLinkAuxOutputManager.NeedsCleanFeed();
@@ -74,6 +78,7 @@ namespace DecklinkSwitcher
             try { VirtualCamOut.Stop(); } catch { }
             try { SpoutOut.Stop(); } catch { }
             try { OmtOut.Stop(); } catch { }
+            try { FrameServerOut.Stop(); } catch { }
             try { UdpOut.Stop(); } catch { }
             try { HlsOut.Stop(); } catch { }
             try { DeckLinkAuxOutputManager.StopAll(); } catch { }
@@ -90,6 +95,7 @@ namespace DecklinkSwitcher
                 || MainWindow.VirtualCamOut.IsRunning
                 || MainWindow.SpoutOut.IsRunning
                 || MainWindow.OmtOut.IsRunning
+                || FrameServerOut.IsRunning
                 || MainWindow.UdpOut.IsStreaming
                 || MainWindow.HlsOut.IsStreaming
                 || MainWindow.ReplayEngine.IsBuffering
@@ -110,6 +116,7 @@ namespace DecklinkSwitcher
                     || MainWindow.LclRecorder.IsRecording
                     || MainWindow.NdiOut.IsRunning
                     || MainWindow.OmtOut.IsRunning
+                || FrameServerOut.IsRunning
                     || MainWindow.SrtOut.IsStreaming
                     || MainWindow.UdpOut.IsStreaming
                     || MainWindow.HlsOut.IsStreaming)
@@ -170,6 +177,20 @@ namespace DecklinkSwitcher
 
             if (MainWindow.VirtualCamOut.IsRunning && uyvyBytes != null) MainWindow.VirtualCamOut.PushFrame(uyvyBytes);
             if (MainWindow.SpoutOut.IsRunning && uyvyBytes != null) MainWindow.SpoutOut.PushFrame(uyvyBytes);
+            if (FrameServerOut.IsRunning)
+            {
+                if (FrameServerOut.FillKeyAlphaMode)
+                {
+                    _fsBgraScratch ??= new byte[1920 * 1080 * 4];
+                    ProgramCompositor.RenderOverlaysBgra1080Copy(_fsBgraScratch);
+                    FrameServerOut.PushBgraFrame(_fsBgraScratch);
+                }
+                else if (uyvyBytes != null)
+                {
+                    byte[] fsFrame = (FrameServerCleanFeed && LatestCleanFeedUyvy != null) ? LatestCleanFeedUyvy : uyvyBytes;
+                    FrameServerOut.PushUyvyFrame(fsFrame);
+                }
+            }
             if (DeckLinkAuxOutputManager.HasAnyRunning() && uyvyBytes != null)
                 DeckLinkAuxOutputManager.PushProgramTick(uyvyBytes, modifiedAudioBuffer, audioSampleCount);
             PushFullscreenPreviewFrame(uyvyBytes);

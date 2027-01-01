@@ -52,6 +52,7 @@ namespace DecklinkSwitcher
             public NdiSource? NdiSrc { get; set; }
             public Spout2Source? Spout2Src { get; set; }
             public OmtSource? OmtSrc { get; set; }
+            public FrameServerInputSource? FrameServerSrc { get; set; }
             public DirectShowCameraSource? VirtualCamSrc { get; set; }
             public WindowCaptureSource? WindowCaptureSrc { get; set; }
             public ScreenRegionSource? ScreenRegionSrc { get; set; }
@@ -1702,6 +1703,21 @@ namespace DecklinkSwitcher
             SaveCurrentSettings();
         }
 
+        private void MenuAddFrameServer_Click(object sender, RoutedEventArgs e)
+        {
+            var cfg = new ExtraSourceConfig
+            {
+                Id = "extra_fs_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                Kind = "FrameServer",
+                Name = NextExtraSourceName("FrameServer"),
+                Url = FrameServerChannels.Defaults[1],
+                AudioLevel = 0.0,
+                AudioState = "OFF"
+            };
+            AddDynamicExtraSource(cfg);
+            SaveCurrentSettings();
+        }
+
         private void MenuAddSlideDeck_Click(object sender, RoutedEventArgs e)
         {
             var cfg = new ExtraSourceConfig
@@ -1761,6 +1777,7 @@ namespace DecklinkSwitcher
                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
                 "Spout2" => extra.Spout2Src != null && extra.Spout2Src.IsLive,
                 "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
+                "FrameServer" => extra.FrameServerSrc != null && extra.FrameServerSrc.IsConnected,
                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                 "ScreenRegion" => extra.ScreenRegionSrc != null && extra.ScreenRegionSrc.IsStreaming,
@@ -2020,7 +2037,7 @@ namespace DecklinkSwitcher
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
             headerGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
 
-            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "SlideDeck" ? "📑 " : cfg.Kind == "CountdownSlate" ? "⏳ " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
+            string icon = cfg.Kind == "Matte" ? "🎨 " : cfg.Kind == "Html" ? "🌐 " : cfg.Kind == "Ndi" || cfg.Kind == "FrameServer" ? "📡 " : cfg.Kind == "VirtualCam" ? "📷 " : cfg.Kind == "Window" ? "🪟 " : cfg.Kind == "ScreenRegion" ? "✂ " : cfg.Kind == "InputRoi" ? "🔍 " : cfg.Kind == "SlideDeck" ? "📑 " : cfg.Kind == "CountdownSlate" ? "⏳ " : cfg.Kind == "Media" ? "🎬 " : cfg.Kind == "ChromaKey" ? "🟩 " : cfg.Kind == "Call" ? "📞 " : "▶ ";
             var titleTxt = new System.Windows.Controls.TextBlock
             {
                 Text = icon + cfg.Name,
@@ -4880,6 +4897,105 @@ namespace DecklinkSwitcher
                 stack.Children.Add(btnRoiEdit);
                 RefreshInputRoiSingle(extra, false);
             }
+            else if (cfg.Kind == "FrameServer")
+            {
+                var fsSrc = new FrameServerInputSource();
+                extra.FrameServerSrc = fsSrc;
+                fsSrc.OnLog = Log;
+
+                fsSrc.OnPreviewBufferUpdated += bgra480 =>
+                {
+                    Buffer.BlockCopy(bgra480, 0, extra.Preview480, 0, Math.Min(bgra480.Length, extra.Preview480.Length));
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        extra.PreviewBitmap.WritePixels(new Int32Rect(0, 0, 480, 270), ColorGradeEngine.ApplyToBgra480OrOriginal(extra.Config.Name, bgra480), 480 * 4, 0);
+                        if (_activeSourceType == 10 && _activeExtraSource == extra)
+                            WritePgmPreviewFrame(bgra480);
+                    });
+                };
+                fsSrc.OnUyvy1080Updated += uyvy1080 =>
+                {
+                    Buffer.BlockCopy(uyvy1080, 0, extra.Uyvy1080, 0, Math.Min(uyvy1080.Length, extra.Uyvy1080.Length));
+                    extra.HasFrame = true;
+                    if (_activeSourceType == 10 && _activeExtraSource == extra)
+                    {
+                        lock (_pgmLock)
+                        {
+                            if (LatestExtraSourceUyvy == null || LatestExtraSourceUyvy.Length != 1920 * 1080 * 2)
+                                LatestExtraSourceUyvy = new byte[1920 * 1080 * 2];
+                            Buffer.BlockCopy(uyvy1080, 0, LatestExtraSourceUyvy, 0, Math.Min(uyvy1080.Length, LatestExtraSourceUyvy.Length));
+                        }
+                    }
+                };
+
+                var cmbCh = new System.Windows.Controls.ComboBox
+                {
+                    IsEditable = true,
+                    Height = 24,
+                    FontSize = 10.5,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    ToolTip = "wTVision R3 FrameServer channel name"
+                };
+                foreach (var ch in FrameServerChannels.Defaults) cmbCh.Items.Add(ch);
+                cmbCh.Text = string.IsNullOrWhiteSpace(cfg.Url) ? FrameServerChannels.Defaults[1] : cfg.Url;
+                stack.Children.Add(cmbCh);
+
+                var statusTxt = new System.Windows.Controls.TextBlock
+                {
+                    Text = "Stopped",
+                    Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207)),
+                    FontSize = 10,
+                    Margin = new Thickness(0, 0, 0, 4),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                extra.StatusText = statusTxt;
+                stack.Children.Add(statusTxt);
+
+                var btnStart = new System.Windows.Controls.Button
+                {
+                    Content = "Connect",
+                    Height = 24,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50)),
+                    Foreground = System.Windows.Media.Brushes.White,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                extra.StartStopButton = btnStart;
+
+                fsSrc.OnStatusChanged += (st, isLive) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        statusTxt.Text = st;
+                        statusTxt.Foreground = isLive
+                            ? System.Windows.Media.Brushes.LimeGreen
+                            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(165, 180, 207));
+                    });
+                };
+
+                btnStart.Click += (_, __) =>
+                {
+                    if (fsSrc.IsRunning)
+                    {
+                        fsSrc.Stop();
+                        extra.IsRunning = false;
+                        btnStart.Content = "Connect";
+                        btnStart.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(46, 125, 50));
+                    }
+                    else
+                    {
+                        string ch = cmbCh.Text?.Trim() ?? FrameServerChannels.Defaults[1];
+                        cfg.Url = ch;
+                        SaveCurrentSettings();
+                        fsSrc.Start(ch);
+                        extra.IsRunning = true;
+                        btnStart.Content = "Stop";
+                        btnStart.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(198, 40, 40));
+                    }
+                };
+                stack.Children.Add(btnStart);
+            }
             else if (cfg.Kind == "SlideDeck")
             {
                 var deck = new SlideDeckSource();
@@ -5293,6 +5409,7 @@ namespace DecklinkSwitcher
             try { extra.NdiSrc?.Dispose(); } catch { }
             try { extra.Spout2Src?.Dispose(); } catch { }
             try { extra.OmtSrc?.Dispose(); } catch { }
+            try { extra.FrameServerSrc?.Dispose(); } catch { }
             try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
@@ -5318,6 +5435,7 @@ namespace DecklinkSwitcher
                 try { extra.NdiSrc?.Dispose(); } catch { }
             try { extra.Spout2Src?.Dispose(); } catch { }
             try { extra.OmtSrc?.Dispose(); } catch { }
+            try { extra.FrameServerSrc?.Dispose(); } catch { }
                 try { extra.VirtualCamSrc?.Dispose(); } catch { }
             try { extra.WindowCaptureSrc?.Dispose(); } catch { }
             try { extra.ScreenRegionSrc?.Dispose(); } catch { }
@@ -7087,6 +7205,7 @@ namespace DecklinkSwitcher
                                 "Ndi" => extra.NdiSrc != null && extra.NdiSrc.IsStreaming,
                 "Spout2" => extra.Spout2Src != null && extra.Spout2Src.IsLive,
                 "Omt" => extra.OmtSrc != null && extra.OmtSrc.IsStreaming,
+                "FrameServer" => extra.FrameServerSrc != null && extra.FrameServerSrc.IsConnected,
                                 "VirtualCam" => extra.VirtualCamSrc != null && extra.VirtualCamSrc.IsStreaming,
                 "Window" => extra.WindowCaptureSrc != null && extra.WindowCaptureSrc.IsStreaming,
                 "ScreenRegion" => extra.ScreenRegionSrc != null && extra.ScreenRegionSrc.IsStreaming,

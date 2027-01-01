@@ -5183,6 +5183,14 @@ namespace DecklinkSwitcher
                                 BlendPreparedRegionUyvy(uyvyBuffer, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
                         }
                         break;
+                    case "FsCg":
+                        if (IsFsOverlayEnabled)
+                        {
+                            var fsOv = CurrentFsOverlay;
+                            if (fsOv != null)
+                                BlendPreparedRegionUyvy(uyvyBuffer, fsOv.StartX, fsOv.StartY, fsOv.Width, fsOv.Height, fsOv.Y, fsOv.U, fsOv.V, fsOv.A, FsOverlayOpacityPercent);
+                        }
+                        break;
                     case "HtmlCg":
                         if (IsHtmlOverlayEnabled)
                         {
@@ -5263,7 +5271,7 @@ namespace DecklinkSwitcher
 
         public static unsafe void ApplyLogoOverlayUyvy(byte[]? uyvyBytes)
         {
-            if ((!IsPipOverlayEnabled && !FillKeyDskEngine.IsActiveOrAnimating() && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgActiveOrAnimating() && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
+            if ((!IsPipOverlayEnabled && !FillKeyDskEngine.IsActiveOrAnimating() && !VisualizerEngine.IsEnabled && !Telestrator.IsEnabled && !IsQrOverlayEnabled && !IsCreditsOverlayEnabled && !TeleprompterState.ShowOnPgm && !ColorGradeEngine.IsAnyActiveFor(ActiveColorGradeSourceKey) && !ColorGradeEngine.IsAnyActiveFor(ColorGradeEngine.PgmMasterKey) && !OutputManager.NeedsCleanFeedSnapshot() && !ProgramCompositor.IsSpotlightZoomActive && !IsLogoOverlayEnabled && !IsLocalCgActiveOrAnimating() && !IsHtmlOverlayEnabled && !IsNdiOverlayEnabled && !IsOmtOverlayEnabled && !IsFsOverlayEnabled && !IsTickerOverlayEnabled && !IsBreakingNewsEnabled && !IsClockOverlayEnabled && !IsLowerThirdOverlayEnabled && !IsScoreboardOverlayEnabled && !IsLiveOverlayEnabled && !IsLocationOverlayEnabled && !IsCaptionsOverlayEnabled && !IsMixEnabled && !_isMixActive && !IsFtbActive && !_isFtbFading) || uyvyBytes == null || uyvyBytes.Length < 1920 * 1080 * 2) return;
             fixed (byte* ptr = uyvyBytes)
             {
                 ApplyLogoOverlayUyvy(ptr);
@@ -5376,6 +5384,14 @@ namespace DecklinkSwitcher
                             var omtOv = CurrentOmtOverlay;
                             if (omtOv != null)
                                 ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, omtOv.StartX, omtOv.StartY, omtOv.Width, omtOv.Height, omtOv.Y, omtOv.U, omtOv.V, omtOv.A, OmtOverlayOpacityPercent);
+                        }
+                        break;
+                    case "FsCg":
+                        if (IsFsOverlayEnabled)
+                        {
+                            var fsOv = CurrentFsOverlay;
+                            if (fsOv != null)
+                                ProgramCompositor.BlendPreparedRegionBgra(bgraPtr, fsOv.StartX, fsOv.StartY, fsOv.Width, fsOv.Height, fsOv.Y, fsOv.U, fsOv.V, fsOv.A, FsOverlayOpacityPercent);
                         }
                         break;
                     case "HtmlCg":
@@ -5747,6 +5763,98 @@ namespace DecklinkSwitcher
             if (_isUpdatingLogoUi || !IsLoaded) return;
             UpdateNdiOverlayPreviewElement();
             SaveCurrentSettings();
+        }
+
+        // ---------------- wTVision R3 FrameServer CG Overlay Controls ----------------
+        private void SetupFsOverlaySource()
+        {
+            _fsOverlaySource.OnLog = Log;
+            _fsOverlaySource.OnOverlayFrameUpdated = (frame) => { CurrentFsOverlay = frame; };
+            _fsOverlaySource.OnPreviewBufferUpdated = (buf) =>
+            {
+                Application.Current?.Dispatcher?.BeginInvoke(() =>
+                {
+                    _bmpFsOverlay.WritePixels(new System.Windows.Int32Rect(0, 0, 480, 270), buf, 480 * 4, 0);
+                    if (TxtFsOverlayPreviewPlaceholder != null && TxtFsOverlayPreviewPlaceholder.Visibility != Visibility.Collapsed)
+                        TxtFsOverlayPreviewPlaceholder.Visibility = Visibility.Collapsed;
+                });
+            };
+            _fsOverlaySource.OnStatusChanged = (status, isLive, isError) =>
+            {
+                Application.Current?.Dispatcher?.BeginInvoke(() =>
+                {
+                    if (TxtFsOverlayStatus != null)
+                    {
+                        TxtFsOverlayStatus.Text = "Status: " + status;
+                        TxtFsOverlayStatus.Foreground = isError
+                            ? System.Windows.Media.Brushes.IndianRed
+                            : (isLive ? System.Windows.Media.Brushes.LimeGreen : (System.Windows.Media.Brush)FindResource("TextDim"));
+                    }
+                    if (!isLive && TxtFsOverlayPreviewPlaceholder != null)
+                        TxtFsOverlayPreviewPlaceholder.Visibility = Visibility.Visible;
+
+                    bool offline = status == "OFFLINE";
+                    if (BtnConnectFsOverlay != null) BtnConnectFsOverlay.IsEnabled = offline;
+                    if (BtnDisconnectFsOverlay != null) BtnDisconnectFsOverlay.IsEnabled = !offline;
+                });
+            };
+        }
+
+        private void BtnConnectFsOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            string ch = CmbFsOverlayChannels?.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(ch)) ch = FrameServerChannels.Defaults[1];
+            if (BtnConnectFsOverlay != null) BtnConnectFsOverlay.IsEnabled = false;
+            if (BtnDisconnectFsOverlay != null) BtnDisconnectFsOverlay.IsEnabled = true;
+            _fsOverlaySource.Start(ch);
+        }
+
+        private void BtnDisconnectFsOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            _fsOverlaySource.Stop();
+            SetFsOverlayActiveState(false);
+            if (BtnConnectFsOverlay != null) BtnConnectFsOverlay.IsEnabled = true;
+            if (BtnDisconnectFsOverlay != null) BtnDisconnectFsOverlay.IsEnabled = false;
+        }
+
+        private void BtnToggleFsOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsFsOverlayEnabled && !_fsOverlaySource.IsRunning)
+                BtnConnectFsOverlay_Click(sender, e);
+            SetFsOverlayActiveState(!IsFsOverlayEnabled);
+        }
+
+        private void SetFsOverlayActiveState(bool enabled)
+        {
+            IsFsOverlayEnabled = enabled && _fsOverlaySource != null && _fsOverlaySource.IsRunning;
+            if (BtnToggleFsOverlay != null)
+            {
+                BtnToggleFsOverlay.Content = IsFsOverlayEnabled ? "CG: ON" : "CG: OFF";
+                BtnToggleFsOverlay.Background = IsFsOverlayEnabled
+                    ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2e, 0x7d, 0x32))
+                    : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x42, 0x42, 0x42));
+            }
+            UpdateFsOverlayPreviewVisual();
+            UpdatePgmPreviewSynthetic();
+        }
+
+        private void UpdateFsOverlayPreviewVisual()
+        {
+            if (PreviewFsOverlay == null) return;
+            if (!IsFsOverlayEnabled)
+            {
+                PreviewFsOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            PreviewFsOverlay.Opacity = Math.Clamp(FsOverlayOpacityPercent / 100.0, 0.0, 1.0);
+            PreviewFsOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void SldFsOverlayOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            FsOverlayOpacityPercent = e.NewValue;
+            if (TxtFsOverlayOpacityVal != null) TxtFsOverlayOpacityVal.Text = $"{(int)Math.Round(e.NewValue)}%";
+            UpdateFsOverlayPreviewVisual();
         }
 
         // ---------------- OMT CG Overlay Controls ----------------
@@ -9088,6 +9196,7 @@ namespace DecklinkSwitcher
             "Visualizer" => VisualizerEngine.IsEnabled,
             "NdiCg" => IsNdiOverlayEnabled,
             "OmtCg" => IsOmtOverlayEnabled,
+            "FsCg" => IsFsOverlayEnabled,
             "HtmlCg" => IsHtmlOverlayEnabled,
             "FillKey" => FillKeyDskEngine.TargetOn,
             "Logo" => IsLogoOverlayEnabled,
@@ -9119,6 +9228,7 @@ namespace DecklinkSwitcher
                     "Visualizer" => PreviewVisualizerOverlay,
                     "NdiCg" => PreviewNdiOverlay,
                     "OmtCg" => PreviewOmtOverlay,
+                    "FsCg" => PreviewFsOverlay,
                     "HtmlCg" => PreviewHtmlOverlay,
                     "FillKey" => PreviewFillKeyDskOverlay,
                     "Logo" => PgmLogoCanvas,
