@@ -82,6 +82,11 @@ namespace DecklinkSwitcher
         public bool RecordCleanFeed { get; set; } = false;
         public bool NdiCleanFeed { get; set; } = false;
         public bool OmtCleanFeed { get; set; } = false;
+        public string FsOverlayChannel { get; set; } = "FrameServer R3 output (2)";
+        public double FsOverlayOpacityPercent { get; set; } = 100.0;
+        public string FsOutChannel { get; set; } = "FrameServer R3 output (2)";
+        public bool FsOutFillKeyAlpha { get; set; } = false;
+        public bool FsOutCleanFeed { get; set; } = false;
         public bool ActiveSpeakerGlowEnabled { get; set; } = true;
         public bool AutoLowerThirdOnCut { get; set; } = true;
         public bool StreamAutoReconnect { get; set; } = true;

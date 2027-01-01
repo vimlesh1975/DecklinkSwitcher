@@ -2559,7 +2559,8 @@
                                 <ComboBoxItem Content="FrameServer R3 output (4)"/>
                             </ComboBox>
                             <CheckBox Name="ChkFsOutFillKeyAlpha" Content="Fill + Key (BGRA Alpha Overlays Only)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,4" Checked="ChkFsOutFillKeyAlpha_Changed" Unchecked="ChkFsOutFillKeyAlpha_Changed" ToolTip="Publish transparent BGRA DSK/CG overlays with full Alpha channel to wTVision FrameServer."/>
-                            <CheckBox Name="ChkFsOutCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,8" Checked="ChkFsOutCleanFeed_Changed" Unchecked="ChkFsOutCleanFeed_Changed" ToolTip="Publish switched PGM video without DSK overlays."/>
+                            <CheckBox Name="ChkFsOutCleanFeed" Content="Clean Feed (No DSK Overlays)" Foreground="#38bdf8" FontSize="11" Margin="0,0,0,6" Checked="ChkFsOutCleanFeed_Changed" Unchecked="ChkFsOutCleanFeed_Changed" ToolTip="Publish switched PGM video without DSK overlays."/>
+                            <TextBlock Name="TxtFsOutTelemetry" Text="OFFLINE • 1920×1080 BGRA" FontSize="10" Foreground="{DynamicResource TextDim}" Margin="0,0,0,6"/>
                             <Button Name="BtnFsOut" Content="START FRAMESERVER" Height="34" FontSize="12" Background="{DynamicResource SourceButtonBg}" Foreground="{DynamicResource SourceButtonText}" Click="BtnFsOut_Click" FontWeight="Black" Cursor="Hand"/>
                         </StackPanel>
                     </Border>

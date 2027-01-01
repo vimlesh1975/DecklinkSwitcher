@@ -7247,6 +7247,7 @@ namespace DecklinkSwitcher
                     html = IsHtmlOverlayEnabled,
                     ndi = IsNdiOverlayEnabled,
                     omt = IsOmtOverlayEnabled,
+                    r3cg = IsFsOverlayEnabled,
                     logo = IsLogoOverlayEnabled,
                     ticker = IsTickerOverlayEnabled,
                     breaking = IsBreakingNewsEnabled,
@@ -7266,7 +7267,8 @@ namespace DecklinkSwitcher
                     fb = FbStreamer?.IsStreaming == true,
                     ndi = NdiOut?.IsRunning == true,
                     vcam = VirtualCamOut?.IsRunning == true,
-                    srt = SrtOut?.IsStreaming == true
+                    srt = SrtOut?.IsStreaming == true,
+                    fs = FrameServerOut?.IsRunning == true
                 }
             };
             return System.Text.Json.JsonSerializer.Serialize(payload);
@@ -7406,6 +7408,9 @@ namespace DecklinkSwitcher
                             case "omt":
                                 BtnToggleOmtOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
+                            case "r3cg":
+                                BtnToggleFsOverlay?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
                             case "logo":
                                 BtnToggleLogo?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
@@ -7462,6 +7467,9 @@ namespace DecklinkSwitcher
                                 break;
                             case "srt":
                                 BtnSrt?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                break;
+                            case "fs":
+                                BtnFsOut?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                                 break;
                         }
                     }),

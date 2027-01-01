@@ -1524,6 +1524,46 @@ namespace DecklinkSwitcher
             }
         }
 
+        private System.Windows.Threading.DispatcherTimer? _fsOutTelemetryTimer;
+        private long _fsOutLastFrames = 0;
+        private long _fsOutLastTick = 0;
+
+        private void StartFsOutTelemetry()
+        {
+            _fsOutLastFrames = FrameServerOut.FramesSent;
+            _fsOutLastTick = Environment.TickCount64;
+            _fsOutTelemetryTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _fsOutTelemetryTimer.Tick -= OnFsOutTelemetryTick;
+            _fsOutTelemetryTimer.Tick += OnFsOutTelemetryTick;
+            _fsOutTelemetryTimer.Start();
+            OnFsOutTelemetryTick(null, EventArgs.Empty);
+        }
+
+        private void StopFsOutTelemetry()
+        {
+            _fsOutTelemetryTimer?.Stop();
+            if (TxtFsOutTelemetry != null)
+            {
+                TxtFsOutTelemetry.Text = "OFFLINE • 1920×1080 BGRA";
+                TxtFsOutTelemetry.Foreground = (System.Windows.Media.Brush)FindResource("TextDim");
+            }
+        }
+
+        private void OnFsOutTelemetryTick(object? sender, EventArgs e)
+        {
+            if (TxtFsOutTelemetry == null) return;
+            if (!FrameServerOut.IsRunning) { StopFsOutTelemetry(); return; }
+            long now = Environment.TickCount64;
+            long frames = FrameServerOut.FramesSent;
+            double dtSec = Math.Max(0.25, (now - _fsOutLastTick) / 1000.0);
+            double fps = Math.Max(0, (frames - _fsOutLastFrames) / dtSec);
+            _fsOutLastFrames = frames;
+            _fsOutLastTick = now;
+            string mode = FrameServerOut.FillKeyAlphaMode ? "Fill+Key Alpha" : (OutputManager.FrameServerCleanFeed ? "Clean Feed" : "PGM");
+            TxtFsOutTelemetry.Text = $"● LIVE ({mode}) • 1920×1080 • {fps:0.0} fps • {frames:N0} fr";
+            TxtFsOutTelemetry.Foreground = System.Windows.Media.Brushes.LimeGreen;
+        }
+
         private void ChkFsOutFillKeyAlpha_Changed(object sender, RoutedEventArgs e)
         {
             if (!IsLoaded) return;
@@ -1534,6 +1574,7 @@ namespace DecklinkSwitcher
                 ChkFsOutCleanFeed.IsChecked = false;
                 OutputManager.FrameServerCleanFeed = false;
             }
+            SaveCurrentSettings();
             TxtStatus.Text = enabled
                 ? "FrameServer Output: Fill + Key (BGRA Alpha CG Only)"
                 : "FrameServer Output: Program Video";
@@ -1549,6 +1590,7 @@ namespace DecklinkSwitcher
                 ChkFsOutFillKeyAlpha.IsChecked = false;
                 FrameServerOut.FillKeyAlphaMode = false;
             }
+            SaveCurrentSettings();
             TxtStatus.Text = enabled
                 ? "FrameServer Output: Clean Feed (PGM without DSK overlays)"
                 : "FrameServer Output: Program (with DSK overlays)";
@@ -1559,6 +1601,7 @@ namespace DecklinkSwitcher
             if (FrameServerOut.IsRunning)
             {
                 FrameServerOut.Stop();
+                StopFsOutTelemetry();
                 ApplyOutputButtonStyle(BtnFsOut, false, "STOP FRAMESERVER", "START FRAMESERVER");
                 if (CmbFsOutChannel != null) CmbFsOutChannel.IsEnabled = true;
                 TxtStatus.Text = "FrameServer output stopped.";
@@ -1569,10 +1612,12 @@ namespace DecklinkSwitcher
             FrameServerOut.FillKeyAlphaMode = ChkFsOutFillKeyAlpha?.IsChecked == true;
             OutputManager.FrameServerCleanFeed = ChkFsOutCleanFeed?.IsChecked == true;
             string ch = CmbFsOutChannel?.Text?.Trim() ?? FrameServerChannels.Defaults[1];
+            SaveCurrentSettings();
             if (FrameServerOut.Start(ch, (short)Math.Clamp(OutputVideoTiming.Current.RoundedFps, 25, 60)))
             {
                 ApplyOutputButtonStyle(BtnFsOut, true, "■ STOP FRAMESERVER", "START FRAMESERVER");
                 if (CmbFsOutChannel != null) CmbFsOutChannel.IsEnabled = false;
+                StartFsOutTelemetry();
                 TxtStatus.Text = $"FrameServer output started on '{FrameServerOut.ChannelName}'.";
             }
             else

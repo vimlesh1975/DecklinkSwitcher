@@ -1094,6 +1094,13 @@ namespace DecklinkSwitcher
                     if (TabCgLogoOverlays != null && TabCgLogoOverlays.SelectedIndex >= 0)
                         settings.CgOverlayActiveTabIndex = TabCgLogoOverlays.SelectedIndex;
                     settings.ToolsToolbarExpanded = _toolsToolbarExpanded;
+                    if (CmbFsOverlayChannels != null && !string.IsNullOrWhiteSpace(CmbFsOverlayChannels.Text))
+                        settings.FsOverlayChannel = CmbFsOverlayChannels.Text.Trim();
+                    settings.FsOverlayOpacityPercent = FsOverlayOpacityPercent;
+                    if (CmbFsOutChannel != null && !string.IsNullOrWhiteSpace(CmbFsOutChannel.Text))
+                        settings.FsOutChannel = CmbFsOutChannel.Text.Trim();
+                    settings.FsOutFillKeyAlpha = ChkFsOutFillKeyAlpha?.IsChecked == true;
+                    settings.FsOutCleanFeed = OutputManager.FrameServerCleanFeed;
                 });
                 
                 settings.Save();
@@ -2056,6 +2063,17 @@ namespace DecklinkSwitcher
                 OutputManager.RecordCleanFeed = settings.RecordCleanFeed;
                 OutputManager.NdiCleanFeed = settings.NdiCleanFeed && !settings.NdiFillKeyMode;
                 OutputManager.OmtCleanFeed = settings.OmtCleanFeed;
+                OutputManager.FrameServerCleanFeed = settings.FsOutCleanFeed && !settings.FsOutFillKeyAlpha;
+                FrameServerOut.FillKeyAlphaMode = settings.FsOutFillKeyAlpha;
+                FsOverlayOpacityPercent = Math.Clamp(settings.FsOverlayOpacityPercent > 0 ? settings.FsOverlayOpacityPercent : 100.0, 10.0, 100.0);
+                if (CmbFsOverlayChannels != null && !string.IsNullOrWhiteSpace(settings.FsOverlayChannel))
+                    CmbFsOverlayChannels.Text = settings.FsOverlayChannel;
+                if (SldFsOverlayOpacity != null) SldFsOverlayOpacity.Value = FsOverlayOpacityPercent;
+                if (TxtFsOverlayOpacityVal != null) TxtFsOverlayOpacityVal.Text = $"{(int)Math.Round(FsOverlayOpacityPercent)}%";
+                if (CmbFsOutChannel != null && !string.IsNullOrWhiteSpace(settings.FsOutChannel))
+                    CmbFsOutChannel.Text = settings.FsOutChannel;
+                if (ChkFsOutFillKeyAlpha != null) ChkFsOutFillKeyAlpha.IsChecked = settings.FsOutFillKeyAlpha;
+                if (ChkFsOutCleanFeed != null) ChkFsOutCleanFeed.IsChecked = OutputManager.FrameServerCleanFeed;
                 CompositeSceneCompositor.ActiveSpeakerGlowEnabled = settings.ActiveSpeakerGlowEnabled;
                 InitializeLocalCg();
                 LoadFillKeyDskSettings(settings);

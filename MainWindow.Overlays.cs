@@ -5806,6 +5806,7 @@ namespace DecklinkSwitcher
             if (string.IsNullOrWhiteSpace(ch)) ch = FrameServerChannels.Defaults[1];
             if (BtnConnectFsOverlay != null) BtnConnectFsOverlay.IsEnabled = false;
             if (BtnDisconnectFsOverlay != null) BtnDisconnectFsOverlay.IsEnabled = true;
+            SaveCurrentSettings();
             _fsOverlaySource.Start(ch);
         }
 
@@ -5855,6 +5856,7 @@ namespace DecklinkSwitcher
             FsOverlayOpacityPercent = e.NewValue;
             if (TxtFsOverlayOpacityVal != null) TxtFsOverlayOpacityVal.Text = $"{(int)Math.Round(e.NewValue)}%";
             UpdateFsOverlayPreviewVisual();
+            if (IsLoaded && !_isLoadingSettings) SaveCurrentSettings();
         }
 
         // ---------------- OMT CG Overlay Controls ----------------

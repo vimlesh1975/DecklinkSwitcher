@@ -788,6 +788,7 @@ namespace DecklinkSwitcher
       <button class=""badge"" id=""out_ndi"" onclick=""toggleOutput('ndi')"">NDI</button>
       <button class=""badge"" id=""out_vcam"" onclick=""toggleOutput('vcam')"">VCAM</button>
       <button class=""badge"" id=""out_srt"" onclick=""toggleOutput('srt')"">SRT</button>
+      <button class=""badge"" id=""out_fs"" onclick=""toggleOutput('fs')"">FS OUT</button>
     </div>
     <div class=""tabs"">
       <button class=""audio-btn"" id=""btnAudio"" onclick=""togglePgmAudio()"">🔇 Audio: OFF</button>
@@ -833,6 +834,7 @@ namespace DecklinkSwitcher
       <button class=""ov-btn"" id=""ov_html"" onclick=""toggleOverlay('html')"">HTML CG: OFF</button>
       <button class=""ov-btn"" id=""ov_ndi"" onclick=""toggleOverlay('ndi')"">NDI CG: OFF</button>
       <button class=""ov-btn"" id=""ov_omt"" onclick=""toggleOverlay('omt')"">OMT CG: OFF</button>
+      <button class=""ov-btn"" id=""ov_r3cg"" onclick=""toggleOverlay('r3cg')"">R3 CG: OFF</button>
       <button class=""ov-btn"" id=""ov_logo"" onclick=""toggleOverlay('logo')"">LOGO: OFF</button>
       <button class=""ov-btn"" id=""ov_ticker"" onclick=""toggleOverlay('ticker')"">TICKER: OFF</button>
       <button class=""ov-btn"" id=""ov_breaking"" onclick=""toggleOverlay('breaking')"">BREAKING: OFF</button>
@@ -1273,7 +1275,8 @@ function render() {
     ['out_fb', 'FB', o.fb],
     ['out_ndi', 'NDI', o.ndi],
     ['out_vcam', 'VCAM', o.vcam],
-    ['out_srt', 'SRT', o.srt]
+    ['out_srt', 'SRT', o.srt],
+    ['out_fs', 'FS OUT', o.fs]
   ];
   for (const [id, lbl, on] of outDefs) {
     const el = document.getElementById(id);
@@ -1303,6 +1306,7 @@ function render() {
     ['ov_html', 'HTML CG', ov.html],
     ['ov_ndi', 'NDI CG', ov.ndi],
     ['ov_omt', 'OMT CG', ov.omt],
+    ['ov_r3cg', 'R3 CG', ov.r3cg],
     ['ov_logo', 'LOGO', ov.logo],
     ['ov_ticker', 'TICKER', ov.ticker],
     ['ov_breaking', 'BREAKING', ov.breaking],
