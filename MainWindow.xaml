@@ -335,7 +335,7 @@
                             <ControlTemplate TargetType="TabControl">
                                 <StackPanel>
                                     <Border Background="#111622" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="7" Padding="3" Margin="0,0,0,6">
-                                        <UniformGrid Columns="3" IsItemsHost="True"/>
+                                        <UniformGrid Rows="2" Columns="4" IsItemsHost="True"/>
                                     </Border>
                                     <ContentPresenter ContentSource="SelectedContent"/>
                                 </StackPanel>
@@ -344,13 +344,13 @@
                         <TabControl.Resources>
                             <Style TargetType="TabItem">
                                 <Setter Property="Foreground" Value="{DynamicResource TextDim}"/>
-                                <Setter Property="FontSize" Value="11"/>
+                                <Setter Property="FontSize" Value="10.2"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
                                 <Setter Property="Cursor" Value="Hand"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="TabItem">
-                                            <Border Name="TabPill" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5" Padding="6,5" Margin="1,0">
+                                            <Border Name="TabPill" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5" Padding="3,4" Margin="1,1">
                                                 <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
